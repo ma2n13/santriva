@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { syncUsersFromLegacy } from './userSyncService';
 
 // Supabase Source (santri-app)
 const SRC_SUPABASE_URL = 'https://mqhszwgdnezdaonwhopb.supabase.co';
@@ -12,7 +13,7 @@ export function normalizeName(str: string): string {
   if (!str) return '';
   return str
     .toLowerCase()
-    .replace(/['`’\.]/g, '')
+    .replace(/['`’.]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -62,6 +63,7 @@ export interface SyncStats {
   syncedLogs: number;
   syncedCatatan: number;
   syncedPrestasi: number;
+  syncedUsers?: number;
 }
 
 /**
@@ -169,7 +171,7 @@ export async function runLegacySync(
     const { kelas, asrama } = parseLabels(s.labels || []);
     const labelNote = s.labels && s.labels.length > 0 ? `Tag santri-app: ${s.labels.join(', ')}` : null;
 
-    let targetSantri = dstByName.get(targetNorm);
+    const targetSantri = dstByName.get(targetNorm);
 
     if (targetSantri) {
       // Santri ditemukan di santriva => Update status menjadi 'Aktif', update kelas & asrama
@@ -400,9 +402,18 @@ export async function runLegacySync(
     }
   }
 
+  // 8. Sinkronkan Pengguna & Role dari santri-app
+  report({ step: 'done', message: 'Menyalin seluruh user & role dari santri-app...', current: 95, total: 100 });
+  try {
+    const userStats = await syncUsersFromLegacy(undefined, targetClient);
+    stats.syncedUsers = userStats.syncedCount;
+  } catch (err: any) {
+    console.warn('Peringatan saat sinkronisasi user otomatis:', err.message);
+  }
+
   report({
     step: 'done',
-    message: `Sinkronisasi selesai! ${stats.matchedSantri + stats.createdSantri} santri aktif & ${stats.syncedLogs} riwayat berhasil disalin.`,
+    message: `Sinkronisasi selesai! ${stats.matchedSantri + stats.createdSantri} santri aktif, ${stats.syncedLogs} riwayat, & ${stats.syncedUsers || 0} user berhasil disalin.`,
     current: 100,
     total: 100
   });

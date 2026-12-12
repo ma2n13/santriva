@@ -194,39 +194,39 @@ export default function AdminReview() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-4 bg-white shadow-xl rounded-2xl min-h-screen">
-      <div className="flex items-center gap-4 border-b pb-4 mb-6">
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 ui-card min-h-screen page-enter">
+      <div className="flex items-center gap-3 border-b border-slate-100 pb-4 mb-6">
         <IconButtonLink to="/" label="Kembali" icon={<ArrowLeft className="w-5 h-5"/>} variant="gray" size="sm" />
-        <h2 className="text-2xl font-bold text-gray-800">Review Pengajuan Data</h2>
+        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Review Pengajuan Data</h2>
       </div>
 
-      {loading ? <p className="text-center text-gray-500 py-10 font-medium">Memuat antrean pengajuan...</p> : (
+      {loading ? <div className="ui-empty"><div className="w-8 h-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" /><p className="text-sm font-medium">Memuat antrean pengajuan...</p></div> : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
           {/* Daftar Tunggu (Kiri) */}
-          <div className="lg:col-span-1 border-r pr-4 space-y-3 max-h-[80vh] overflow-y-auto">
+          <div className="lg:col-span-1 lg:border-r lg:border-slate-100 lg:pr-4 space-y-3 max-h-[80vh] overflow-y-auto">
             {pengajuanList.length === 0 && (
-              <div className="text-center py-10 bg-emerald-50 rounded-xl border border-emerald-100">
-                <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto mb-2 opacity-50"/>
-                <p className="text-emerald-700 text-sm font-bold">Alhamdulillah, tidak ada antrean.<br/>Semua data sudah direview!</p>
+              <div className="text-center py-10 px-4 bg-emerald-50/70 rounded-2xl border border-emerald-100">
+                <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto mb-2"/>
+                <p className="text-emerald-800 text-sm font-semibold">Alhamdulillah, tidak ada antrean.<br/>Semua data sudah direview!</p>
               </div>
             )}
             {pengajuanList.map((p) => (
               <div 
                 key={p.id} 
                 onClick={() => handleSelectItem(p)} 
-                className={`p-4 rounded-xl cursor-pointer border transition-all ${selectedItem?.id === p.id ? 'bg-blue-50 border-blue-400 shadow-md ring-1 ring-blue-400' : 'bg-gray-50 hover:bg-gray-100 hover:border-gray-300'}`}
+                className={`p-4 rounded-2xl cursor-pointer border transition-all ${selectedItem?.id === p.id ? 'bg-emerald-50 border-emerald-400 shadow-soft ring-2 ring-emerald-500/20' : 'bg-white border-slate-200/80 hover:bg-slate-50 hover:border-emerald-200 hover:shadow-soft'}`}
               >
                 <div className="flex justify-between items-start mb-2">
-                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${p.jenis_pengajuan === 'Baru' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                  <span className={`ui-badge ${p.jenis_pengajuan === 'Baru' ? 'ui-badge-emerald' : 'ui-badge-amber'}`}>
                     {p.jenis_pengajuan}
                   </span>
-                  <span className="text-xs text-gray-400 flex items-center gap-1"><Clock className="w-3 h-3"/> {new Date(p.created_at).toLocaleDateString()}</span>
+                  <span className="text-xs text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3"/> {new Date(p.created_at).toLocaleDateString()}</span>
                 </div>
-                <h4 className="font-bold text-gray-800 text-sm">
+                <h4 className="font-bold text-slate-900 text-sm">
                   {p.data_pengajuan?.nama_lengkap ? formatSantriName(p.data_pengajuan.nama_lengkap) : '(Tanpa Nama)'}
                 </h4>
-                <p className="text-xs text-gray-500 mt-1">{p.data_pengajuan.alamat_jalan || p.data_pengajuan.desa_kelurahan || 'Alamat tidak diisi'}</p>
+                <p className="text-xs text-slate-500 mt-1 line-clamp-2">{p.data_pengajuan.alamat_jalan || p.data_pengajuan.desa_kelurahan || 'Alamat tidak diisi'}</p>
               </div>
             ))}
           </div>
@@ -234,18 +234,18 @@ export default function AdminReview() {
           {/* Panel Detail & Edit (Kanan) */}
           <div className="lg:col-span-2">
             {!selectedItem || !editData ? (
-              <div className="h-full flex flex-col items-center justify-center text-gray-400 bg-gray-50 rounded-2xl border border-dashed border-gray-300 min-h-[400px]">
-                <Eye className="w-16 h-16 mb-4 opacity-20"/> 
-                <p className="font-semibold text-gray-500">Pilih daftar pengajuan di sebelah kiri untuk meninjau dan memvalidasi.</p>
+              <div className="h-full flex flex-col items-center justify-center text-center px-6 text-slate-500 bg-slate-50/70 rounded-2xl border border-dashed border-slate-300 min-h-[280px] lg:min-h-[400px]">
+                <Eye className="w-12 h-12 mb-3 text-slate-300"/> 
+                <p className="text-sm font-medium text-slate-500">Pilih daftar pengajuan di sebelah kiri untuk meninjau dan memvalidasi.</p>
               </div>
             ) : (
-              <div className="bg-white p-6 rounded-2xl border shadow-sm flex flex-col h-full max-h-[80vh]">
-                <div className="border-b pb-3 mb-4">
-                  <h3 className="text-xl font-bold text-gray-800 flex items-center gap-2">
-                    <Edit3 className="w-5 h-5 text-blue-600"/> Edit & Validasi Data
+              <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-card flex flex-col h-full max-h-[80vh]">
+                <div className="border-b border-slate-100 pb-3 mb-4">
+                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                    <Edit3 className="w-5 h-5 text-emerald-700"/> Edit & Validasi Data
                   </h3>
-                  <div className="flex items-center gap-2 mt-2 text-xs font-semibold text-amber-600 bg-amber-50 p-2 rounded-lg">
-                    <AlertTriangle className="w-4 h-4"/>
+                  <div className="flex items-start gap-2 mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
+                    <AlertTriangle className="w-4 h-4 shrink-0"/>
                     Pastikan kolom unik (NIS/NIK) tidak bentrok dengan data santri yang sudah ada!
                   </div>
                 </div>
@@ -258,7 +258,7 @@ export default function AdminReview() {
                       
                       return (
                         <div key={field.key} className="flex flex-col">
-                          <label className="text-xs font-bold text-gray-700 mb-1">
+                          <label className="ui-label">
                             {field.label}
                           </label>
                           {field.key === 'catatan' ? (
@@ -266,13 +266,13 @@ export default function AdminReview() {
                               value={val}
                               onChange={(e) => handleEditChange(field.key, e.target.value)}
                               rows={2}
-                              className="border border-gray-300 p-2 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none text-gray-800 transition-colors"
+                              className="ui-input"
                             />
                           ) : field.key === 'jenis_kelamin' ? (
                             <select
                               value={val}
                               onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              className="border border-gray-300 p-2 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none text-gray-800 transition-colors"
+                              className="ui-input"
                             >
                               <option value="Laki-laki">Laki-laki</option>
                               <option value="Perempuan">Perempuan</option>
@@ -281,18 +281,18 @@ export default function AdminReview() {
                             <select
                               value={val}
                               onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              className="border border-gray-300 p-2 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none text-gray-800 transition-colors"
+                              className="ui-input"
                             >
                               <option value="Aktif">Aktif</option>
                               <option value="Alumni/Lulus">Alumni / Lulus</option>
-                              <option value="Keluar">Keluar</option>
+                              <option value="Keluar/Pindah">Keluar/Pindah</option>
                             </select>
                           ) : (
                             <input
                               type={field.key === 'tanggal_masuk' ? 'datetime-local' : field.key.includes('tanggal') ? 'date' : 'text'}
                               value={field.key === 'tanggal_masuk' ? getSafeDatetimeLocal(val) : val}
                               onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              className="border border-gray-300 p-2 rounded-lg bg-gray-50 focus:bg-white focus:ring-2 focus:ring-blue-500 outline-none text-gray-800 transition-colors"
+                              className="ui-input"
                             />
                           )}
                         </div>
@@ -302,11 +302,12 @@ export default function AdminReview() {
                 </div>
 
                 {/* Action Buttons Pinned at Bottom */}
-                <div className="flex gap-4 border-t pt-4 bg-white justify-end">
+                <div className="flex gap-3 border-t border-slate-100 pt-4 bg-white justify-end">
                   <IconButton
                     disabled={isSubmitting}
                     onClick={handleReject}
                     label="Tolak Data"
+                    solid={true}
                     icon={<XCircle className="w-5 h-5"/>}
                     variant="rose"
                     size="lg"
@@ -315,6 +316,7 @@ export default function AdminReview() {
                     disabled={isSubmitting}
                     onClick={handleApprove}
                     label={isSubmitting ? 'Menyimpan...' : 'Setujui & Simpan ke Induk'}
+                    solid={true}
                     icon={<CheckCircle className="w-5 h-5"/>}
                     variant="emerald"
                     size="lg"

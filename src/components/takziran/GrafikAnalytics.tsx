@@ -344,7 +344,7 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
                                     )}
                                   </span>
                                   <span
-                                    className={`text-[9px] font-bold px-1.5 rounded ${
+                                    className={`text-[10px] font-bold px-1.5 rounded ${
                                       item.status_tazir === 'Sudah'
                                         ? 'bg-amber-100 text-amber-800'
                                         : 'bg-red-100 text-red-800'

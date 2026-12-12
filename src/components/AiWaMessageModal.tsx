@@ -10,7 +10,10 @@ import {
   Sparkles, X, Send, Copy, Check, Key, 
   ExternalLink, RefreshCw, Heart, FileText, AlertCircle
 } from 'lucide-react';
+import { supabase } from '../lib/supabase';
 import { IconButton } from './common/IconButton';
+import { formatWhatsAppUrl } from '../utils/phoneFormat';
+import { useDraggableModal } from '../hooks/useDraggableModal';
 
 interface AiWaMessageModalProps {
   isOpen: boolean;
@@ -27,6 +30,7 @@ export default function AiWaMessageModal({
   logs,
   periode
 }: AiWaMessageModalProps) {
+  const { handleProps, modalStyle } = useDraggableModal(isOpen);
   const [tone, setTone] = useState<'tarbiyah' | 'formal' | 'tegas'>('tarbiyah');
   const [catatanTambahan, setCatatanTambahan] = useState('');
   const [messageText, setMessageText] = useState('');
@@ -34,13 +38,18 @@ export default function AiWaMessageModal({
   const [isCopied, setIsCopied] = useState(false);
   const [showKeyInput, setShowKeyInput] = useState(false);
   const [apiKey, setApiKey] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [isSavingPhone, setIsSavingPhone] = useState(false);
 
-  // Sinkronkan API key saat modal dibuka
+  // Sinkronkan API key & phone saat modal dibuka
   useEffect(() => {
     if (isOpen) {
       setApiKey(getGeminiApiKey());
+      if (santri) {
+        setPhoneInput(santri.no_hp_wali || santri.no_hp_santri || '');
+      }
     }
-  }, [isOpen]);
+  }, [isOpen, santri]);
 
   // Siapkan draft awal saat santri atau periode berganti
   useEffect(() => {
@@ -96,17 +105,31 @@ export default function AiWaMessageModal({
     setTimeout(() => setIsCopied(false), 2500);
   };
 
-  const handleOpenWhatsApp = () => {
-    const rawPhone = santri.no_hp_wali || santri.no_hp_santri;
-    if (!rawPhone) {
-      alert('Nomor HP Wali Santri tidak ditemukan pada Buku Induk! Silakan salin teks dan kirim secara manual.');
+  const handleOpenWhatsApp = async () => {
+    const rawPhone = santri.no_hp_wali || santri.no_hp_santri || phoneInput;
+    if (!rawPhone || rawPhone.trim().length < 8) {
+      alert('Nomor HP Wali Santri belum terdaftar! Silakan isi nomor WhatsApp di kolom yang tersedia.');
       return;
     }
 
     let phone = rawPhone.replace(/\D/g, '');
     if (phone.startsWith('0')) phone = '62' + phone.substring(1);
+    else if (phone.startsWith('8')) phone = '62' + phone;
 
-    const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(messageText)}`;
+    // Simpan ke database jika santri belum memiliki nomor
+    if ((!santri.no_hp_wali && !santri.no_hp_santri) && santri.id) {
+      setIsSavingPhone(true);
+      try {
+        await supabase.from('santri').update({ no_hp_wali: phone }).eq('id', santri.id);
+        setPhoneInput(phone);
+      } catch (e) {
+        console.warn('Gagal simpan no hp santri:', e);
+      } finally {
+        setIsSavingPhone(false);
+      }
+    }
+
+    const waUrl = formatWhatsAppUrl(phone, messageText);
     window.open(waUrl, '_blank');
   };
 
@@ -114,10 +137,16 @@ export default function AiWaMessageModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="bg-white w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl shadow-2xl overflow-hidden border border-emerald-100">
+      <div 
+        style={modalStyle}
+        className="bg-white w-full max-w-2xl max-h-[92vh] flex flex-col rounded-3xl shadow-2xl overflow-hidden border border-emerald-100"
+      >
         
-        {/* HEADER MODAL */}
-        <div className="px-6 py-4 bg-gradient-to-r from-emerald-800 to-teal-800 text-white flex justify-between items-center">
+        {/* HEADER MODAL DRAGGABLE */}
+        <div 
+          {...handleProps}
+          className="px-6 py-4 bg-gradient-to-r from-emerald-800 to-teal-800 text-white flex justify-between items-center cursor-move select-none"
+        >
           <div className="flex items-center gap-3">
             <div className="p-2 bg-emerald-700/80 rounded-xl border border-emerald-600">
               <Sparkles className="w-5 h-5 text-amber-300" />
@@ -142,7 +171,7 @@ export default function AiWaMessageModal({
         </div>
 
         {/* KONTEN UTAMA */}
-        <div className="p-6 overflow-y-auto space-y-5 text-sm flex-1 bg-[#FDFBF7]">
+        <div className="p-6 overflow-y-auto space-y-5 text-sm flex-1 bg-canvas">
           
           {/* Status Kunci Gemini & Bar Bantuan */}
           <div className="bg-white p-3.5 rounded-2xl border border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shadow-sm">
@@ -313,13 +342,27 @@ export default function AiWaMessageModal({
         {/* FOOTER ACTIONS */}
         <div className="px-6 py-4 bg-white border-t border-gray-200 flex flex-col sm:flex-row justify-between items-center gap-3">
           <div className="text-xs text-gray-500 font-medium w-full sm:w-auto text-center sm:text-left">
-            Tujuan: <b>{santri?.no_hp_wali || santri?.no_hp_santri || 'Nomor Belum Terisi'}</b>
+            {santri?.no_hp_wali || santri?.no_hp_santri ? (
+              <span>Tujuan: <b className="font-mono text-emerald-900">{santri?.no_hp_wali || santri?.no_hp_santri}</b></span>
+            ) : (
+              <div className="flex items-center gap-2">
+                <span className="text-amber-800 font-bold shrink-0">No. WA Wali:</span>
+                <input
+                  type="tel"
+                  placeholder="08xxxxxxxxxx"
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  className="px-2.5 py-1 border border-amber-300 rounded-lg text-xs font-mono focus:ring-1 focus:ring-emerald-500 outline-none w-36 bg-amber-50/50"
+                />
+              </div>
+            )}
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end flex-nowrap shrink-0">
             <IconButton
               type="button"
               onClick={handleCopy}
+              title="Salin draf teks ke clipboard"
               label={isCopied ? 'Tersalin!' : 'Salin Teks'}
               icon={isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               variant="gray"
@@ -327,8 +370,10 @@ export default function AiWaMessageModal({
 
             <IconButton
               type="button"
+              disabled={isSavingPhone}
               onClick={handleOpenWhatsApp}
-              label="Buka di WhatsApp"
+              title="Kirim pesan langsung melalui WhatsApp Web/App"
+              label={isSavingPhone ? 'Menyimpan...' : 'Buka WhatsApp'}
               icon={<Send className="w-3.5 h-3.5" />}
               variant="emerald"
             />

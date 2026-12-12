@@ -30,3 +30,8 @@ dist-ssr
 .env
 .env.local
 .env.*.local
+
+# Backup database lokal & file data spreadsheet
+database/backups/
+*.xlsx
+*.xls

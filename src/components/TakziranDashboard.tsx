@@ -44,7 +44,7 @@ const SantriInputCard = memo(({
         {formatSantriName(santri.nama_lengkap)}
       </span>
       {(santri.kelas || santri.asrama) && (
-        <span className={`text-[9px] sm:text-[10px] truncate max-w-full mt-0.5 ${isSelected ? 'text-emerald-200' : 'text-gray-400'}`}>
+        <span className={`text-[10px] sm:text-[10px] truncate max-w-full mt-0.5 ${isSelected ? 'text-emerald-200' : 'text-gray-400'}`}>
           {santri.kelas ? `Kls ${santri.kelas}` : ''}{santri.kelas && santri.asrama ? ' • ' : ''}{santri.asrama || ''}
         </span>
       )}
@@ -550,20 +550,20 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   );
 
   return (
-    <div className="w-full bg-white rounded-3xl shadow-xl shadow-emerald-950/5 border border-emerald-900/10 overflow-hidden min-h-[calc(100vh-6rem)] flex flex-col">
-      {/* HEADER NAVIGASI DASHBOARD */}
-      <div className="bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white p-3 sm:p-6 pb-0 shadow-xs border-b border-emerald-800">
-        <div className="flex flex-wrap justify-between items-center mb-2 sm:mb-4 gap-2">
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            <div className="p-1.5 sm:p-2 bg-emerald-800/80 rounded-xl border border-emerald-700">
-              <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6 text-amber-400" />
+    <div className="w-full ui-card rounded-2xl sm:rounded-3xl overflow-hidden min-h-[calc(100vh-5rem)] flex flex-col">
+      {/* HEADER NAVIGASI DASHBOARD KOMPAK */}
+      <div className="bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white px-4 pt-3 sm:px-5 sm:pt-3.5 pb-0 shadow-xs border-b border-emerald-800">
+        <div className="flex flex-wrap justify-between items-center mb-2.5 gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-emerald-800/80 rounded-xl border border-emerald-700/80 shadow-inner">
+              <ShieldAlert className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
             </div>
             <div>
-              <h2 className="text-lg sm:text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                Absensi & Kedisiplinan Santri
+              <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-white font-display flex items-center gap-2">
+                Absensi &amp; Kedisiplinan Santri
               </h2>
-              <p className="hidden sm:block text-xs text-emerald-200 font-medium">
-                Pencatatan Kehadiran, Takziran, Kalender, Analitik & Asisten AI WhatsApp
+              <p className="hidden sm:block text-[11px] text-emerald-200/85 font-medium">
+                Kehadiran, Takziran, Kalender, Analitik &amp; Asisten AI WhatsApp
               </p>
             </div>
           </div>
@@ -587,96 +587,101 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
           </div>
         </div>
 
-        {/* TAB BUTTONS (Icon-only by default, expand on hover/active/click) */}
-        <div className="flex gap-1 overflow-x-auto scrollbar-hide text-xs sm:text-sm font-bold">
+        {/* TAB BUTTONS (Jelas dan mudah dipahami pada desktop maupun mobile) */}
+        <div role="tablist" aria-label="Tab Absensi & Takziran" className="flex gap-1.5 overflow-x-auto scrollbar-none text-xs sm:text-sm font-bold">
           {canInput && (
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'input'}
               onClick={() => setActiveTab('input')}
               title="Input Massal"
-              className={`group flex items-center p-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
+              className={`flex items-center gap-2 px-3.5 py-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
                 activeTab === 'input'
-                  ? 'bg-gray-50 text-emerald-900 shadow-xs px-3.5'
-                  : 'text-emerald-100 hover:bg-emerald-800/60 px-2.5 hover:px-3.5'
+                  ? 'bg-canvas text-emerald-950 shadow-xs'
+                  : 'text-emerald-100/85 hover:bg-emerald-800/60 hover:text-white'
               }`}
             >
               <PenTool className="w-4 h-4 shrink-0" />
-              <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 font-bold ${
-                activeTab === 'input' ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-              }`}>
+              <span className={activeTab === 'input' ? 'inline' : 'hidden sm:inline'}>
                 Input Massal
               </span>
             </button>
           )}
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'takziran'}
             onClick={() => setActiveTab('takziran')}
             title="Takziran Aktif"
-            className={`group relative flex items-center p-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
+            className={`relative flex items-center gap-2 px-3.5 py-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
               activeTab === 'takziran'
-                ? 'bg-gray-50 text-emerald-900 shadow-xs px-3.5'
-                : 'text-emerald-100 hover:bg-emerald-800/60 px-2.5 hover:px-3.5'
+                ? 'bg-canvas text-emerald-950 shadow-xs'
+                : 'text-emerald-100/85 hover:bg-emerald-800/60 hover:text-white'
             }`}
           >
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 font-bold ${
-              activeTab === 'takziran' ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-            }`}>
+            <span className={activeTab === 'takziran' ? 'inline' : 'hidden sm:inline'}>
               Takziran
             </span>
             {totalPendingTazir > 0 && (
-              <span className="bg-red-500 text-white text-[10px] px-1.5 py-0.2 rounded-full ml-1.5 font-black animate-pulse shrink-0">
+              <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black shrink-0">
                 {totalPendingTazir}
               </span>
             )}
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'riwayat'}
             onClick={() => setActiveTab('riwayat')}
             title="Riwayat & Kalender"
-            className={`group flex items-center p-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
+            className={`flex items-center gap-2 px-3.5 py-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
               activeTab === 'riwayat'
-                ? 'bg-gray-50 text-emerald-900 shadow-xs px-3.5'
-                : 'text-emerald-100 hover:bg-emerald-800/60 px-2.5 hover:px-3.5'
+                ? 'bg-canvas text-emerald-950 shadow-xs'
+                : 'text-emerald-100/85 hover:bg-emerald-800/60 hover:text-white'
             }`}
           >
             <History className="w-4 h-4 shrink-0" />
-            <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 font-bold ${
-              activeTab === 'riwayat' ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-            }`}>
-              Riwayat & Kalender
+            <span className={activeTab === 'riwayat' ? 'inline' : 'hidden sm:inline'}>
+              Riwayat &amp; Kalender
             </span>
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'grafik'}
             onClick={() => setActiveTab('grafik')}
             title="Grafik & Analitik"
-            className={`group flex items-center p-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
+            className={`flex items-center gap-2 px-3.5 py-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
               activeTab === 'grafik'
-                ? 'bg-gray-50 text-emerald-900 shadow-xs px-3.5'
-                : 'text-emerald-100 hover:bg-emerald-800/60 px-2.5 hover:px-3.5'
+                ? 'bg-canvas text-emerald-950 shadow-xs'
+                : 'text-emerald-100/85 hover:bg-emerald-800/60 hover:text-white'
             }`}
           >
             <BarChart3 className="w-4 h-4 shrink-0" />
-            <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 font-bold ${
-              activeTab === 'grafik' ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-            }`}>
-              Grafik & Analitik
+            <span className={activeTab === 'grafik' ? 'inline' : 'hidden sm:inline'}>
+              Grafik &amp; Analitik
             </span>
           </button>
 
           <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'pengaturan'}
             onClick={() => setActiveTab('pengaturan')}
             title="Master Kegiatan"
-            className={`group flex items-center p-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
+            className={`flex items-center gap-2 px-3.5 py-2.5 sm:py-3 rounded-t-xl whitespace-nowrap transition-all select-none ${
               activeTab === 'pengaturan'
-                ? 'bg-gray-50 text-emerald-900 shadow-xs px-3.5'
-                : 'text-emerald-100 hover:bg-emerald-800/60 px-2.5 hover:px-3.5'
+                ? 'bg-canvas text-emerald-950 shadow-xs'
+                : 'text-emerald-100/85 hover:bg-emerald-800/60 hover:text-white'
             }`}
           >
             <Settings className="w-4 h-4 shrink-0" />
-            <span className={`overflow-hidden whitespace-nowrap transition-all duration-300 font-bold ${
-              activeTab === 'pengaturan' ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-            }`}>
+            <span className={activeTab === 'pengaturan' ? 'inline' : 'hidden sm:inline'}>
               Master Kegiatan
             </span>
           </button>
@@ -685,20 +690,20 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
 
       {/* NOTIFIKASI TOAST */}
       {notification && (
-        <div className="fixed top-6 inset-x-0 z-50 flex justify-center pointer-events-none px-4">
+        <div className="fixed top-6 inset-x-0 z-50 flex justify-center pointer-events-none px-4" role="status">
           <div
-            className={`px-5 py-2.5 rounded-2xl shadow-xl text-xs font-bold text-white flex items-center gap-2 animate-bounce ${
-              notification.type === 'success' ? 'bg-emerald-600' : 'bg-red-600'
+            className={`px-5 py-3 rounded-2xl shadow-pop text-xs sm:text-sm font-bold text-white flex items-center gap-2.5 animate-in fade-in slide-in-from-top-4 duration-200 ${
+              notification.type === 'success' ? 'bg-emerald-700' : 'bg-rose-600'
             }`}
           >
-            {notification.type === 'success' ? <CheckCircle className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
+            {notification.type === 'success' ? <CheckCircle className="w-4 h-4 shrink-0" /> : <AlertCircle className="w-4 h-4 shrink-0" />}
             {notification.msg}
           </div>
         </div>
       )}
 
       {/* KONTEN UTAMA */}
-      <div className="p-2.5 sm:p-6 flex-1 bg-gray-50 pb-24 sm:pb-8">
+      <div className="p-3 sm:p-6 flex-1 bg-canvas pb-24 sm:pb-8">
         {loadingInitial ? (
           <div className="py-20 text-center font-bold text-emerald-700 animate-pulse text-sm">
             Memuat data absensi & santri...
@@ -837,6 +842,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                     onClick={handleSubmitMassal}
                     disabled={isSubmitting || selectedCount === 0}
                     label={isSubmitting ? 'Menyimpan...' : 'Simpan Absen'}
+                    solid={true}
                     icon={<Save className="w-4 h-4" />}
                     variant="emerald"
                     badge={selectedCount > 0 ? selectedCount : null}
@@ -1074,7 +1080,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                     {jenisList.map(j => (
                       <div key={j.id} className="py-3 flex justify-between items-center text-xs gap-3">
                         {editingJenis && editingJenis.id === j.id ? (
-                          <div className="flex-1 flex gap-2">
+                          <div className="flex-1 flex items-center gap-2">
                             <input
                               autoFocus
                               type="text"
@@ -1083,29 +1089,34 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                               onKeyDown={e => e.key === 'Enter' && handleUpdateJenis()}
                               className="flex-1 p-2 bg-white border border-emerald-400 rounded-lg text-xs outline-none focus:ring-1 focus:ring-emerald-500"
                             />
-                            <IconButton
-                              onClick={handleUpdateJenis}
-                              icon={<Check className="w-4 h-4" />}
-                              label="Simpan"
-                              variant="emerald"
-                              size="sm"
-                            />
-                            <IconButton
-                              onClick={() => setEditingJenis(null)}
-                              icon={<X className="w-4 h-4" />}
-                              label="Batal"
-                              variant="gray"
-                              size="sm"
-                            />
+                            <div className="flex items-center gap-1 shrink-0 flex-nowrap">
+                              <IconButton
+                                onClick={handleUpdateJenis}
+                                icon={<Check className="w-4 h-4" />}
+                                label="Simpan"
+                                iconOnly={true}
+                                variant="emerald"
+                                size="sm"
+                              />
+                              <IconButton
+                                onClick={() => setEditingJenis(null)}
+                                icon={<X className="w-4 h-4" />}
+                                label="Batal"
+                                iconOnly={true}
+                                variant="gray"
+                                size="sm"
+                              />
+                            </div>
                           </div>
                         ) : (
                           <>
                             <span className="font-bold text-gray-800 flex-1">{j.nama}</span>
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 shrink-0 flex-nowrap">
                               <IconButton
                                 onClick={() => setEditingJenis({ id: j.id, nama: j.nama })}
                                 icon={<Edit3 className="w-4 h-4" />}
                                 label="Edit"
+                                iconOnly={true}
                                 variant="sky"
                                 size="sm"
                               />
@@ -1113,6 +1124,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                                 onClick={() => handleDeleteJenis(j.id)}
                                 icon={<Trash2 className="w-4 h-4" />}
                                 label="Hapus"
+                                iconOnly={true}
                                 variant="rose"
                                 size="sm"
                               />

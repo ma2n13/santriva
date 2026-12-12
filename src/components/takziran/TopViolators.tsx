@@ -110,7 +110,7 @@ export const TopViolators = memo(function TopViolators({ logs, onSelectSantri }:
                   >
                     <div className="flex items-center gap-2 truncate pr-2">
                       <span
-                        className={`w-4 h-4 flex items-center justify-center rounded-full text-[9px] font-bold shrink-0 shadow-xs ${
+                        className={`w-4 h-4 flex items-center justify-center rounded-full text-[10px] font-bold shrink-0 shadow-xs ${
                           i === 0
                             ? 'bg-red-500 text-white'
                             : i === 1
@@ -127,7 +127,7 @@ export const TopViolators = memo(function TopViolators({ logs, onSelectSantri }:
                           {formatSantriName(santri.nama)}
                         </span>
                         {(santri.kelas || santri.asrama) && (
-                          <span className="text-[9px] text-gray-400 block leading-tight truncate">
+                          <span className="text-[10px] text-gray-400 block leading-tight truncate">
                             {santri.kelas ? `Kls ${santri.kelas}` : ''}
                             {santri.kelas && santri.asrama ? ' • ' : ''}
                             {santri.asrama || ''}

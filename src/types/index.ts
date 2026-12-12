@@ -2,6 +2,7 @@ export interface Santri {
   id: string;
   kode_unik: string;
   nama_lengkap: string;
+  nama_arab?: string | null;
   nis: string | null;
   nisn: string | null;
   nik: string | null;
@@ -27,6 +28,7 @@ export interface Santri {
   pekerjaan_ibu: string | null;
   nama_wali: string | null;
   no_hp_wali: string | null;
+  foto_url?: string | null;
   emis_id?: string | null;
   status_sinkronisasi?: string | null;
   terakhir_sinkron?: string | null;
@@ -46,10 +48,15 @@ export interface Pengguna {
   email: string;
   nama_lengkap: string;
   role_id: string | null;
+  roles?: string[];
   usulan_role?: string | null;
+  phone?: string | null;
+  labels?: string[];
+  role_labels?: Record<string, string[]>;
   status_akun: 'Menunggu' | 'Aktif' | 'Ditolak';
   created_at?: string;
   master_role?: MasterRole | null;
+  master_roles?: MasterRole[];
 }
 
 export interface MasterJenis {

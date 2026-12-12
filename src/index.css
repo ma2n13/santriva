@@ -2,16 +2,90 @@
 @tailwind components;
 @tailwind utilities;
 
+/* =========================================================================
+   FONDASI DESAIN SANTRIVA
+   Palet: Emerald (utama) + Amber (aksen) + Slate (netral)
+   ========================================================================= */
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    scroll-behavior: smooth;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
-    @apply selection:bg-amber-200 selection:text-emerald-950;
+    @apply bg-canvas text-slate-800 antialiased selection:bg-amber-200 selection:text-emerald-950 overflow-x-hidden;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  h1, h2, h3, h4 {
+    @apply tracking-tight;
+  }
+
+  /* Fokus keyboard yang jelas & konsisten di seluruh aplikasi */
+  :focus-visible {
+    outline: 2px solid #10b981;
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  /* Kolom isian: transisi halus + placeholder lembut */
+  input,
+  select,
+  textarea {
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    @apply text-slate-400;
+    font-weight: 500;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not(:disabled):hover,
+  select:not(:disabled):hover,
+  textarea:not(:disabled):hover {
+    border-color: #a7c4b8;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: #047857;
+  }
+
+  /* Angka tabel sejajar rapi */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Gambar tidak melebihi kontainer */
+  img {
+    @apply max-w-full;
   }
 }
 
-/* Modern slim scrollbar */
+/* Slim scrollbar modern (Chromium/WebKit) + Firefox */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(16, 185, 129, 0.35) transparent;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -19,39 +93,230 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 185, 129, 0.25);
+  background: rgba(16, 185, 129, 0.28);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.5);
+  background-clip: content-box;
+  border: 2px solid transparent;
+}
+
+/* Hormati preferensi pengguna yang tidak ingin banyak animasi */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* =========================================================================
-   STANDAR DESAIN TOMBOL: ICON-ONLY SECARA DEFAULT, REVEAL TEKS SAAT HOVER / KLIK
+   KOMPONEN UI STANDAR (dapat dipakai di seluruh halaman)
    ========================================================================= */
 @layer components {
-  .btn-icon-reveal {
-    @apply inline-flex items-center justify-center relative select-none cursor-pointer transition-all duration-300 ease-out overflow-hidden whitespace-nowrap active:scale-95;
+  /* Kartu / panel standar */
+  .ui-card {
+    @apply bg-white rounded-2xl border border-slate-200/80 shadow-card;
+  }
+  .ui-card-hover {
+    @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-pop hover:border-emerald-200;
   }
 
-  .btn-icon-reveal .btn-label {
-    @apply max-w-0 opacity-0 overflow-hidden whitespace-nowrap transition-all duration-300 ease-out inline-block pointer-events-none;
+  /* Kepala halaman: judul + deskripsi singkat + aksi */
+  .ui-page-header {
+    @apply flex flex-wrap items-center justify-between gap-3 mb-5;
+  }
+  .ui-page-title {
+    @apply text-xl sm:text-2xl font-extrabold text-emerald-950 tracking-tight leading-tight;
+  }
+  .ui-page-subtitle {
+    @apply text-sm text-slate-500 mt-0.5 leading-relaxed;
   }
 
-  .btn-icon-reveal:hover .btn-label,
-  .btn-icon-reveal:focus .btn-label,
-  .btn-icon-reveal:focus-visible .btn-label,
-  .btn-icon-reveal:active .btn-label,
-  .btn-icon-reveal.expanded .btn-label {
-    @apply max-w-xs opacity-100 ml-2 pointer-events-auto;
+  /* Label & kolom isian formulir */
+  .ui-label {
+    @apply block text-xs font-bold text-slate-600 mb-1.5 tracking-wide;
+  }
+  .ui-input {
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500;
+  }
+
+  /* Lencana status */
+  .ui-badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold leading-5 border;
+  }
+  .ui-badge-emerald { @apply bg-emerald-50 text-emerald-800 border-emerald-200; }
+  .ui-badge-amber   { @apply bg-amber-50 text-amber-800 border-amber-200; }
+  .ui-badge-rose    { @apply bg-rose-50 text-rose-700 border-rose-200; }
+  .ui-badge-sky     { @apply bg-sky-50 text-sky-700 border-sky-200; }
+  .ui-badge-slate   { @apply bg-slate-100 text-slate-600 border-slate-200; }
+
+  /* Tabel data modern */
+  .ui-table-wrap {
+    @apply overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-card;
+  }
+  .ui-table {
+    @apply w-full text-sm text-left;
+  }
+  .ui-table thead th {
+    @apply sticky top-0 bg-slate-50/95 backdrop-blur px-4 py-3 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-200;
+  }
+  .ui-table tbody td {
+    @apply px-4 py-3 border-b border-slate-100 text-slate-700;
+  }
+  .ui-table tbody tr {
+    @apply transition-colors hover:bg-emerald-50/50;
+  }
+
+  /* Kondisi kosong */
+  .ui-empty {
+    @apply flex flex-col items-center justify-center text-center gap-2 py-12 px-6 text-slate-500;
+  }
+
+  /* Skeleton loading */
+  .ui-skeleton {
+    @apply relative overflow-hidden rounded-xl bg-slate-200/70;
+  }
+  .ui-skeleton::after {
+    content: '';
+    @apply absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/60 to-transparent;
+    animation: shimmer 1.4s infinite;
+  }
+
+  /* Latar overlay modal standar (responsif HP, tablet & desktop) */
+  .ui-overlay {
+    @apply fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-slate-950/55 backdrop-blur-sm animate-in fade-in duration-200;
+  }
+  .ui-modal {
+    @apply bg-white rounded-2xl sm:rounded-3xl shadow-pop border border-slate-200/70 max-h-[94dvh] sm:max-h-[92vh] overflow-hidden animate-in zoom-in-95 fade-in duration-200;
+  }
+}
+
+/* Setiap overlay modal (fixed + inset-0) otomatis mendapat animasi masuk halus */
+:where(.fixed.inset-0):not([class*='animate-']) {
+  animation: overlay-in 0.18s ease-out both;
+}
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Perpindahan halaman: konten masuk halus */
+.page-enter {
+  animation: fade-up 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* =========================================================================
+   TOAST (menggantikan window.alert bawaan browser)
+   ========================================================================= */
+.santriva-toast-host {
+  position: fixed;
+  z-index: 100;
+  top: 1rem;
+  right: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(92vw, 24rem);
+  pointer-events: none;
+}
+@media print {
+  .santriva-toast-host { display: none !important; }
+}
+
+/* =========================================================================
+   STANDAR DESAIN TOMBOL: PURE ICON-ONLY SECARA PERMANEN (TANPA MELEBAR PADA HOVER)
+   ========================================================================= */
+@layer components {
+  .btn-icon-reveal,
+  .btn-icon-only {
+    @apply inline-flex items-center justify-center relative select-none cursor-pointer transition-colors duration-200 ease-out overflow-hidden whitespace-nowrap shrink-0;
+  }
+
+  .btn-icon-reveal .btn-label,
+  .btn-icon-only .btn-label {
+    @apply hidden;
   }
 
   .btn-icon-reveal:hover,
   .btn-icon-reveal:focus,
   .btn-icon-reveal:focus-visible,
   .btn-icon-reveal:active,
-  .btn-icon-reveal.expanded {
-    @apply px-3.5 shadow-md;
+  .btn-icon-only:hover,
+  .btn-icon-only:focus {
+    @apply shadow-md;
+  }
+}
+
+/* =========================================================================
+   RICH TEXT CONTENT STYLING (EDITOR & VIEWER)
+   Memastikan bullet list, numbered list, dan formatting teks tampil sempurna
+   ========================================================================= */
+.rich-text-editor-content ul,
+.rich-text-display ul {
+  list-style-type: disc !important;
+  padding-left: 1.5rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
+.rich-text-editor-content ol,
+.rich-text-display ol {
+  list-style-type: decimal !important;
+  padding-left: 1.5rem !important;
+  margin-top: 0.5rem !important;
+  margin-bottom: 0.5rem !important;
+}
+
+.rich-text-editor-content li,
+.rich-text-display li {
+  margin-top: 0.25rem !important;
+  margin-bottom: 0.25rem !important;
+  line-height: 1.5 !important;
+  display: list-item !important;
+}
+
+.rich-text-editor-content b,
+.rich-text-editor-content strong,
+.rich-text-display b,
+.rich-text-display strong {
+  font-weight: 700 !important;
+}
+
+.rich-text-editor-content i,
+.rich-text-editor-content em,
+.rich-text-display i,
+.rich-text-display em {
+  font-style: italic !important;
+}
+
+.rich-text-editor-content u,
+.rich-text-display u {
+  text-decoration: underline !important;
+}
+
+/* =========================================================================
+   PRINT STYLES FOR OFFICIAL RAPORT & CERTIFICATES (A4 STANDAR)
+   ========================================================================= */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+  body {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    background: white !important;
+  }
+  .print-break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }

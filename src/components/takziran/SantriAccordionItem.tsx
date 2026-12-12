@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import HistoryGrid from './HistoryGrid';
 import { formatSantriName } from '../../utils/nameFormat';
+import { IconButton } from '../common/IconButton';
 
 interface SantriAccordionItemProps {
   santri: any;
@@ -171,17 +172,18 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
           </span>
 
           {filterTazir && canTazir && pendingLogs.length > 0 && (
-            <button
+            <IconButton
               onClick={e => {
                 e.stopPropagation();
                 if (confirm(`Selesaikan seluruh (${pendingLogs.length}) takziran santri ${santri.nama_lengkap}?`)) {
                   onTazirBulk(santri.id, pendingLogs.map(l => l.id));
                 }
               }}
-              className="text-xs bg-orange-600 hover:bg-orange-700 text-white px-3 py-1.5 rounded-xl font-bold transition-colors shadow-xs flex items-center gap-1 cursor-pointer"
-            >
-              <CheckCircle className="w-3.5 h-3.5" /> Takzir Semua
-            </button>
+              icon={<CheckCircle className="w-3.5 h-3.5" />}
+              label={`Takzir Semua (${pendingLogs.length})`}
+              variant="amber"
+              size="sm"
+            />
           )}
 
           <ChevronDown
@@ -216,20 +218,22 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                 {selectedLogIds.length > 0 && (
                   <div className="flex items-center gap-1.5">
                     {canTazir && (
-                      <button
+                      <IconButton
                         onClick={handleBulkTakzirAction}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 cursor-pointer"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" /> Takzir Terpilih ({selectedLogIds.length})
-                      </button>
+                        icon={<CheckCircle className="w-3.5 h-3.5" />}
+                        label={`Takzir Terpilih (${selectedLogIds.length})`}
+                        variant="emerald"
+                        size="sm"
+                      />
                     )}
                     {canDelete && (
-                      <button
+                      <IconButton
                         onClick={handleBulkDeleteAction}
-                        className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Hapus ({selectedLogIds.length})
-                      </button>
+                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                        label={`Hapus (${selectedLogIds.length})`}
+                        variant="rose"
+                        size="sm"
+                      />
                     )}
                   </div>
                 )}
@@ -292,23 +296,24 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
 
                       <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                         {canTazir && (
-                          <button
+                          <IconButton
                             onClick={() => onTazirSingle(l.id)}
-                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-xs flex items-center gap-1 transition-colors cursor-pointer"
-                          >
-                            <CheckCircle className="w-3.5 h-3.5" /> Takzir
-                          </button>
+                            icon={<CheckCircle className="w-3.5 h-3.5" />}
+                            label="Takzir"
+                            variant="emerald"
+                            size="sm"
+                          />
                         )}
                         {canDelete && (
-                          <button
+                          <IconButton
                             onClick={() => {
                               if (confirm('Hapus pelanggaran ini?')) onDeleteLog(l.id);
                             }}
-                            className="text-gray-400 hover:text-red-600 p-1.5 rounded-lg hover:bg-red-50 transition-colors cursor-pointer"
-                            title="Hapus Log"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                            icon={<Trash2 className="w-3.5 h-3.5" />}
+                            label="Hapus Log"
+                            variant="rose"
+                            size="sm"
+                          />
                         )}
                       </div>
                     </div>
@@ -336,14 +341,13 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                     Kirim laporan kehadiran bulanan santri langsung ke WhatsApp wali via Asisten AI
                   </p>
                 </div>
-                <button
+                <IconButton
                   type="button"
                   onClick={() => onOpenAiWaModal(santri, santriLogs)}
-                  className="bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                  Buka Asisten AI WA
-                </button>
+                  icon={<Sparkles className="w-3.5 h-3.5 text-amber-300" />}
+                  label="Buka Asisten AI WA"
+                  className="bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs"
+                />
               </div>
 
               {/* GRID KALENDER */}
@@ -375,11 +379,11 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                         <div className="flex flex-wrap items-center gap-2 mb-1">
                           <span className="font-bold text-gray-900">{l.master_jenis?.nama || l.jenis}</span>
                           {l.status_tazir === 'Sudah' ? (
-                            <span className="bg-emerald-100 text-emerald-800 text-[9px] font-bold px-2 py-0.5 rounded-full border border-emerald-200">
+                            <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-200">
                               Ditakzir {l.tazir_by ? `oleh ${l.tazir_by}` : 'Pengurus'}
                             </span>
                           ) : (
-                            <span className="bg-red-100 text-red-800 text-[9px] font-bold px-2 py-0.5 rounded-full border border-red-200">
+                            <span className="bg-red-100 text-red-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-red-200">
                               Belum ditakzir
                             </span>
                           )}
@@ -399,7 +403,7 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                             })}
                           </span>
                           {l.input_by && (
-                            <span className="bg-gray-100 px-1 py-0.5 rounded text-[9px] font-medium text-gray-600 border border-gray-200">
+                            <span className="bg-gray-100 px-1 py-0.5 rounded text-[10px] font-medium text-gray-600 border border-gray-200">
                               Petugas: {l.input_by}
                             </span>
                           )}
@@ -468,7 +472,7 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                         <>
                           <div className="flex-1 min-w-0 pr-2">
                             <span className="font-semibold text-gray-800 break-words">{p.prestasi}</span>
-                            <span className="block text-[9px] text-gray-400 mt-0.5">
+                            <span className="block text-[10px] text-gray-400 mt-0.5">
                               {new Date(p.created_at).toLocaleDateString('id-ID', {
                                 day: 'numeric',
                                 month: 'short',
@@ -516,12 +520,13 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                     onChange={e => setPrestasiInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleCreatePrestasi()}
                   />
-                  <button
+                  <IconButton
                     onClick={handleCreatePrestasi}
-                    className="bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Tambah
-                  </button>
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Tambah"
+                    size="sm"
+                    variant="emerald"
+                  />
                 </div>
               </div>
 
@@ -567,7 +572,7 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                         <>
                           <div className="flex-1 min-w-0 pr-2">
                             <span className="font-medium text-gray-800 break-words">{n.isi}</span>
-                            <span className="block text-[9px] text-gray-400 mt-0.5">
+                            <span className="block text-[10px] text-gray-400 mt-0.5">
                               {new Date(n.created_at).toLocaleDateString('id-ID', {
                                 day: 'numeric',
                                 month: 'short',
@@ -615,12 +620,13 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
                     onChange={e => setNoteInput(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && handleCreateNote()}
                   />
-                  <button
+                  <IconButton
                     onClick={handleCreateNote}
-                    className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Tambah
-                  </button>
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Tambah"
+                    size="sm"
+                    variant="amber"
+                  />
                 </div>
               </div>
             </div>

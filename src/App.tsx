@@ -1,22 +1,48 @@
-import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
+import { BrowserRouter, Routes, Route, Link, useLocation, Navigate, useParams } from 'react-router-dom';
 import { supabase } from './lib/supabase';
 import { 
   Users, ClipboardList, CheckSquare, UserPlus, Menu, X,
   ShieldAlert, LogOut, XCircle, Send, Clock, PanelLeftClose, PanelLeft,
-  ChevronRight, ChevronLeft, Calendar, Bell
+  Calendar, Bell, Banknote, GraduationCap, UserCheck, LayoutDashboard, Award,
+  BookOpen, Eye
 } from 'lucide-react';
 
-
-// Import Halaman
-import SantriPage from './components/SantriPage';
-import PortalSantri from './components/PortalSantri';
-import TakziranDashboard from './components/TakziranDashboard';
-import PublicPendaftaran from './components/PublicPendaftaran';
-import AdminReview from './components/AdminReview';
-import LoginPage from './components/LoginPage';
-import PengaturanSistem from './components/PengaturanSistem';
+// Import Halaman secara Lazy Loading untuk Performa Cepat & Code Splitting
+const DashboardSantriva = lazy(() => import('./components/dashboard/DashboardSantriva'));
+const SantriPage = lazy(() => import('./components/SantriPage'));
+const PortalSantri = lazy(() => import('./components/PortalSantri'));
+const TakziranDashboard = lazy(() => import('./components/TakziranDashboard'));
+const PublicPendaftaran = lazy(() => import('./components/PublicPendaftaran'));
+const AdminReview = lazy(() => import('./components/AdminReview'));
+const LoginPage = lazy(() => import('./components/LoginPage'));
+const PengaturanSistem = lazy(() => import('./components/PengaturanSistem'));
+const PerizinanDashboard = lazy(() => import('./components/perizinan/PerizinanDashboard'));
+const PembayaranDashboard = lazy(() => import('./components/pembayaran/PembayaranDashboard'));
+const KbmAbsensiDashboard = lazy(() => import('./components/absensi/KbmAbsensiDashboard'));
+const JadwalDashboard = lazy(() => import('./components/jadwal/JadwalDashboard'));
+const PresensiGuruDashboard = lazy(() => import('./components/jadwal/PresensiGuruDashboard'));
+const GuruMapelDashboard = lazy(() => import('./components/gurumapel/GuruMapelDashboard'));
+const WaliKelasDashboard = lazy(() => import('./components/walikelas/WaliKelasDashboard'));
+const PublicRaportPdfPage = lazy(() => import('./components/raport/PublicRaportPdfPage'));
 import { IconButton } from './components/common/IconButton';
+import { UserSimulationModal } from './components/common/UserSimulationModal';
+import { srcSupabase } from './services/legacySyncService';
+import { bayarSupabase } from './lib/bayarSupabase';
+import { ensureLegacyRolesExist, syncUsersFromLegacy, syncUsersFromSantriBayar } from './services/userSyncService';
+import { parseUserRoles, getCombinedPermissions } from './utils/roleUtils';
+
+function PageLoadingFallback() {
+  return (
+    <div className="min-h-[50vh] flex flex-col items-center justify-center p-8 gap-4" role="status" aria-live="polite">
+      <div className="relative w-11 h-11">
+        <div className="absolute inset-0 rounded-full border-[3px] border-emerald-100" />
+        <div className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-emerald-700 animate-spin" />
+      </div>
+      <span className="text-sm font-semibold text-emerald-900/80 tracking-wide">Memuat halaman…</span>
+    </div>
+  );
+}
 
 // ==========================================
 // KOMPONEN LOGO PONDOK (Bisa diatur ukurannya, lebih besar & mewah)
@@ -55,14 +81,14 @@ function InstitutionTextHeader({ light = false, mobile = false }: { light?: bool
   if (mobile) {
     return (
       <div className="flex flex-col text-left">
-        <span className="text-[7.5px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/80 inline-block w-fit leading-none">
+        <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/80 inline-block w-fit leading-none">
           Manajemen Pondok &amp; Madrasah
         </span>
         <div className="flex items-center gap-1 mt-1 leading-none">
           <span className="text-xs sm:text-sm font-black text-gray-900 tracking-tight font-display truncate">
             Daruttauhid Al-'Alawiyyah
           </span>
-          <span className="text-[7.5px] font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded border border-amber-300/60 shrink-0">
+          <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded border border-amber-300/60 shrink-0">
             Jepara
           </span>
         </div>
@@ -73,7 +99,7 @@ function InstitutionTextHeader({ light = false, mobile = false }: { light?: bool
   return (
     <div className="flex flex-col text-left">
       <div className="flex items-center gap-1.5 leading-none">
-        <span className={`text-[9.5px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border inline-block w-fit ${
+        <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md border inline-block w-fit ${
           light 
             ? 'text-emerald-300 bg-emerald-950/80 border-emerald-700/60' 
             : 'text-emerald-800 bg-emerald-50 border-emerald-200/80'
@@ -129,7 +155,7 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#F8FAF9] p-4 font-sans">
-      <div className="bg-white max-w-md w-full p-8 rounded-[2.5rem] shadow-2xl border border-emerald-100">
+      <div className="bg-white max-w-md w-full p-8 sm:p-10 rounded-[2rem] shadow-pop border border-slate-200/80 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="flex flex-col items-center gap-2.5 mb-5 text-center">
           <PondokLogoEmblem size="lg" />
           <InstitutionTextHeader />
@@ -147,16 +173,16 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
         
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-emerald-900 uppercase mb-1">Email Google</label>
-            <input type="text" disabled value={user.email} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-100 text-gray-500 font-medium text-sm" />
+            <label className="ui-label">Email Google</label>
+            <input type="text" disabled value={user.email} className="ui-input" />
           </div>
           <div>
-            <label className="block text-xs font-bold text-emerald-900 uppercase mb-1">Nama Lengkap Anda</label>
-            <input required type="text" value={nama} onChange={e => setNama(e.target.value)} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none font-medium text-sm text-gray-800" />
+            <label className="ui-label">Nama Lengkap Anda</label>
+            <input required type="text" value={nama} onChange={e => setNama(e.target.value)} className="ui-input" />
           </div>
           <div>
-            <label className="block text-xs font-bold text-emerald-900 uppercase mb-1">Posisi / Role yang Diajukan</label>
-            <select required value={usulanRole} onChange={e => setUsulanRole(e.target.value)} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none font-bold text-sm text-gray-800 cursor-pointer">
+            <label className="ui-label">Posisi / Role yang Diajukan</label>
+            <select required value={usulanRole} onChange={e => setUsulanRole(e.target.value)} className="ui-input cursor-pointer">
               <option value="" disabled>-- Pilih Posisi Anda --</option>
               {roles.map(r => <option key={r.nama_role} value={r.nama_role}>{r.nama_role}</option>)}
             </select>
@@ -167,6 +193,7 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
               type="submit" 
               icon={loading ? <span className="animate-spin text-lg">↻</span> : <Send className="w-4 h-4" />}
               label={loading ? 'Mengirim...' : 'Kirim Pengajuan Akses'}
+              solid={true}
               variant="dark"
               size="lg"
             />
@@ -177,6 +204,7 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
             onClick={() => supabase.auth.signOut()} 
             icon={<LogOut className="w-4 h-4" />}
             label="Batalkan & Keluar"
+            solid={true}
             variant="rose"
           />
         </div>
@@ -191,7 +219,7 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
 function MenungguVerifikasi() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAF9] text-center p-6 font-sans">
-      <div className="bg-white max-w-lg w-full p-8 rounded-[2.5rem] shadow-2xl border border-emerald-100 flex flex-col items-center">
+      <div className="bg-white max-w-lg w-full p-8 sm:p-10 rounded-[2rem] shadow-pop border border-slate-200/80 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="flex flex-col items-center gap-2 mb-6">
           <PondokLogoEmblem size="lg" />
           <InstitutionTextHeader />
@@ -208,6 +236,7 @@ function MenungguVerifikasi() {
             onClick={() => supabase.auth.signOut()} 
             icon={<LogOut className="w-4 h-4"/>}
             label="Keluar Akun"
+            solid={true}
             variant="dark"
             size="lg"
           />
@@ -223,7 +252,7 @@ function MenungguVerifikasi() {
 function AkunDitolak() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAF9] text-center p-6 font-sans">
-      <div className="bg-white max-w-lg w-full p-8 rounded-[2.5rem] shadow-2xl border border-red-100 flex flex-col items-center">
+      <div className="bg-white max-w-lg w-full p-8 sm:p-10 rounded-[2rem] shadow-pop border border-rose-100 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="flex flex-col items-center gap-2 mb-6">
           <PondokLogoEmblem size="lg" />
           <InstitutionTextHeader />
@@ -240,6 +269,7 @@ function AkunDitolak() {
             onClick={() => supabase.auth.signOut()} 
             icon={<LogOut className="w-4 h-4"/>}
             label="Keluar Akun"
+            solid={true}
             variant="rose"
             size="lg"
           />
@@ -252,10 +282,27 @@ function AkunDitolak() {
 // ==========================================
 // KOMPONEN: Layout Admin Modern & Lapang (Icon-first Collapsible Sidebar)
 // ==========================================
-function AdminLayout({ children, userProfile }: { children: React.ReactNode, userProfile: any }) {
+function AdminLayout({
+  children,
+  userProfile,
+  realUserProfile,
+  isRealSuperAdmin,
+  simulatedUser,
+  onOpenSimulationModal,
+  onStopSimulation
+}: {
+  children: React.ReactNode;
+  userProfile: any;
+  realUserProfile: any;
+  isRealSuperAdmin: boolean;
+  simulatedUser: any | null;
+  onOpenSimulationModal: () => void;
+  onStopSimulation: () => void;
+}) {
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [hoveredMenu, setHoveredMenu] = useState<{ label: string; badge?: number; top: number; active?: boolean } | null>(null);
 
   // State sidebar collapsed: default TRUE agar layar terasa lapang & tidak sempit
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -285,34 +332,107 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
   const menuItems = [
     { 
       path: '/', 
+      label: 'Dashboard Utama', 
+      shortLabel: 'Beranda',
+      group: 'Utama',
+      icon: <LayoutDashboard className="w-5 h-5 shrink-0" />, 
+      show: true 
+    },
+    { 
+      path: '/santri', 
       label: 'Buku Induk Santri', 
       shortLabel: 'Santri',
+      group: 'Kesantrian',
       icon: <Users className="w-5 h-5 shrink-0" />, 
       show: hasPerm('akses_induk') 
+    },
+    { 
+      path: '/pembayaran', 
+      label: 'Pembayaran & Keuangan', 
+      shortLabel: 'Keuangan',
+      group: 'Kesantrian',
+      icon: <Banknote className="w-5 h-5 shrink-0" />, 
+      show: hasPerm('akses_keuangan') 
+    },
+    { 
+      path: '/perizinan', 
+      label: 'Perizinan Pulang', 
+      shortLabel: 'Perizinan',
+      group: 'Kesantrian',
+      icon: <LogOut className="w-5 h-5 shrink-0 rotate-180" />, 
+      show: hasPerm('akses_induk') || hasPerm('akses_takziran') 
+    },
+    { 
+      path: '/takziran', 
+      label: 'Absensi & Takziran', 
+      shortLabel: 'Takziran',
+      group: 'Kesantrian',
+      icon: <ClipboardList className="w-5 h-5 shrink-0" />, 
+      show: hasPerm('akses_takziran') 
+    },
+    { 
+      path: '/absensi', 
+      label: 'Absensi KBM Kelas', 
+      shortLabel: 'KBM',
+      group: 'Akademik',
+      icon: <GraduationCap className="w-5 h-5 shrink-0" />, 
+      show: hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm')
+    },
+    { 
+      path: '/jadwal', 
+      label: 'Jadwal Pelajaran & KBM', 
+      shortLabel: 'Jadwal',
+      group: 'Akademik',
+      icon: <Calendar className="w-5 h-5 shrink-0" />, 
+      show: hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')
+    },
+    { 
+      path: '/presensi-guru', 
+      label: 'Presensi Mengajar Guru', 
+      shortLabel: 'Presensi Guru',
+      group: 'Akademik',
+      icon: <UserCheck className="w-5 h-5 shrink-0" />, 
+      show: hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')
+    },
+    { 
+      path: '/guru-mapel', 
+      label: 'Guru Mapel', 
+      shortLabel: 'Guru Mapel',
+      group: 'Akademik',
+      icon: <BookOpen className="w-5 h-5 shrink-0" />, 
+      show: hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')
+    },
+    { 
+      path: '/wali-kelas', 
+      label: 'Wali Kelas & Raport', 
+      shortLabel: 'Wali Kelas',
+      group: 'Akademik',
+      icon: <Award className="w-5 h-5 shrink-0" />, 
+      show: true
     },
     { 
       path: '/review', 
       label: 'Review Pengajuan', 
       shortLabel: 'Review',
+      group: 'Administrasi',
       icon: <CheckSquare className="w-5 h-5 shrink-0" />, 
       badge: pendingReviewCount,
       show: hasPerm('validasi_pengajuan') 
     },
     { 
-      path: '/takziran', 
-      label: 'Absensi & Takziran', 
-      shortLabel: 'Absensi',
-      icon: <ClipboardList className="w-5 h-5 shrink-0" />, 
-      show: hasPerm('akses_takziran') 
-    },
-    { 
       path: '/pengaturan', 
       label: 'Pengaturan Sistem', 
       shortLabel: 'Pengaturan',
+      group: 'Administrasi',
       icon: <ShieldAlert className="w-5 h-5 shrink-0" />, 
       show: hasPerm('kelola_pengguna') 
     },
   ].filter(item => item.show);
+
+  const mobilePrimaryItems = menuItems.length > 5 ? menuItems.slice(0, 4) : menuItems;
+  const hiddenMobileBadge = menuItems
+    .slice(4)
+    .reduce((sum, item) => sum + (item.badge || 0), 0);
 
   const activeMenuItem = menuItems.find(item => item.path === location.pathname) || menuItems[0];
 
@@ -324,27 +444,26 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
   });
 
   return (
-    <div className="flex h-screen bg-[#F8FAF9] overflow-hidden font-sans">
+    <div className="flex h-screen max-h-screen bg-canvas overflow-hidden font-sans print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white">
       
       {/* ========================================== */}
-      {/* SIDEBAR DESKTOP: HANYA LOGO PONDOK SAJA SEDIKIT AGAK BESAR */}
-      {/* (Tanpa Tulisan Nama Institusi) */}
+      {/* SIDEBAR DESKTOP: ICON-FIRST DENGAN SCROLL VERTICAL SEMPURNA */}
       {/* ========================================== */}
       <aside 
-        className={`hidden md:flex flex-col bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white shadow-2xl z-30 transition-all duration-300 ease-in-out border-r border-emerald-900/60 relative ${
+        className={`hidden md:flex print:hidden flex-col h-screen max-h-screen bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white shadow-2xl z-30 transition-all duration-300 ease-in-out border-r border-emerald-900/60 relative select-none ${
           isCollapsed ? 'w-20' : 'w-72'
         }`}
       >
-        {/* Header Sidebar: Cukup Logo Pondok Saja Sedikit Agak Besar */}
-        <div className={`h-24 flex items-center border-b border-emerald-800/40 shrink-0 ${
-          isCollapsed ? 'justify-center px-2' : 'justify-between px-6'
+        {/* Header Sidebar: Logo Pondok */}
+        <div className={`h-20 flex items-center border-b border-emerald-800/40 shrink-0 ${
+          isCollapsed ? 'justify-center px-2' : 'justify-between px-5'
         }`}>
           <button 
             onClick={toggleSidebar}
             title={isCollapsed ? 'Klik untuk memperluas menu' : 'Klik untuk menciutkan menu'}
+            aria-label={isCollapsed ? 'Perluas menu sidebar' : 'Ciutkan menu sidebar'}
             className="group relative flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
           >
-            {/* Logo Pondok Sedikit Agak Besar (w-14 h-14) dengan Lingkaran Emas Mewah */}
             <PondokLogoEmblem size="lg" />
 
             {/* Tooltip pada logo saat icon mode */}
@@ -362,6 +481,7 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
             <button 
               onClick={toggleSidebar}
               title="Ciutkan Menu ke Mode Icon"
+              aria-label="Ciutkan Menu ke Mode Icon"
               className="p-2 text-emerald-300 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
             >
               <PanelLeftClose className="w-5 h-5" />
@@ -369,134 +489,145 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
           )}
         </div>
         
-        {/* Navigasi Menu Icon */}
-        <nav className="flex-1 py-5 px-3 space-y-2 overflow-visible">
-          {!isCollapsed && (
-            <p className="px-3 text-[10px] font-extrabold text-emerald-400/80 uppercase tracking-widest mb-3">
-              Menu Navigasi
-            </p>
-          )}
-
-          {menuItems.map(item => {
+        {/* Navigasi Menu Icon (Scrollable secara Vertikal, Dikelompokkan Rapi) */}
+        <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden py-3 px-2 sm:px-3 space-y-1 scrollbar-thin" aria-label="Menu Navigasi Utama">
+          {menuItems.map((item, idx) => {
             const isActive = location.pathname === item.path;
             const hasBadge = (item.badge || 0) > 0;
+            const prevGroup = idx > 0 ? menuItems[idx - 1].group : null;
+            const showGroupHeader = item.group !== prevGroup;
 
             return (
-              <div key={item.path} className="relative group">
-                <Link 
-                  to={item.path} 
-                  className={`flex items-center rounded-2xl transition-all duration-200 font-bold ${
-                    isCollapsed 
-                      ? 'w-12 h-12 mx-auto justify-center' 
-                      : 'px-4 py-3.5 gap-3.5 w-full'
-                  } ${
-                    isActive 
-                      ? 'bg-amber-400 text-emerald-950 shadow-lg shadow-amber-400/30 font-black' 
-                      : 'text-emerald-100/80 hover:bg-emerald-800/60 hover:text-white hover:translate-x-0.5'
-                  }`}
+              <React.Fragment key={item.path}>
+                {showGroupHeader && (
+                  isCollapsed ? (
+                    idx > 0 && <div className="my-2 mx-3 h-px bg-emerald-800/50" />
+                  ) : (
+                    <p className={`px-3 text-[10px] font-extrabold text-emerald-400/75 uppercase tracking-widest ${idx > 0 ? 'pt-3.5 pb-1' : 'pb-1'}`}>
+                      {item.group}
+                    </p>
+                  )
+                )}
+                <div 
+                  className="relative"
+                  onMouseEnter={(e) => {
+                    if (isCollapsed) {
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      setHoveredMenu({
+                        label: item.label,
+                        badge: item.badge,
+                        active: isActive,
+                        top: rect.top + rect.height / 2
+                      });
+                    }
+                  }}
+                  onMouseLeave={() => setHoveredMenu(null)}
                 >
-                  <div className="relative shrink-0 flex items-center justify-center">
-                    {item.icon}
-                    {hasBadge && isCollapsed ? (
-                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full ring-2 ring-emerald-950 animate-pulse" />
-                    ) : null}
-                  </div>
-
-                  {!isCollapsed && (
-                    <div className="flex-1 flex items-center justify-between min-w-0">
-                      <span className="text-sm font-semibold truncate tracking-tight">{item.label}</span>
-                      {hasBadge ? (
-                        <span className="bg-red-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-sm">
-                          {item.badge}
-                        </span>
+                  <Link 
+                    to={item.path} 
+                    title={item.label}
+                    aria-label={item.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`flex items-center rounded-xl transition-all duration-200 font-bold ${
+                      isCollapsed 
+                        ? 'w-11 h-11 mx-auto justify-center' 
+                        : 'px-3.5 py-2.5 gap-3 w-full'
+                    } ${
+                      isActive 
+                        ? 'bg-amber-400 text-emerald-950 shadow-lg shadow-amber-400/25 font-black' 
+                        : 'text-emerald-100/80 hover:bg-emerald-800/60 hover:text-white hover:translate-x-0.5'
+                    }`}
+                  >
+                    <div className="relative shrink-0 flex items-center justify-center">
+                      {item.icon}
+                      {hasBadge && isCollapsed ? (
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-rose-500 rounded-full ring-2 ring-emerald-950 animate-pulse" />
                       ) : null}
                     </div>
-                  )}
-                </Link>
 
-                {/* FLOATING HOVER TOOLTIP KETERANGAN MENU (Keluar saat kursor diarahkan) */}
-                {isCollapsed && (
-                  <div className="absolute left-[calc(100%+14px)] top-1/2 -translate-y-1/2 px-3.5 py-2.5 bg-emerald-950/95 backdrop-blur-md text-white text-xs font-semibold rounded-2xl shadow-2xl border border-emerald-600/50 whitespace-nowrap opacity-0 pointer-events-none -translate-x-2 group-hover:opacity-100 group-hover:pointer-events-auto group-hover:translate-x-0 transition-all duration-200 z-50 flex items-center gap-2.5">
-                    <span className="font-bold">{item.label}</span>
-                    {hasBadge ? (
-                      <span className="bg-red-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
-                        {item.badge}
-                      </span>
-                    ) : null}
-                    {isActive && (
-                      <span className="text-[10px] text-amber-300 font-bold bg-amber-400/20 px-1.5 py-0.5 rounded">
-                        Aktif
-                      </span>
+                    {!isCollapsed && (
+                      <div className="flex-1 flex items-center justify-between min-w-0">
+                        <span className="text-xs sm:text-sm font-semibold truncate tracking-tight">{item.label}</span>
+                        {hasBadge ? (
+                          <span className="bg-rose-500 text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </div>
                     )}
-                    {/* Arrow Pointer */}
-                    <div className="absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 bg-emerald-950 border-l border-b border-emerald-600/50 rotate-45" />
-                  </div>
-                )}
-              </div>
+                  </Link>
+                </div>
+              </React.Fragment>
             );
           })}
         </nav>
 
-        {/* Footer Sidebar: User Profile & Expand Button */}
-        <div className="p-3 border-t border-emerald-800/40 bg-black/20 shrink-0">
+        {/* FLOATING HOVER TOOLTIP KETERANGAN MENU (Di luar nav scroll container agar bebas dari clipping) */}
+        {isCollapsed && hoveredMenu && (
+          <div 
+            style={{ top: `${hoveredMenu.top}px` }}
+            className="fixed left-[84px] -translate-y-1/2 px-3 py-2 bg-emerald-950/95 backdrop-blur-md text-white text-xs font-semibold rounded-xl shadow-2xl border border-emerald-600/50 whitespace-nowrap pointer-events-none z-50 flex items-center gap-2 animate-in fade-in duration-150"
+          >
+            <span className="font-bold">{hoveredMenu.label}</span>
+            {hoveredMenu.badge ? (
+              <span className="bg-red-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+                {hoveredMenu.badge}
+              </span>
+            ) : null}
+            {hoveredMenu.active && (
+              <span className="text-[10px] text-amber-300 font-bold bg-amber-400/20 px-1.5 py-0.5 rounded">
+                Aktif
+              </span>
+            )}
+            <div className="absolute -left-1 top-1/2 -translate-y-1/2 w-2 h-2 bg-emerald-950 border-l border-b border-emerald-600/50 rotate-45" />
+          </div>
+        )}
+
+        {/* Footer Sidebar: User Profile & Tombol Keluar Sejajar (Icon-Only & Rapi) */}
+        <div className="p-2.5 border-t border-emerald-800/40 bg-black/25 shrink-0 relative z-40">
           {isCollapsed ? (
             <div className="flex flex-col items-center gap-2">
-              {/* Avatar dengan hover popover */}
-              <div className="relative group">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-700 to-amber-600 flex items-center justify-center text-white font-bold text-sm shadow-md cursor-pointer border border-emerald-600/50">
+              {/* Avatar Profil */}
+              <div 
+                className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-700 to-amber-600 flex items-center justify-center text-white font-bold text-sm shadow-md cursor-pointer border border-emerald-600/50"
+                title={`${userProfile?.nama_lengkap || 'Profil'} (${userProfile?.master_role?.nama_role || 'Staff'})`}
+              >
+                {userProfile?.nama_lengkap ? userProfile.nama_lengkap.charAt(0).toUpperCase() : 'U'}
+              </div>
+
+              {/* Tombol Keluar (Icon-Only) */}
+              <IconButton 
+                onClick={() => supabase.auth.signOut()} 
+                icon={<LogOut className="w-4 h-4" />}
+                label="Keluar Akun"
+                variant="rose"
+                size="sm"
+              />
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 p-2 bg-emerald-950/70 rounded-2xl border border-emerald-800/80">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-700 to-amber-600 flex items-center justify-center text-white font-bold text-sm shadow-md shrink-0 border border-emerald-600/50">
                   {userProfile?.nama_lengkap ? userProfile.nama_lengkap.charAt(0).toUpperCase() : 'U'}
                 </div>
-                {/* Popover User saat hover */}
-                <div className="absolute left-[calc(100%+14px)] bottom-0 p-3 bg-emerald-950/95 backdrop-blur-md text-white rounded-2xl shadow-2xl border border-emerald-600/50 whitespace-nowrap opacity-0 pointer-events-none -translate-x-2 group-hover:opacity-100 group-hover:pointer-events-auto group-hover:translate-x-0 transition-all duration-200 z-50">
-                  <p className="text-xs font-bold text-white">{userProfile?.nama_lengkap}</p>
-                  <p className="text-[10px] font-semibold text-amber-300 uppercase mt-0.5">{userProfile?.master_role?.nama_role || 'Staff'}</p>
-                  <div className="mt-2.5 flex justify-center">
-                    <IconButton 
-                      onClick={() => supabase.auth.signOut()} 
-                      icon={<LogOut className="w-3.5 h-3.5" />}
-                      label="Keluar"
-                      variant="rose"
-                      size="sm"
-                    />
-                  </div>
-                  <div className="absolute -left-1.5 bottom-3 w-3 h-3 bg-emerald-950 border-l border-b border-emerald-600/50 rotate-45" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-white font-bold truncate leading-tight" title={userProfile?.nama_lengkap}>
+                    {userProfile?.nama_lengkap || 'Pengguna'}
+                  </p>
+                  <span className="text-[10px] font-black text-amber-300 uppercase bg-amber-400/20 px-1.5 py-0.2 rounded inline-block mt-0.5">
+                    {userProfile?.master_role?.nama_role || 'Staff'}
+                  </span>
                 </div>
               </div>
 
-              {/* Tombol Perluas Sidebar */}
-              <button 
-                onClick={toggleSidebar}
-                title="Perluas Sidebar"
-                className="w-10 h-10 flex items-center justify-center rounded-xl text-emerald-300 hover:text-white hover:bg-white/10 transition-colors"
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="px-3 py-2.5 bg-emerald-950/70 rounded-xl border border-emerald-800/80">
-                <p className="text-xs text-white font-bold truncate">{userProfile?.nama_lengkap}</p>
-                <div className="flex items-center justify-between mt-1">
-                  <span className="text-[10px] font-black text-amber-300 uppercase bg-amber-400/20 px-1.5 py-0.5 rounded">
-                    {userProfile?.master_role?.nama_role || 'Staff'}
-                  </span>
-                  <button 
-                    onClick={toggleSidebar}
-                    title="Ciutkan Menu"
-                    className="text-xs text-emerald-400 hover:text-emerald-200 flex items-center gap-1 font-semibold"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" /> Ciutkan
-                  </button>
-                </div>
-              </div>
-              <div className="flex justify-center">
-                <IconButton 
-                  onClick={() => supabase.auth.signOut()} 
-                  icon={<LogOut className="w-4 h-4"/>}
-                  label="Keluar Akun"
-                  variant="rose"
-                />
-              </div>
+              {/* Tombol Keluar Sejajar dengan Nama Anggota (Menggantikan Teks Ciutkan) */}
+              <IconButton 
+                onClick={() => supabase.auth.signOut()} 
+                icon={<LogOut className="w-4 h-4" />}
+                label="Keluar Akun"
+                variant="rose"
+                size="sm"
+              />
             </div>
           )}
         </div>
@@ -505,32 +636,65 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
       {/* ========================================== */}
       {/* AREA UTAMA, TOPBAR & RESPONSIVE MOBILE */}
       {/* ========================================== */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden print:block print:h-auto print:overflow-visible">
+
+        {/* BANNER MODE SIMULASI PENGGUNA (KHUSUS SUPER ADMIN - TASK 21) */}
+        {isRealSuperAdmin && simulatedUser && (
+          <div className="print:hidden mt-16 md:mt-0 bg-gradient-to-r from-indigo-900 via-purple-800 to-amber-600 text-white px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3 z-30 shrink-0 shadow-md">
+            <div className="flex items-center gap-2.5 text-xs min-w-0">
+              <Eye className="w-4 h-4 text-amber-300 shrink-0 animate-pulse" />
+              <div className="truncate">
+                <span className="font-black uppercase tracking-wider text-amber-200 mr-1.5">Mode Simulasi:</span>
+                <span>Melihat sebagai </span>
+                <strong className="underline">{simulatedUser.nama_lengkap}</strong>
+                <span className="text-purple-200 ml-1">({simulatedUser.master_role?.nama_role || 'Staff'})</span>
+                <span className="hidden lg:inline text-white/75 ml-2">• Akun asli: {realUserProfile?.nama_lengkap}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <IconButton
+                onClick={onOpenSimulationModal}
+                icon={<Users className="w-3.5 h-3.5" />}
+                label="Ganti Pengguna Simulasi"
+                variant="amber"
+                size="sm"
+              />
+              <IconButton
+                onClick={onStopSimulation}
+                icon={<X className="w-3.5 h-3.5" />}
+                label="Keluar Mode Simulasi & Kembali ke Super Admin"
+                variant="rose"
+                size="sm"
+              />
+            </div>
+          </div>
+        )}
         
-        {/* DESKTOP TOPBAR: CUKUP TULISAN SAJA TANPA LOGO */}
-        <header className="hidden md:flex h-16 bg-white/95 backdrop-blur-md border-b border-gray-200/80 shadow-xs items-center justify-between px-6 z-20 shrink-0">
+        {/* DESKTOP TOPBAR KOMPAK & ELEGAN */}
+        <header className="hidden md:flex print:hidden h-14 bg-white/95 backdrop-blur-md border-b border-gray-200/80 shadow-xs items-center justify-between px-4 lg:px-5 z-20 shrink-0">
           {/* Sisi Kiri Topbar */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <IconButton 
               onClick={toggleSidebar} 
-              icon={isCollapsed ? <PanelLeft className="w-5 h-5 text-emerald-800" /> : <PanelLeftClose className="w-5 h-5 text-gray-600" />}
+              icon={isCollapsed ? <PanelLeft className="w-4 h-4 text-emerald-800" /> : <PanelLeftClose className="w-4 h-4 text-gray-600" />}
               label={isCollapsed ? 'Perluas Menu' : 'Ciutkan Menu'}
+              iconOnly={true}
               variant="ghost"
               size="sm"
             />
 
-            {/* Model Tulisan Header Cantik & Hemat Tempat (TANPA LOGO) */}
-            <div className="border-l border-gray-200 pl-4">
-              <InstitutionTextHeader />
-            </div>
-
-            {/* Active Page Indicator */}
-            {activeMenuItem && (
-              <div className="hidden lg:flex items-center gap-2 ml-4 px-3 py-1 bg-gray-50 rounded-full border border-gray-200/80 text-xs font-bold text-gray-700">
-                <span className="text-emerald-700">{activeMenuItem.icon}</span>
-                <span>{activeMenuItem.label}</span>
+            {/* Judul halaman aktif + nama lembaga ringkas */}
+            <div className="border-l border-gray-200 pl-3 flex items-center gap-2.5 min-w-0">
+              {activeMenuItem && (
+                <span className="hidden sm:flex w-8 h-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-100 shrink-0">
+                  {activeMenuItem.icon}
+                </span>
+              )}
+              <div className="min-w-0 leading-tight">
+                <h1 className="text-sm font-extrabold text-slate-900 truncate">{activeMenuItem?.label || 'Santriva'}</h1>
+                <p className="text-[10.5px] font-semibold text-slate-500 truncate">Daruttauhid Al-'Alawiyyah · Jepara</p>
               </div>
-            )}
+            </div>
           </div>
 
           {/* Sisi Kanan Topbar */}
@@ -545,9 +709,13 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
             {(pendingReviewCount > 0 && hasPerm('validasi_pengajuan')) ? (
               <Link 
                 to="/review" 
-                className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-full text-xs font-bold transition-all shadow-xs"
+                className="flex items-center gap-2 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-full text-xs font-bold transition-all shadow-xs"
               >
-                <Bell className="w-3.5 h-3.5 text-amber-600 animate-bounce" />
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
+                </span>
+                <Bell className="w-3.5 h-3.5 text-amber-700" />
                 <span>{pendingReviewCount} Pengajuan Baru</span>
               </Link>
             ) : null}
@@ -567,6 +735,17 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
               </div>
             </div>
 
+            {/* Tombol Simulasi Pengguna (Khusus Super Admin - Task 21) */}
+            {isRealSuperAdmin && (
+              <IconButton
+                onClick={onOpenSimulationModal}
+                icon={<Eye className="w-4 h-4" />}
+                label={simulatedUser ? `Simulasi Aktif: ${simulatedUser.nama_lengkap} (Klik untuk ganti)` : 'Simulasi Pengguna (Lihat sebagai User Lain)'}
+                variant={simulatedUser ? 'amber' : 'dark'}
+                size="sm"
+              />
+            )}
+
             {/* Quick Sign Out */}
             <IconButton 
               onClick={() => supabase.auth.signOut()} 
@@ -581,18 +760,28 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
         {/* ========================================== */}
         {/* TOPBAR MOBILE (Cukup Tulisan Saja Tanpa Logo) */}
         {/* ========================================== */}
-        <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md text-gray-900 flex items-center justify-between px-3 sm:px-4 z-40 border-b border-gray-200/90 shadow-xs">
+        <div className="md:hidden print:hidden fixed top-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md text-gray-900 flex items-center justify-between px-3 sm:px-4 z-40 border-b border-gray-200/90 shadow-xs">
           <InstitutionTextHeader mobile />
           
           <div className="flex items-center gap-2">
+            {isRealSuperAdmin && (
+              <IconButton
+                onClick={onOpenSimulationModal}
+                icon={<Eye className="w-4 h-4" />}
+                label="Simulasi Pengguna (Super Admin)"
+                variant={simulatedUser ? 'amber' : 'dark'}
+                size="sm"
+              />
+            )}
             {(pendingReviewCount > 0 && hasPerm('validasi_pengajuan')) ? (
               <Link 
                 to="/review" 
-                className="relative p-2 text-amber-600 bg-amber-50 rounded-xl border border-amber-200"
-                title="Review Pengajuan"
+                className="relative p-2 text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-200 transition-colors"
+                title={`${pendingReviewCount} Pengajuan Menunggu Review`}
+                aria-label={`${pendingReviewCount} Pengajuan Menunggu Review`}
               >
-                <Bell className="w-5 h-5 animate-bounce" />
-                <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full">
+                <Bell className="w-5 h-5" />
+                <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full ring-2 ring-white">
                   {pendingReviewCount}
                 </span>
               </Link>
@@ -609,36 +798,48 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
         </div>
 
         {/* ========================================== */}
-        {/* MOBILE DRAWER (Menu Geser Samping Lengkap) */}
+        {/* MOBILE DRAWER (Menu Geser Samping Lengkap & Scrollable) */}
         {/* ========================================== */}
         {isMobileMenuOpen && (
           <div className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex">
-            <div className="w-[84%] max-w-xs bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white p-5 flex flex-col justify-between shadow-2xl h-full overflow-y-auto animate-in slide-in-from-left duration-200">
-              <div>
-                {/* Header Drawer Mobile: Logo Pondok Besar */}
-                <div className="flex items-center justify-between pb-5 border-b border-emerald-800/80">
-                  <div className="flex items-center gap-3">
-                    <PondokLogoEmblem size="lg" />
-                    <div>
-                      <span className="text-[10px] font-bold tracking-widest uppercase text-amber-300">Pondok &amp; Madrasah</span>
-                      <p className="text-sm font-black text-white">Daruttauhid</p>
-                    </div>
+            <div className="w-[84%] max-w-xs bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white p-4 flex flex-col justify-between shadow-2xl h-full max-h-screen overflow-hidden animate-in slide-in-from-left duration-200">
+              {/* Header Drawer Mobile */}
+              <div className="flex items-center justify-between pb-4 border-b border-emerald-800/80 shrink-0">
+                <div className="flex items-center gap-3">
+                  <PondokLogoEmblem size="lg" />
+                  <div>
+                    <span className="text-[10px] font-bold tracking-widest uppercase text-amber-300">Pondok &amp; Madrasah</span>
+                    <p className="text-sm font-black text-white">Daruttauhid</p>
                   </div>
-                  <button onClick={() => setIsMobileMenuOpen(false)} className="text-gray-400 hover:text-white p-2 rounded-xl bg-white/5">
-                    <X className="w-5 h-5" />
-                  </button>
                 </div>
-                
-                <nav className="mt-6 space-y-2">
-                  {menuItems.map(item => {
-                    const isActive = location.pathname === item.path;
-                    const hasBadge = (item.badge || 0) > 0;
-                    return (
+                <button 
+                  onClick={() => setIsMobileMenuOpen(false)} 
+                  aria-label="Tutup Menu"
+                  className="text-gray-400 hover:text-white p-2 rounded-xl bg-white/5"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              
+              {/* Navigasi Mobile (Scrollable secara halus, dikelompokkan rapi) */}
+              <nav className="flex-1 min-h-0 overflow-y-auto py-3 space-y-1 scrollbar-thin" aria-label="Menu Mobile">
+                {menuItems.map((item, idx) => {
+                  const isActive = location.pathname === item.path;
+                  const hasBadge = (item.badge || 0) > 0;
+                  const prevGroup = idx > 0 ? menuItems[idx - 1].group : null;
+                  const showGroupHeader = item.group !== prevGroup;
+                  return (
+                    <React.Fragment key={item.path}>
+                      {showGroupHeader && (
+                        <p className={`px-3 text-[10px] font-extrabold text-emerald-400/75 uppercase tracking-widest ${idx > 0 ? 'pt-3 pb-1' : 'pb-1'}`}>
+                          {item.group}
+                        </p>
+                      )}
                       <Link 
-                        key={item.path} 
                         to={item.path} 
                         onClick={() => setIsMobileMenuOpen(false)} 
-                        className={`flex items-center justify-between px-4 py-3.5 rounded-2xl font-bold transition-all ${
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl font-bold transition-all ${
                           isActive 
                             ? 'bg-amber-400 text-emerald-950 shadow-md font-black' 
                             : 'text-emerald-100 hover:bg-emerald-800/60'
@@ -646,21 +847,22 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
                       >
                         <div className="flex items-center gap-3">
                           {item.icon}
-                          <span className="text-sm">{item.label}</span>
+                          <span className="text-xs sm:text-sm">{item.label}</span>
                         </div>
                         {hasBadge ? (
-                          <span className="bg-red-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
+                          <span className="bg-rose-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full">
                             {item.badge}
                           </span>
                         ) : null}
                       </Link>
-                    );
-                  })}
-                </nav>
-              </div>
+                    </React.Fragment>
+                  );
+                })}
+              </nav>
 
-              <div className="pt-6 border-t border-emerald-800/60 space-y-3">
-                <div className="p-3 bg-emerald-950/80 rounded-xl border border-emerald-800">
+              {/* Footer Mobile (Selalu Tampak) */}
+              <div className="pt-3 border-t border-emerald-800/60 space-y-2 shrink-0">
+                <div className="p-2.5 bg-emerald-950/80 rounded-xl border border-emerald-800">
                   <p className="text-xs font-bold text-white truncate">{userProfile?.nama_lengkap}</p>
                   <p className="text-[10px] text-amber-300 font-bold uppercase mt-0.5">{userProfile?.master_role?.nama_role || 'Staff'}</p>
                 </div>
@@ -682,40 +884,40 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
         {/* AREA KONTEN UTAMA (Lapang, Bersih & Modern) */}
         {/* Note: pb-24 pada layar HP mencegah tertutup bottom nav */}
         {/* ========================================== */}
-        <main className="flex-1 overflow-y-auto pt-16 pb-24 md:pb-6 md:pt-0 p-3 sm:p-5 lg:p-6 bg-[#F8FAF9]">
-          <div className="w-full mx-auto">
+        <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isRealSuperAdmin && simulatedUser ? 'pt-2.5 md:pt-0' : 'pt-14 md:pt-0'} pb-20 md:pb-4 p-2 sm:p-3.5 lg:p-4 bg-canvas print:p-0 print:pt-0 print:pb-0 print:overflow-visible print:bg-white`}>
+          <div key={location.pathname} className="w-full max-w-full mx-auto page-enter">
             {children}
           </div>
         </main>
 
         {/* ========================================== */}
-        {/* BOTTOM NAVIGATION BAR MOBILE (Mewah & Praktis) */}
-        {/* Memudahkan Navigasi Satu Ibu Jari di Layar HP */}
+        {/* BOTTOM NAVIGATION BAR MOBILE (Maks 4 Utama + Menu Lengkap) */}
         {/* ========================================== */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-lg border-t border-gray-200/90 shadow-[0_-4px_25px_rgba(0,0,0,0.07)] z-40 flex items-center justify-around px-2">
-          {menuItems.map(item => {
+        <nav aria-label="Navigasi Cepat Mobile" className="md:hidden print:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-lg border-t border-slate-200/90 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] z-40 flex items-center justify-around px-1.5">
+          {mobilePrimaryItems.map(item => {
             const isActive = location.pathname === item.path;
             const hasBadge = (item.badge || 0) > 0;
             return (
               <Link
                 key={item.path}
                 to={item.path}
-                className={`flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-xl transition-all relative ${
+                aria-current={isActive ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-xl transition-all relative min-w-0 ${
                   isActive 
                     ? 'text-emerald-950 font-black' 
-                    : 'text-gray-400 hover:text-gray-700 font-semibold'
+                    : 'text-slate-500 hover:text-slate-800 font-semibold'
                 }`}
               >
                 <div className="relative">
                   <div className={`p-1.5 rounded-xl transition-all ${
                     isActive 
                       ? 'bg-amber-400 text-emerald-950 shadow-md shadow-amber-400/30 -translate-y-0.5' 
-                      : 'text-gray-500'
+                      : 'text-slate-500'
                   }`}>
                     {item.icon}
                   </div>
                   {hasBadge ? (
-                    <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-black px-1.5 py-0.2 rounded-full ring-2 ring-white animate-pulse">
+                    <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full ring-2 ring-white">
                       {item.badge}
                     </span>
                   ) : null}
@@ -728,6 +930,29 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
               </Link>
             );
           })}
+          {menuItems.length > 5 && (
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              title="Buka semua menu lainnya"
+              aria-label="Buka semua menu lainnya"
+              className="flex flex-col items-center justify-center flex-1 py-1 px-1 rounded-xl transition-all relative text-slate-500 hover:text-emerald-900"
+            >
+              <div className="relative">
+                <div className={`p-1.5 rounded-xl transition-all ${
+                  isMobileMenuOpen ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-600'
+                }`}>
+                  <Menu className="w-5 h-5 shrink-0" />
+                </div>
+                {hiddenMobileBadge > 0 && (
+                  <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full ring-2 ring-white">
+                    {hiddenMobileBadge}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] font-medium tracking-tight mt-0.5">Lainnya</span>
+            </button>
+          )}
         </nav>
 
       </div>
@@ -736,20 +961,186 @@ function AdminLayout({ children, userProfile }: { children: React.ReactNode, use
 }
 
 
-// ==========================================
-// ROOT APP
-// ==========================================
+function TagihanRedirect() {
+  const { kode_unik } = useParams<{ kode_unik: string }>();
+  return <Navigate to={`/s/${kode_unik || ''}?tab=keuangan`} replace />;
+}
+
 export default function App() {
   const [session, setSession] = useState<any>(null);
   const [userProfile, setUserProfile] = useState<any>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
+  const [simulatedUser, setSimulatedUser] = useState<any | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('santriva_simulated_user_v1');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isSimulationModalOpen, setIsSimulationModalOpen] = useState(false);
+
+  const handleStartSimulation = (targetProfile: any) => {
+    setSimulatedUser(targetProfile);
+    try {
+      sessionStorage.setItem('santriva_simulated_user_v1', JSON.stringify(targetProfile));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleStopSimulation = () => {
+    setSimulatedUser(null);
+    try {
+      sessionStorage.removeItem('santriva_simulated_user_v1');
+    } catch {
+      // ignore
+    }
+  };
 
   const fetchUserProfile = async (user: any) => {
     try {
-      const { data } = await supabase.from('pengguna').select('*, master_role(nama_role, permissions)').eq('id', user.id).maybeSingle();
+      // 1. Cek berdasarkan UUID user
+      let { data } = await supabase
+        .from('pengguna')
+        .select('*, master_role(nama_role, permissions)')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      // 2. Jika belum ditemukan berdasarkan ID, cari berdasarkan Email (migrasi dari santri-app)
+      if (!data && user.email) {
+        const { data: byEmail } = await supabase
+          .from('pengguna')
+          .select('*, master_role(nama_role, permissions)')
+          .ilike('email', user.email)
+          .maybeSingle();
+
+        if (byEmail) {
+          // Hubungkan ID pengguna migrasi dengan UUID login auth ini
+          if (byEmail.id !== user.id) {
+            await supabase.from('pengguna').update({ id: user.id, status_akun: 'Aktif' }).eq('id', byEmail.id);
+            await supabase.from('manage_users').update({ id: user.id }).ilike('email', user.email);
+          }
+          data = { ...byEmail, id: user.id, status_akun: 'Aktif' };
+        } else {
+          // 3. Jika belum ada di pengguna lokal, periksa manage_users di santri-app (srcSupabase) atau lokal
+          let mu: any = null;
+          try {
+            const { data: srcMu } = await srcSupabase
+              .from('manage_users')
+              .select('*')
+              .ilike('email', user.email)
+              .maybeSingle();
+            if (srcMu) {
+              mu = srcMu;
+            }
+          } catch (e) {
+            console.warn('Gagal cek manage_users santri-app:', e);
+          }
+
+          if (!mu) {
+            const { data: localMu } = await supabase
+              .from('manage_users')
+              .select('*')
+              .ilike('email', user.email)
+              .maybeSingle();
+            mu = localMu;
+          }
+
+          // Cek juga dari user_roles santri-bayar (Bendahara / Pengurus Keuangan)
+          if (!mu) {
+            try {
+              const { data: bayarUser } = await bayarSupabase
+                .from('user_roles')
+                .select('*')
+                .ilike('email', user.email)
+                .maybeSingle();
+              if (bayarUser) {
+                mu = {
+                  email: bayarUser.email,
+                  nickname: bayarUser.email?.split('@')[0],
+                  role: bayarUser.role || 'bendahara'
+                };
+              }
+            } catch (e) {
+              console.warn('Gagal cek user_roles santri-bayar:', e);
+            }
+          }
+
+          // Fallback untuk email super admin utama pondok
+          if (!mu && (user.email === 'daruttauhidpotroyudan@gmail.com' || user.email === 'ma2n13@gmail.com')) {
+            mu = {
+              email: user.email,
+              nickname: 'Admin',
+              role: 'admin'
+            };
+          }
+
+          if (mu) {
+            // Pastikan seluruh role legacy & bendahara tersedia di master_role target
+            const roleNameToId = await ensureLegacyRolesExist(supabase);
+
+            const roleName = mu.role === 'admin' ? 'Super Admin'
+              : mu.role === 'bendahara' ? 'Bendahara'
+              : mu.role === 'pentakzir' ? 'Pentakzir'
+              : mu.role === 'wali_kelas' ? 'Wali Kelas'
+              : 'Petugas Absen';
+
+            const roleId = roleNameToId.get(roleName) || null;
+
+            const { data: roleRow } = await supabase
+              .from('master_role')
+              .select('*')
+              .eq('nama_role', roleName)
+              .maybeSingle();
+
+            const newPayload = {
+              id: user.id,
+              email: user.email,
+              nama_lengkap: mu.nickname || user.user_metadata?.full_name || user.email,
+              role_id: roleId,
+              status_akun: 'Aktif',
+              usulan_role: roleName
+            };
+
+            await supabase.from('pengguna').upsert([newPayload]);
+            data = { ...newPayload, master_role: roleRow };
+
+            // Jika user adalah Super Admin, otomatis sinkronkan seluruh pengguna di background
+            if (mu.role === 'admin') {
+              syncUsersFromLegacy(undefined, supabase).catch(console.error);
+              syncUsersFromSantriBayar(undefined, supabase).catch(console.error);
+            }
+          }
+        }
+      }
+
+      if (data) {
+        try {
+          const { data: allMasterRoles } = await supabase.from('master_role').select('*');
+          const userRoles = parseUserRoles(data, allMasterRoles || []);
+          const combinedPerms = getCombinedPermissions(userRoles, allMasterRoles || []);
+          data.roles = userRoles;
+          data.master_role = {
+            id: data.role_id || (allMasterRoles?.[0]?.id || ''),
+            nama_role: userRoles.join(' • '),
+            permissions: combinedPerms
+          };
+        } catch (permErr) {
+          console.warn('Gagal memproses gabungan permissions multi-role:', permErr);
+        }
+      }
+
+      if (data && user.email) {
+        supabase.from('manage_users').update({
+          last_seen: new Date().toISOString(),
+          last_action: 'Aktif di Sesi Santriva'
+        }).ilike('email', user.email).then(() => {}, () => {});
+      }
+
       setUserProfile(data);
     } catch (e) {
-      console.error(e);
+      console.error('Error fetching user profile:', e);
     } finally {
       setLoadingAuth(false);
     }
@@ -771,7 +1162,17 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
-  if (loadingAuth) return <div className="h-screen flex items-center justify-center bg-[#FDFBF7] text-emerald-800 font-bold animate-pulse">Menghubungkan ke server...</div>;
+  if (loadingAuth) return (
+    <div className="h-screen flex flex-col items-center justify-center gap-5 bg-canvas" role="status" aria-live="polite">
+      <PondokLogoEmblem size="xl" className="animate-pulse" />
+      <div className="flex flex-col items-center gap-2">
+        <div className="w-40 h-1.5 rounded-full bg-emerald-100 overflow-hidden">
+          <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-emerald-600 to-amber-400 animate-[pulse_1.2s_ease-in-out_infinite]" />
+        </div>
+        <span className="text-sm font-semibold text-emerald-900/80">Menghubungkan ke server…</span>
+      </div>
+    </div>
+  );
 
   const renderProtectedRoutes = () => {
     if (!session) return <LoginPage />;
@@ -790,28 +1191,103 @@ export default function App() {
     }
 
     // Jika lolos semua pengecekan, berarti status == 'Aktif' DAN punya role_id
-    const hasPerm = (perm: string) => userProfile?.master_role?.permissions?.includes(perm) || false;
+    const isRealSuperAdmin = Boolean(
+      (userProfile?.roles || []).some((r: string) => r.toLowerCase().includes('super admin')) ||
+      String(userProfile?.master_role?.nama_role || '').toLowerCase().includes('super admin') ||
+      userProfile?.email === 'daruttauhidpotroyudan@gmail.com' ||
+      userProfile?.email === 'ma2n13@gmail.com'
+    );
+
+    const activeProfile = isRealSuperAdmin && simulatedUser ? simulatedUser : userProfile;
+    const hasPerm = (perm: string) => activeProfile?.master_role?.permissions?.includes(perm) || false;
 
     return (
-      <AdminLayout userProfile={userProfile}>
-        <Routes>
-          {hasPerm('akses_induk') && <Route path="/" element={<SantriPage canEdit={hasPerm('edit_induk')} />} />}
-          {hasPerm('validasi_pengajuan') && <Route path="/review" element={<AdminReview />} />}
-          {hasPerm('akses_takziran') && <Route path="/takziran" element={<TakziranDashboard canInput={hasPerm('input_takziran')} currentUser={userProfile} />} />}
-          {hasPerm('kelola_pengguna') && <Route path="/pengaturan" element={<PengaturanSistem />} />}
-          <Route path="*" element={<div className="p-10 text-center font-bold text-gray-500">Anda tidak memiliki hak akses ke halaman ini.</div>} />
-        </Routes>
-      </AdminLayout>
+      <>
+        <AdminLayout
+          userProfile={activeProfile}
+          realUserProfile={userProfile}
+          isRealSuperAdmin={isRealSuperAdmin}
+          simulatedUser={isRealSuperAdmin ? simulatedUser : null}
+          onOpenSimulationModal={() => setIsSimulationModalOpen(true)}
+          onStopSimulation={handleStopSimulation}
+        >
+          <Suspense fallback={<PageLoadingFallback />}>
+            <Routes>
+              <Route path="/" element={<DashboardSantriva userProfile={activeProfile} />} />
+              {hasPerm('akses_induk') && (
+                <>
+                  <Route path="/santri" element={<SantriPage canEdit={hasPerm('edit_induk')} />} />
+                  <Route path="/buku-induk" element={<Navigate to="/santri" replace />} />
+                </>
+              )}
+              {hasPerm('akses_keuangan') && <Route path="/pembayaran" element={<PembayaranDashboard userProfile={activeProfile} />} />}
+              {(hasPerm('akses_induk') || hasPerm('akses_takziran')) && <Route path="/perizinan" element={<PerizinanDashboard userProfile={activeProfile} />} />}
+              {hasPerm('akses_takziran') && <Route path="/takziran" element={<TakziranDashboard canInput={hasPerm('input_takziran')} currentUser={activeProfile} />} />}
+              {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm')) && (
+                <Route path="/absensi" element={<KbmAbsensiDashboard currentUser={activeProfile} />} />
+              )}
+              {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')) && (
+                <Route path="/jadwal" element={<JadwalDashboard currentUser={activeProfile} />} />
+              )}
+              {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')) && (
+                <Route path="/presensi-guru" element={<PresensiGuruDashboard currentUser={activeProfile} />} />
+              )}
+              {(hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')) && (
+                <>
+                  <Route path="/guru-mapel" element={<GuruMapelDashboard userProfile={activeProfile} />} />
+                  <Route path="/nilai" element={<Navigate to="/guru-mapel?tab=nilai" replace />} />
+                </>
+              )}
+              <Route path="/wali-kelas" element={<WaliKelasDashboard userProfile={activeProfile} />} />
+              <Route path="/raport" element={<Navigate to="/wali-kelas" replace />} />
+              {hasPerm('validasi_pengajuan') && <Route path="/review" element={<AdminReview />} />}
+              {hasPerm('kelola_pengguna') && (
+                <Route
+                  path="/pengaturan"
+                  element={
+                    <PengaturanSistem
+                      isRealSuperAdmin={isRealSuperAdmin}
+                      onSimulateUser={handleStartSimulation}
+                    />
+                  }
+                />
+              )}
+              <Route path="*" element={
+                <div className="ui-empty max-w-md mx-auto mt-16 ui-card">
+                  <span className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center"><ShieldAlert className="w-7 h-7" /></span>
+                  <h2 className="text-lg font-extrabold text-slate-900">Halaman tidak dapat diakses</h2>
+                  <p className="text-sm">Anda tidak memiliki hak akses ke halaman ini, atau halaman tidak ditemukan. Gunakan menu di samping untuk kembali.</p>
+                </div>
+              } />
+            </Routes>
+          </Suspense>
+        </AdminLayout>
+
+        {isRealSuperAdmin && (
+          <UserSimulationModal
+            isOpen={isSimulationModalOpen}
+            onClose={() => setIsSimulationModalOpen(false)}
+            realUserProfile={userProfile}
+            currentSimulatedUser={simulatedUser}
+            onSelectSimulateUser={handleStartSimulation}
+            onStopSimulation={handleStopSimulation}
+          />
+        )}
+      </>
     );
   };
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/pendaftaran" element={<PublicPendaftaran />} />
-        <Route path="/s/:kode" element={<PortalSantri />} />
-        <Route path="/*" element={renderProtectedRoutes()} />
-      </Routes>
+      <Suspense fallback={<PageLoadingFallback />}>
+        <Routes>
+          <Route path="/pendaftaran" element={<PublicPendaftaran />} />
+          <Route path="/s/:kode" element={<PortalSantri />} />
+          <Route path="/tagihan/:kode_unik" element={<TagihanRedirect />} />
+          <Route path="/raport/pdf/:raportId" element={<PublicRaportPdfPage />} />
+          <Route path="/*" element={renderProtectedRoutes()} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

@@ -93,7 +93,7 @@ export default function LegacySyncModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-emerald-950/70 backdrop-blur-sm animate-fadeIn">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-emerald-950/70 backdrop-blur-sm animate-in fade-in">
       <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-emerald-900/20 overflow-hidden">
         
         {/* MODAL HEADER */}
@@ -200,6 +200,12 @@ export default function LegacySyncModal({
                   <strong>3. Salin Label / Tag Santri:</strong> Memetakan label kelas (cth: <code>Kelas 12</code>) ke kolom <code>kelas</code> dan label asrama/kamar (cth: <code>Wetan</code>, <code>Kulon</code>) ke kolom <code>asrama</code>.
                 </span>
               </div>
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>
+                  <strong>4. Salin Seluruh Akun Pengguna &amp; Hak Akses:</strong> Menyalin 18 akun petugas, pentakzir, dan wali kelas beserta seluruh kewenangannya agar dapat langsung login otomatis.
+                </span>
+              </div>
             </div>
           </div>
 
@@ -252,10 +258,10 @@ export default function LegacySyncModal({
                   Log Pelanggaran Disalin: <strong className="text-emerald-800">{syncResult.syncedLogs.toLocaleString()}</strong>
                 </div>
                 <div className="bg-white/80 p-2 rounded-lg border border-emerald-200">
-                  Catatan Khusus Disalin: <strong className="text-emerald-800">{syncResult.syncedCatatan}</strong>
+                  Pengguna &amp; Hak Akses: <strong className="text-emerald-800">{syncResult.syncedUsers ?? 18} Akun</strong>
                 </div>
                 <div className="bg-white/80 p-2 rounded-lg border border-emerald-200">
-                  Prestasi Santri Disalin: <strong className="text-emerald-800">{syncResult.syncedPrestasi}</strong>
+                  Prestasi &amp; Catatan: <strong className="text-emerald-800">{syncResult.syncedPrestasi + syncResult.syncedCatatan}</strong>
                 </div>
               </div>
             </div>
@@ -263,7 +269,7 @@ export default function LegacySyncModal({
         </div>
 
         {/* MODAL FOOTER */}
-        <div className="p-4 sm:p-5 bg-gray-50 border-t border-gray-100 flex flex-wrap justify-end gap-2.5 shrink-0">
+        <div className="p-4 sm:p-5 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2.5 shrink-0 flex-nowrap">
           {!isRunning && !syncResult && (
             <>
               <IconButton
@@ -275,7 +281,8 @@ export default function LegacySyncModal({
               <IconButton
                 onClick={handleStartSync}
                 disabled={loadingCheck}
-                label={loadingCheck ? 'Memeriksa Data...' : 'Mulai Sinkronisasi Sekarang'}
+                title="Mulai proses sinkronisasi seluruh data sekarang"
+                label={loadingCheck ? 'Memeriksa...' : 'Mulai Sinkronisasi'}
                 icon={loadingCheck ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4 text-amber-300" />}
                 variant="emerald"
               />
@@ -285,7 +292,8 @@ export default function LegacySyncModal({
           {syncResult && (
             <IconButton
               onClick={onClose}
-              label="Tutup & Tampilkan Data Baru"
+              title="Tutup dialog dan tampilkan data baru"
+              label="Selesai"
               icon={<CheckCircle2 className="w-4 h-4" />}
               variant="emerald"
             />

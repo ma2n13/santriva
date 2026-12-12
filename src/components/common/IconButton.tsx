@@ -1,5 +1,19 @@
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
+import { Check, X, Trash2, Send, Download, Plus, Edit3, RefreshCw, CircleDot } from 'lucide-react';
+
+function resolveFallbackIcon(label: string, iconClass: string): React.ReactNode {
+  const l = (label || '').toLowerCase();
+  if (/(batal|tutup|close|cancel|reset|kosongkan|bersih)/.test(l)) return <X className={iconClass} />;
+  if (/(hapus|delete|buang)/.test(l)) return <Trash2 className={iconClass} />;
+  if (/(simpan|save|setuju|konfirmasi|ok|terapkan|lanjut)/.test(l)) return <Check className={iconClass} />;
+  if (/(kirim|send|submit)/.test(l)) return <Send className={iconClass} />;
+  if (/(unduh|download|export|ekspor)/.test(l)) return <Download className={iconClass} />;
+  if (/(tambah|buat|add|baru)/.test(l)) return <Plus className={iconClass} />;
+  if (/(edit|ubah)/.test(l)) return <Edit3 className={iconClass} />;
+  if (/(muat|refresh|sinkron|ulang)/.test(l)) return <RefreshCw className={iconClass} />;
+  return <CircleDot className={iconClass} />;
+}
 
 export type ButtonVariant = 
   | 'emerald' 
@@ -10,41 +24,49 @@ export type ButtonVariant =
   | 'dark' 
   | 'ghost' 
   | 'gradient-amber' 
-  | 'gradient-emerald';
+  | 'gradient-emerald'
+  | 'whatsapp';
 
 export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonLabelMode = 'reveal' | 'icon-only' | 'solid' | 'tooltip';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  emerald: 'bg-emerald-800 hover:bg-emerald-900 text-white shadow-xs',
-  amber: 'bg-amber-500 hover:bg-amber-600 text-white shadow-xs',
-  sky: 'bg-sky-600 hover:bg-sky-700 text-white shadow-xs',
-  rose: 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs',
-  gray: 'bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-200',
-  dark: 'bg-gray-900 hover:bg-black text-white shadow-xs',
-  ghost: 'text-gray-500 hover:text-gray-800 hover:bg-gray-100',
+  emerald: 'bg-gradient-to-b from-emerald-700 to-emerald-800 hover:from-emerald-800 hover:to-emerald-900 text-white shadow-sm shadow-emerald-900/20',
+  amber: 'bg-gradient-to-b from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-amber-950 shadow-sm shadow-amber-600/20',
+  sky: 'bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-600 hover:to-sky-700 text-white shadow-sm shadow-sky-700/20',
+  rose: 'bg-gradient-to-b from-rose-500 to-rose-600 hover:from-rose-600 hover:to-rose-700 text-white shadow-sm shadow-rose-700/20',
+  gray: 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300 shadow-xs',
+  dark: 'bg-gradient-to-b from-slate-800 to-slate-900 hover:from-slate-900 hover:to-black text-white shadow-sm shadow-slate-900/20',
+  ghost: 'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
   'gradient-emerald': 'bg-gradient-to-r from-emerald-500/20 to-teal-600/30 hover:from-emerald-500/30 hover:to-teal-600/40 text-emerald-300 border border-emerald-400/40 shadow-xs',
-  'gradient-amber': 'bg-gradient-to-r from-amber-500/20 to-amber-600/30 hover:from-amber-500/30 hover:to-amber-600/40 text-amber-300 border border-amber-400/40 shadow-xs'
+  'gradient-amber': 'bg-gradient-to-r from-amber-500/20 to-amber-600/30 hover:from-amber-500/30 hover:to-amber-600/40 text-amber-300 border border-amber-400/40 shadow-xs',
+  whatsapp: 'bg-[#25D366] hover:bg-[#20ba59] active:bg-[#1caa4f] text-white shadow-xs border border-emerald-400/30'
 };
 
 const SIZE_CLASSES: Record<ButtonSize, { btn: string; icon: string }> = {
-  sm: { btn: 'p-1.5 min-h-[30px] rounded-lg text-xs', icon: 'w-3.5 h-3.5' },
-  md: { btn: 'p-2.5 min-h-[38px] rounded-xl text-xs sm:text-sm', icon: 'w-4 h-4' },
-  lg: { btn: 'p-3 min-h-[44px] rounded-2xl text-sm font-bold', icon: 'w-5 h-5' }
+  sm: { btn: 'p-1.5 min-h-[32px] min-w-[32px] rounded-lg text-xs', icon: 'w-3.5 h-3.5' },
+  md: { btn: 'p-2 min-h-[38px] min-w-[38px] rounded-xl text-xs sm:text-sm', icon: 'w-4 h-4' },
+  lg: { btn: 'p-2.5 min-h-[44px] min-w-[44px] rounded-2xl text-sm font-bold', icon: 'w-5 h-5' }
 };
 
 export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   label: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
   badge?: number | string | null;
   badgeColor?: string;
+  labelMode?: ButtonLabelMode;
+  iconOnly?: boolean;
+  solid?: boolean;
+  tooltip?: boolean;
 }
 
 /**
- * Komponen Standar Tombol Aplikasi:
- * - Menampilkan ICON SAJA saat kondisi normal (hemat ruang & rapi).
- * - Menampilkan TEKS KETERANGAN saat kursor diarahkan (hover) atau saat diklik/fokus (touch/click).
+ * Komponen Standar Tombol Aplikasi Santriva:
+ * - 'icon-only' (STANDAR BAKU UTAMA): Hanya icon saja secara permanen (tanpa pernah melebar/muncul teks saat hover).
+ * - 'tooltip': HANYA icon saja, teks muncul mengambang (floating tooltip) tanpa menggeser layout tombol.
+ * - 'solid': Menampilkan icon + teks secara permanen (hanya jika diminta secara khusus).
  */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
   icon,
@@ -53,44 +75,17 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
   size = 'md',
   badge,
   badgeColor = 'bg-red-500',
+  labelMode = 'icon-only',
+  iconOnly = true,
+  solid = false,
+  tooltip = false,
   className = '',
-  onClick,
-  onMouseEnter,
-  onMouseLeave,
-  onFocus,
-  onBlur,
   disabled,
   ...rest
 }, ref) => {
-  const [isHoveredOrFocused, setIsHoveredOrFocused] = useState(false);
-
-  const handleMouseEnter = (e: React.MouseEvent<HTMLButtonElement>) => {
-    setIsHoveredOrFocused(true);
-    onMouseEnter?.(e);
-  };
-
-  const handleMouseLeave = (e: React.MouseEvent<HTMLButtonElement>) => {
-    setIsHoveredOrFocused(false);
-    onMouseLeave?.(e);
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    setIsHoveredOrFocused(true);
-    onClick?.(e);
-  };
-
-  const handleFocus = (e: React.FocusEvent<HTMLButtonElement>) => {
-    setIsHoveredOrFocused(true);
-    onFocus?.(e);
-  };
-
-  const handleBlur = (e: React.FocusEvent<HTMLButtonElement>) => {
-    setIsHoveredOrFocused(false);
-    onBlur?.(e);
-  };
-
   const currentSize = SIZE_CLASSES[size];
   const variantClass = VARIANT_CLASSES[variant];
+  const resolvedIcon = icon ?? resolveFallbackIcon(label, currentSize.icon);
 
   return (
     <button
@@ -98,32 +93,17 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
       title={label}
       aria-label={label}
       disabled={disabled}
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-      onClick={handleClick}
-      onFocus={handleFocus}
-      onBlur={handleBlur}
-      className={`group relative inline-flex items-center justify-center font-bold transition-all duration-300 ease-out select-none active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed group-hover:px-3.5 ${currentSize.btn} ${variantClass} ${
-        isHoveredOrFocused ? 'px-3.5 shadow-md' : 'px-2.5'
-      } ${className}`}
+      className={`group relative inline-flex items-center justify-center font-bold select-none cursor-pointer whitespace-nowrap transition-all duration-200 ease-out shrink-0 disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:ring-offset-2 ${currentSize.btn} ${variantClass} ${className}`}
       {...rest}
     >
-      <span className="shrink-0 flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
-        {icon}
-      </span>
+      {resolvedIcon && (
+        <span className="shrink-0 flex items-center justify-center pointer-events-none">
+          {resolvedIcon}
+        </span>
+      )}
 
-      {/* Label teks: tertutup saat normal, terbuka saat di-hover atau diklik */}
-      <span 
-        className={`overflow-hidden whitespace-nowrap transition-all duration-300 ease-out inline-block font-semibold ${
-          isHoveredOrFocused ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 ml-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-        }`}
-      >
-        {label}
-      </span>
-
-      {/* Badge Angka Notifikasi jika ada */}
       {badge !== undefined && badge !== null && (
-        <span className={`absolute -top-1 -right-1 ${badgeColor} text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs ring-2 ring-white animate-pulse`}>
+        <span className={`absolute -top-1 -right-1 ${badgeColor} text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs ring-2 ring-white animate-pulse pointer-events-none`}>
           {badge}
         </span>
       )}
@@ -134,18 +114,19 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
 IconButton.displayName = 'IconButton';
 
 export interface IconButtonLinkProps extends Omit<LinkProps, 'children'> {
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   label: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
   badge?: number | string | null;
   badgeColor?: string;
+  labelMode?: ButtonLabelMode;
+  iconOnly?: boolean;
+  solid?: boolean;
+  tooltip?: boolean;
   className?: string;
 }
 
-/**
- * Komponen Standar Tombol Link (React Router Link) dengan format Icon-Only + Teks saat hover/klik
- */
 export const IconButtonLink = forwardRef<HTMLAnchorElement, IconButtonLinkProps>(({
   icon,
   label,
@@ -153,48 +134,33 @@ export const IconButtonLink = forwardRef<HTMLAnchorElement, IconButtonLinkProps>
   size = 'md',
   badge,
   badgeColor = 'bg-red-500',
+  labelMode = 'icon-only',
+  iconOnly = true,
+  solid = false,
+  tooltip = false,
   className = '',
-  onClick,
-  onMouseEnter,
-  onMouseLeave,
-  onFocus,
-  onBlur,
   ...rest
 }, ref) => {
-  const [isHoveredOrFocused, setIsHoveredOrFocused] = useState(false);
-
   const currentSize = SIZE_CLASSES[size];
   const variantClass = VARIANT_CLASSES[variant];
+  const resolvedIcon = icon ?? resolveFallbackIcon(label, currentSize.icon);
 
   return (
     <Link
       ref={ref}
       title={label}
       aria-label={label}
-      onMouseEnter={(e) => { setIsHoveredOrFocused(true); onMouseEnter?.(e); }}
-      onMouseLeave={(e) => { setIsHoveredOrFocused(false); onMouseLeave?.(e); }}
-      onClick={(e) => { setIsHoveredOrFocused(true); onClick?.(e); }}
-      onFocus={(e) => { setIsHoveredOrFocused(true); onFocus?.(e); }}
-      onBlur={(e) => { setIsHoveredOrFocused(false); onBlur?.(e); }}
-      className={`group relative inline-flex items-center justify-center font-bold transition-all duration-300 ease-out select-none active:scale-95 group-hover:px-3.5 ${currentSize.btn} ${variantClass} ${
-        isHoveredOrFocused ? 'px-3.5 shadow-md' : 'px-2.5'
-      } ${className}`}
+      className={`group relative inline-flex items-center justify-center font-bold select-none cursor-pointer whitespace-nowrap transition-all duration-200 ease-out shrink-0 hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:ring-offset-2 ${currentSize.btn} ${variantClass} ${className}`}
       {...rest}
     >
-      <span className="shrink-0 flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
-        {icon}
-      </span>
-
-      <span 
-        className={`overflow-hidden whitespace-nowrap transition-all duration-300 ease-out inline-block font-semibold ${
-          isHoveredOrFocused ? 'max-w-xs opacity-100 ml-2' : 'max-w-0 opacity-0 ml-0 group-hover:max-w-xs group-hover:opacity-100 group-hover:ml-2'
-        }`}
-      >
-        {label}
-      </span>
+      {resolvedIcon && (
+        <span className="shrink-0 flex items-center justify-center pointer-events-none">
+          {resolvedIcon}
+        </span>
+      )}
 
       {badge !== undefined && badge !== null && (
-        <span className={`absolute -top-1 -right-1 ${badgeColor} text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs ring-2 ring-white animate-pulse`}>
+        <span className={`absolute -top-1 -right-1 ${badgeColor} text-white text-[10px] font-black px-1.5 py-0.2 rounded-full shadow-xs ring-2 ring-white animate-pulse pointer-events-none`}>
           {badge}
         </span>
       )}

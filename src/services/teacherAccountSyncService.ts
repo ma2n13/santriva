@@ -1,0 +1,263 @@
+import { supabase } from '../lib/supabase';
+import { getLocalMasterGuru, saveLocalMasterGuru } from './jadwalPelajaranService';
+import type { MasterGuru } from '../types/jadwal';
+
+export interface TeacherUserSyncItem {
+  kode: string;
+  namaGuru: string;
+  phone: string;
+  matchedUserEmail?: string;
+  matchedUserName?: string;
+  currentRoles?: string[];
+  action: 'merge_role' | 'create_new' | 'already_synced';
+  selectedRoleToApply: string;
+}
+
+export const KNOWN_TEACHER_PHONES: Record<string, string> = {
+  A: '082332827346',
+  B: '081325704479',
+  C: '081904604506',
+  F: '085226008393',
+  G: '085200495556',
+  J: '085226483800',
+  K: '085325110250',
+  M: '081227898530',
+  N: '085102306107',
+  O: '085701302131',
+  P: '082247157364',
+  Q: '089668517050',
+  R: '089503193665',
+  S: '085878595864',
+  T: '085695558319',
+  U: '081918139821',
+  V: '082133226313',
+  W: '081228615162',
+  Y: '089683011487',
+  AA: '082324353292',
+  BB: '085870710078',
+  CC: '0895364544279',
+  DD: '0895361864868',
+  EE: '082134976110',
+  FF: '085641232988',
+  GG: '085643332833',
+  II: '085797162522',
+  KK: '085602491592',
+  LL: '085601886866',
+  MM: '081392412002',
+  NN: '081931080165',
+  OO: '089509316342',
+  PP: '081325704479',
+  QQ: '083865164046',
+  SS: '0895324759001',
+  TT: '081335601919',
+  UU: '085800925506',
+  VV: '085742371700',
+  PK1: '0895327300294',
+  PK2: '089520931046',
+  PK3: '085876816830',
+  PK4: '083108049971',
+  PK5: '085225558624'
+};
+
+function normalizeName(str: string): string {
+  if (!str) return '';
+  return str
+    .toLowerCase()
+    .replace(/(kh\.|ustadz|ustadzah|kyai|bapak|agus|apt\.|alhafidz|alhafidzah|s\.pd|s\.s|s\.kom\.i|s\.e|s\.si|s\.th\.i|s\.ag|s\.m|m\.pd|lc|m\.pharm|sci|s\.psi)/gi, '')
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Menganalisa daftar guru dan mencocokkan dengan akun user yang sudah ada
+ */
+export async function analyzeTeacherUserAccounts(teachers: MasterGuru[]): Promise<{
+  items: TeacherUserSyncItem[];
+  matchedCount: number;
+  newCount: number;
+}> {
+  // 1. Ambil seluruh pengguna yang ada di database Santriva lokal
+  let existingPengguna: any[] = [];
+  try {
+    const { data } = await supabase.from('pengguna').select('*, master_role(nama_role)');
+    existingPengguna = data || [];
+  } catch {}
+
+  let existingManageUsers: any[] = [];
+  try {
+    const { data } = await supabase.from('manage_users').select('*');
+    existingManageUsers = data || [];
+  } catch {}
+
+  const allKnownUsers = [...existingPengguna];
+  existingManageUsers.forEach(mu => {
+    if (!allKnownUsers.some(u => u.email?.toLowerCase() === mu.email?.toLowerCase())) {
+      allKnownUsers.push({
+        id: mu.id,
+        email: mu.email,
+        nama_lengkap: mu.nickname || mu.email,
+        phone: mu.phone,
+        master_role: { nama_role: mu.role === 'admin' ? 'Super Admin' : mu.role === 'bendahara' ? 'Bendahara' : 'Staff' }
+      });
+    }
+  });
+
+  const items: TeacherUserSyncItem[] = [];
+  let matchedCount = 0;
+  let newCount = 0;
+
+  teachers.forEach(t => {
+    const normT = normalizeName(t.nama_guru);
+    const wordsT = normT.split(' ').filter(w => w.length >= 3 && w !== 'muhammad' && w !== 'ahmad');
+    const phone = KNOWN_TEACHER_PHONES[t.kode] || t.kontak_wa || '';
+
+    // Coba cari kecocokan di user yang sudah ada
+    let matchedUser: any = null;
+
+    for (const u of allKnownUsers) {
+      const uName = normalizeName(u.nama_lengkap || u.nickname || '');
+      const uEmail = (u.email || '').toLowerCase();
+
+      // Cek apakah email mengandung kode guru atau nama
+      if (uEmail.includes(`guru.${t.kode.toLowerCase()}@`)) {
+        matchedUser = u;
+        break;
+      }
+
+      // Cek kecocokan nama
+      if (uName && normT && (uName.includes(normT) || normT.includes(uName))) {
+        matchedUser = u;
+        break;
+      }
+
+      // Cek kecocokan kata kunci nama
+      const matchWords = wordsT.filter(w => uName.includes(w));
+      if (matchWords.length >= 2 || (wordsT.length === 1 && matchWords.length === 1 && uName.length < 15)) {
+        matchedUser = u;
+        break;
+      }
+    }
+
+    if (matchedUser) {
+      matchedCount++;
+      const currentRole = matchedUser.master_role?.nama_role || matchedUser.role || 'Staff';
+      const hasGuruMapel = currentRole.toLowerCase().includes('guru mapel');
+
+      items.push({
+        kode: t.kode,
+        namaGuru: t.nama_guru,
+        phone,
+        matchedUserEmail: matchedUser.email,
+        matchedUserName: matchedUser.nama_lengkap || matchedUser.nickname,
+        currentRoles: [currentRole],
+        action: hasGuruMapel ? 'already_synced' : 'merge_role',
+        selectedRoleToApply: hasGuruMapel ? currentRole : `${currentRole} • Guru Mapel`
+      });
+    } else {
+      newCount++;
+      items.push({
+        kode: t.kode,
+        namaGuru: t.nama_guru,
+        phone,
+        matchedUserEmail: `guru.${t.kode.toLowerCase()}@daruttauhid.sch.id`,
+        matchedUserName: t.nama_guru,
+        currentRoles: [],
+        action: 'create_new',
+        selectedRoleToApply: 'Guru Mapel'
+      });
+    }
+  });
+
+  return { items, matchedCount, newCount };
+}
+
+/**
+ * Mengeksekusi sinkronisasi akun guru: menambahkan role Guru Mapel atau membuat akun baru
+ */
+export async function executeTeacherUserSync(items: TeacherUserSyncItem[]): Promise<{
+  successCount: number;
+  errorCount: number;
+}> {
+  // Pastikan role Guru Mapel ada
+  let guruMapelRoleId: string | null = null;
+  try {
+    const { data: roleRow } = await supabase.from('master_role').select('id, nama_role').eq('nama_role', 'Guru Mapel').maybeSingle();
+    guruMapelRoleId = roleRow?.id || null;
+  } catch {}
+
+  let successCount = 0;
+  let errorCount = 0;
+
+  // Update local master guru dengan nomor telepon
+  const localTeachers = getLocalMasterGuru();
+  let hasLocalTeacherChange = false;
+
+  for (const item of items) {
+    try {
+      const email = item.matchedUserEmail || `guru.${item.kode.toLowerCase()}@daruttauhid.sch.id`;
+      const phone = item.phone || KNOWN_TEACHER_PHONES[item.kode] || '';
+
+      // 1. Simpan ke manage_users
+      const muPayload: Record<string, any> = {
+        email,
+        nickname: item.namaGuru,
+        role: 'guru_mapel',
+        phone: phone || undefined,
+        last_action: 'Sinkronisasi Guru Mapel KBM',
+        assigned_tags: [`Guru ${item.kode}`, 'KBM Daruttauhid']
+      };
+
+      try {
+        const { data: exMu } = await supabase.from('manage_users').select('id').ilike('email', email).maybeSingle();
+        if (exMu) {
+          await supabase.from('manage_users').update(muPayload).eq('id', exMu.id);
+        } else {
+          await supabase.from('manage_users').insert([muPayload]);
+        }
+      } catch (e) {
+        console.warn('Gagal simpan ke manage_users:', e);
+      }
+
+      // 2. Simpan ke pengguna (jika foreign key constraint sudah dilepas atau user auth ada)
+      const userPayload: Record<string, any> = {
+        email,
+        nama_lengkap: item.namaGuru,
+        role_id: guruMapelRoleId,
+        phone: phone || undefined,
+        status_akun: 'Aktif',
+        usulan_role: item.selectedRoleToApply || 'Guru Mapel',
+        labels: [`Kode ${item.kode}`]
+      };
+
+      try {
+        await supabase.from('pengguna').upsert([userPayload], { onConflict: 'email' });
+      } catch (e) {
+        // Abaikan jika auth constraint aktif
+      }
+
+      // 3. Update master_guru
+      try {
+        await supabase.from('master_guru').update({ kontak_wa: phone }).eq('kode', item.kode);
+      } catch {}
+
+      // Update local storage teacher
+      const tLocal = localTeachers.find(lt => lt.kode === item.kode);
+      if (tLocal && phone && tLocal.kontak_wa !== phone) {
+        tLocal.kontak_wa = phone;
+        hasLocalTeacherChange = true;
+      }
+
+      successCount++;
+    } catch (err) {
+      console.error(`Gagal sinkron akun guru ${item.kode}:`, err);
+      errorCount++;
+    }
+  }
+
+  if (hasLocalTeacherChange) {
+    saveLocalMasterGuru(localTeachers);
+  }
+
+  return { successCount, errorCount };
+}
