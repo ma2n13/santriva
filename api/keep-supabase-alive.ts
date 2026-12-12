@@ -1,3 +1,4 @@
+/// <reference types="node" />
 import { handleSchedule } from '@vercel/schedules';
 import { metric } from '@vercel/functions';
 
