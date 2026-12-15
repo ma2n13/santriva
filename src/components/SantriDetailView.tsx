@@ -14,6 +14,7 @@ import { formatSantriName } from '../utils/nameFormat';
 import { parseDualCatatanPayload, sanitizeHtml } from '../utils/catatanFormat';
 import { formatSantriStatus } from '../utils/statusFormat';
 import { getAllSantriArabicNames } from '../services/academicSettingsService';
+import { formatSingleTagLabel } from '../services/labelService';
 
 interface SantriDetailViewProps {
   santri: Partial<Santri> & { catatan?: string };
@@ -52,7 +53,8 @@ const parseTags = (tagStr?: string | null): string[] => {
   return tagStr
     .split(',')
     .map(t => t.trim())
-    .filter(t => t !== '' && t !== '-');
+    .filter(t => t !== '' && t !== '-')
+    .map(t => formatSingleTagLabel(t));
 };
 
 export default function SantriDetailView({ santri }: SantriDetailViewProps) {

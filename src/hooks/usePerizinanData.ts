@@ -7,6 +7,8 @@ import {
 } from 'firebase/firestore';
 import { differenceInDays, parseISO, startOfDay } from 'date-fns';
 import { formatSantriName } from '../utils/nameFormat';
+import { isSantriStatusActive } from '../utils/statusFormat';
+import { cleanSantriTagString } from '../services/labelService';
 import defaultLogsJson from '../data/perizinan_logs.json';
 import defaultUsersJson from '../data/perizinan_users.json';
 import { supabase } from '../lib/supabase';
@@ -32,6 +34,7 @@ export interface PerizinanStudent {
   status?: string;
   kelas?: string | null;
   asrama?: string | null;
+  jenis_kelamin?: string | null;
 }
 
 export interface PerizinanUser {
@@ -51,6 +54,7 @@ export interface ToastItem {
 
 export function usePerizinanData(santrivaUserProfile?: any) {
   const [students, setStudents] = useState<PerizinanStudent[]>([]);
+  const [studentTagMap, setStudentTagMap] = useState<Record<string, { kelas?: string | null; asrama?: string | null; jenis_kelamin?: string | null }>>({});
   const [logs, setLogs] = useState<PerizinanLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -156,44 +160,95 @@ export function usePerizinanData(santrivaUserProfile?: any) {
   const fetchData = async () => {
     setLoading(true);
     try {
-      // 1. Ambil santri aktif langsung dari Buku Induk Santri (tabel 'santri' Supabase)
+      // 1. Ambil data santri langsung dari Buku Induk Santri (tabel 'santri' Supabase)
       // Data santri kepulangan 100% mengikuti Buku Induk
       let activeStudents: PerizinanStudent[] = [];
+      const tagLookup: Record<string, { kelas?: string | null; asrama?: string | null; jenis_kelamin?: string | null }> = {};
 
       try {
-        const { data: supabaseSantri, error: supErr } = await supabase
-          .from('santri')
-          .select('id, nama_lengkap, status, kelas, asrama')
-          .ilike('status', '%aktif%')
-          .order('nama_lengkap')
-          .range(0, 2500);
+        // Fetch seluruh santri dengan paginasi (mengatasi batas 1000 baris per query PostgREST)
+        const allSupabaseSantri: Array<{
+          id: string;
+          nama_lengkap: string;
+          status?: string | null;
+          kelas?: string | null;
+          asrama?: string | null;
+          jenis_kelamin?: string | null;
+        }> = [];
+        const pageSize = 1000;
+        let from = 0;
 
-        if (supErr) {
-          console.warn("Gagal mengambil santri aktif dari Supabase:", supErr.message);
-        } else if (supabaseSantri && supabaseSantri.length > 0) {
-          activeStudents = supabaseSantri.map(s => ({
-            id: s.id,
-            name: formatSantriName(s.nama_lengkap),
-            status: s.status || 'Aktif',
-            kelas: s.kelas,
-            asrama: s.asrama
-          }));
+        while (true) {
+          const { data: batch, error: supErr } = await supabase
+            .from('santri')
+            .select('id, nama_lengkap, status, kelas, asrama, jenis_kelamin')
+            .order('nama_lengkap')
+            .range(from, from + pageSize - 1);
+
+          if (supErr) {
+            console.warn("Gagal mengambil santri dari Supabase:", supErr.message);
+            break;
+          }
+          if (!batch || batch.length === 0) break;
+          allSupabaseSantri.push(...batch);
+          if (batch.length < pageSize) break;
+          from += pageSize;
+        }
+
+        if (allSupabaseSantri.length > 0) {
+          allSupabaseSantri.forEach(s => {
+            const cleanName = formatSantriName(s.nama_lengkap || '').trim();
+            const normalizedAsrama = s.asrama ? cleanSantriTagString(s.asrama) : s.asrama;
+            if (cleanName) {
+              const key = cleanName.toLowerCase();
+              const isAktif = isSantriStatusActive(s.status);
+              // Prioritaskan data santri aktif jika ada nama ganda
+              if (!tagLookup[key] || isAktif) {
+                tagLookup[key] = {
+                  kelas: s.kelas,
+                  asrama: normalizedAsrama,
+                  jenis_kelamin: s.jenis_kelamin
+                };
+              }
+            }
+          });
+
+          activeStudents = allSupabaseSantri
+            .filter(s => isSantriStatusActive(s.status))
+            .map(s => ({
+              id: s.id,
+              name: formatSantriName(s.nama_lengkap),
+              status: s.status || 'Aktif',
+              kelas: s.kelas,
+              asrama: s.asrama ? cleanSantriTagString(s.asrama) : s.asrama,
+              jenis_kelamin: s.jenis_kelamin
+            }));
         }
       } catch (errSupabase) {
-        console.warn("Gagal mengambil santri aktif dari Supabase Buku Induk:", errSupabase);
+        console.warn("Gagal mengambil santri dari Supabase Buku Induk:", errSupabase);
       }
 
-      // Hilangkan duplikat nama dan urutkan secara alfabetis
+      setStudentTagMap(tagLookup);
+
+      // Hilangkan duplikat nama (prioritaskan yang punya tag kelas/asrama lebih lengkap) dan urutkan alfabetis
       const uniqueMap = new Map<string, PerizinanStudent>();
       activeStudents.forEach(item => {
         const cleanName = formatSantriName(item.name).trim();
-        if (cleanName && !uniqueMap.has(cleanName.toLowerCase())) {
-          uniqueMap.set(cleanName.toLowerCase(), {
+        if (!cleanName) return;
+        const key = cleanName.toLowerCase();
+        const existing = uniqueMap.get(key);
+        const itemCompleteness = (item.asrama ? 2 : 0) + (item.kelas ? 1 : 0) + (item.jenis_kelamin ? 1 : 0);
+        const existingCompleteness = existing
+          ? (existing.asrama ? 2 : 0) + (existing.kelas ? 1 : 0) + (existing.jenis_kelamin ? 1 : 0)
+          : -1;
+        if (!existing || itemCompleteness > existingCompleteness) {
+          uniqueMap.set(key, {
             id: item.id,
             name: cleanName,
             status: item.status || 'Aktif',
             kelas: item.kelas,
-            asrama: item.asrama
+            asrama: item.asrama,
+            jenis_kelamin: item.jenis_kelamin
           });
         }
       });
@@ -732,7 +787,7 @@ export function usePerizinanData(santrivaUserProfile?: any) {
 
   return {
     // Data
-    students, logs, loading, toasts, removeToast, addToast, fetchData,
+    students, studentTagMap, logs, loading, toasts, removeToast, addToast, fetchData,
     // Auth
     currentUser, userProfile, authLoading, showRegisterModal, setShowRegisterModal,
     registerNickname, setRegisterNickname,

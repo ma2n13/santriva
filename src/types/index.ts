@@ -63,6 +63,7 @@ export interface MasterJenis {
   id: string;
   nama: string;
   tipe?: string;
+  target_tags?: string[] | null;
   created_at?: string;
 }
 

@@ -4,6 +4,7 @@ import { Search, Filter, Calendar, Wallet, FileText, Download, X } from 'lucide-
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { IconButton } from '../common/IconButton';
+import { formatSingleTagLabel } from '../../services/labelService';
 
 const customOrder = [
   "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
@@ -40,14 +41,7 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
   const [searchQuery, setSearchQuery] = useState('');
 
   const parseTags = (tagString?: string): string[] => {
-    return (tagString || '').split(',').map(t => {
-      const str = t.trim();
-      if (!str) return '';
-      if (str.toLowerCase().startsWith('kelas')) {
-        return 'Kelas ' + str.substring(5).trim().toUpperCase();
-      }
-      return str.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-    }).filter(Boolean);
+    return (tagString || '').split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
   };
 
   const fetchData = async () => {

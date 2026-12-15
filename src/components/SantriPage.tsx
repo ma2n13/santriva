@@ -22,6 +22,7 @@ import { SimpleRichTextEditor } from './common/SimpleRichTextEditor';
 import { parseDualCatatanPayload, serializeDualCatatanPayload } from '../utils/catatanFormat';
 import { formatSantriStatus, isSantriStatusActive } from '../utils/statusFormat';
 import { syncSingleSantriToBayar, parseTagToKelasAndAsrama } from '../services/santriSyncService';
+import { formatSingleTagLabel } from '../services/labelService';
 import SantriWhatsAppModal from './SantriWhatsAppModal';
 import { SantriRaportArchiveModal } from './raport/SantriRaportArchiveModal';
 import { formatPhoneNumber } from '../utils/phoneFormat';
@@ -127,14 +128,7 @@ function sortSystemTags(arr: string[]): string[] {
 
 function parseTagString(tagStr?: string | null): string[] {
   if (!tagStr) return [];
-  return tagStr.split(',').map(t => {
-    const s = t.trim();
-    if (!s) return '';
-    if (s.toLowerCase().startsWith('kelas')) {
-      return 'Kelas ' + s.substring(5).trim().toUpperCase();
-    }
-    return s.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-  }).filter(Boolean);
+  return tagStr.split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
 }
 
 // =========================================================================
@@ -210,7 +204,7 @@ const FormFields = ({
       };
 
       const rawStored: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
-      const stored = rawStored.filter(isNotDeleted);
+      const stored = Array.from(new Set(rawStored.map(formatSingleTagLabel).filter(Boolean).filter(isNotDeleted)));
       const combined = Array.from(new Set([
         ...CUSTOM_CLASS_ORDER,
         ...(availableTags || []),
@@ -335,15 +329,11 @@ const FormFields = ({
     const trimmed = newCustomTagInput.trim();
     if (!trimmed) return;
 
-    let finalTag = trimmed;
-    if (finalTag.toLowerCase().startsWith('kelas')) {
-      finalTag = 'Kelas ' + finalTag.substring(5).trim().toUpperCase();
-    } else {
-      finalTag = finalTag.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    }
+    const finalTag = formatSingleTagLabel(trimmed);
 
     try {
-      const stored = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
+      const rawStored: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
+      const stored = Array.from(new Set(rawStored.map(formatSingleTagLabel).filter(Boolean)));
       if (!stored.includes(finalTag)) {
         stored.push(finalTag);
         localStorage.setItem('santriva_custom_labels', JSON.stringify(stored));
@@ -968,7 +958,7 @@ const SantriTableRow = React.memo(({
       <td className="p-3">
         {s.asrama ? (
           <div className="flex flex-wrap gap-1 max-w-[200px]">
-            {s.asrama.split(',').map((tag: string) => tag.trim()).filter(Boolean).map((tag: string, i: number) => (
+            {s.asrama.split(',').map((tag: string) => formatSingleTagLabel(tag)).filter(Boolean).map((tag: string, i: number) => (
               <span key={i} className="inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                 {tag}
               </span>
@@ -1181,8 +1171,9 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       };
 
       const rawStored: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
-      const stored = rawStored.filter(isNotDeleted);
-      if (stored.length !== rawStored.length) {
+      const normalizedStored = rawStored.map(formatSingleTagLabel).filter(Boolean);
+      const stored = Array.from(new Set(normalizedStored.filter(isNotDeleted)));
+      if (stored.length !== rawStored.length || stored.some((val, idx) => val !== rawStored[idx])) {
         localStorage.setItem('santriva_custom_labels', JSON.stringify(stored));
       }
 
@@ -1767,7 +1758,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 }`}
               >
                 <option value="all">Semua Status</option>
-                <option value="Aktif">Hanya Aktif</option>
+                <option value="Aktif">Aktif</option>
                 <option value="Alumni/Lulus">Alumni / Lulus</option>
                 <option value="Keluar/Pindah">Keluar/Pindah</option>
               </select>

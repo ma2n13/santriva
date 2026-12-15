@@ -82,7 +82,18 @@ export function markLabelDeleted(label: string) {
 export function getStoredCustomLabels(): string[] {
   try {
     const raw: string[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_LABELS) || '[]');
-    return raw.filter(isLabelActive);
+    let migrated = false;
+    const cleaned = raw.map(c => {
+      const formatted = formatSingleTagLabel(c);
+      if (formatted !== c) migrated = true;
+      return formatted;
+    }).filter(isLabelActive);
+
+    const unique = Array.from(new Set(cleaned));
+    if (migrated || unique.length !== raw.length) {
+      localStorage.setItem(STORAGE_KEYS.CUSTOM_LABELS, JSON.stringify(unique));
+    }
+    return unique;
   } catch {
     return [];
   }
@@ -93,7 +104,9 @@ export function getStoredCustomLabels(): string[] {
  */
 export function saveStoredCustomLabels(labels: string[]) {
   try {
-    const cleaned = labels.filter(isLabelActive);
+    const cleaned = Array.from(
+      new Set(labels.map(formatSingleTagLabel).filter(Boolean).filter(isLabelActive))
+    );
     localStorage.setItem(STORAGE_KEYS.CUSTOM_LABELS, JSON.stringify(cleaned));
     dispatchLabelsUpdated();
   } catch {}
@@ -118,9 +131,25 @@ export function sortLabels(arr: string[]): string[] {
  */
 export function cleanSantriTagString(tagString?: string | null): string {
   if (!tagString) return '';
-  const parts = tagString.split(',').map(t => t.trim()).filter(Boolean);
+  const parts = tagString.split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
   const activeParts = parts.filter(isLabelActive);
-  return activeParts.join(', ');
+  return Array.from(new Set(activeParts)).join(', ');
+}
+
+/**
+ * Formatting tag tunggal dengan kapitalisasi kata yang rapi & mempertahankan huruf kapital setelah simbol seperti ( / - [
+ */
+export function formatSingleTagLabel(rawTag: string): string {
+  if (!rawTag) return '';
+  const s = rawTag.trim();
+  if (!s) return '';
+  if (s.toLowerCase().startsWith('kelas')) {
+    const rest = s.substring(5).trim();
+    if (!rest) return 'Kelas';
+    return 'Kelas ' + rest.toUpperCase();
+  }
+  const formatted = s.replace(/(?:^|[\s\-/()\[\]])(['`’]?[a-z])/gi, match => match.toUpperCase());
+  return formatted.replace(/\(banat pusat\)/gi, '(Banat Pusat)');
 }
 
 /**
@@ -130,14 +159,7 @@ export function parseActiveTags(tagString?: string | null): string[] {
   if (!tagString) return [];
   return tagString
     .split(',')
-    .map(t => {
-      const s = t.trim();
-      if (!s) return '';
-      if (s.toLowerCase().startsWith('kelas')) {
-        return 'Kelas ' + s.substring(5).trim().toUpperCase();
-      }
-      return s.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-    })
+    .map(t => formatSingleTagLabel(t))
     .filter(Boolean)
     .filter(isLabelActive);
 }

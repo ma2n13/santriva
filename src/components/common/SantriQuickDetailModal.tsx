@@ -8,6 +8,7 @@ import { formatSantriName } from '../../utils/nameFormat';
 import { formatSantriStatus } from '../../utils/statusFormat';
 import { formatWhatsAppUrl } from '../../utils/phoneFormat';
 import { useDraggableModal } from '../../hooks/useDraggableModal';
+import { formatSingleTagLabel, cleanSantriTagString } from '../../services/labelService';
 
 interface Props {
   santriId: string | null;
@@ -137,7 +138,7 @@ export default function SantriQuickDetailModal({
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
                   <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide block mb-0.5">Asrama / Kamar</span>
                   <span className="font-semibold text-slate-900 text-sm">
-                    {santri.asrama || '-'}
+                    {santri.asrama ? cleanSantriTagString(santri.asrama) : '-'}
                   </span>
                 </div>
               </div>
@@ -150,9 +151,9 @@ export default function SantriQuickDetailModal({
                     Label / Kelas Santri:
                   </span>
                   <div className="flex flex-wrap gap-1">
-                    {santri.tag.split(',').map((t: string, idx: number) => (
+                    {santri.tag.split(',').map((t: string) => formatSingleTagLabel(t)).filter(Boolean).map((t: string, idx: number) => (
                       <span key={idx} className="px-2 py-0.5 rounded-md bg-white border border-amber-200 text-amber-900 font-semibold text-xs">
-                        {t.trim()}
+                        {t}
                       </span>
                     ))}
                   </div>

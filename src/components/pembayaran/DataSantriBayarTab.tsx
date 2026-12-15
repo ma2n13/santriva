@@ -9,6 +9,7 @@ import { IconButton } from '../common/IconButton';
 import LabelManagementModal from '../common/LabelManagementModal';
 import { formatSantriName } from '../../utils/nameFormat';
 import { syncSantriCentral } from '../../services/santriSyncService';
+import { formatSingleTagLabel } from '../../services/labelService';
 
 const customOrder = [
   "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
@@ -57,14 +58,7 @@ export default function DataSantriBayarTab({ initialSearch = '' }: { initialSear
   const [massNames, setMassNames] = useState('');
 
   const parseTags = (tagString?: string): string[] => {
-    return (tagString || '').split(',').map(t => {
-      const str = t.trim();
-      if (!str) return '';
-      if (str.toLowerCase().startsWith('kelas')) {
-        return 'Kelas ' + str.substring(5).trim().toUpperCase();
-      }
-      return str.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-    }).filter(Boolean);
+    return (tagString || '').split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
   };
 
   const fetchData = async () => {

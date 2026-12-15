@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Home, Activity, Edit2, Users,
   CheckCircle, AlertCircle, Info, RefreshCw, Download, LogOut
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, parseISO, isWithinInterval } from 'date-fns';
 import { usePerizinanData, type PerizinanLog } from '../../hooks/usePerizinanData';
 import { PerizinanDashboardTab } from './PerizinanDashboardTab';
 import { PerizinanTimelineTab } from './PerizinanTimelineTab';
@@ -11,6 +11,12 @@ import { PerizinanInputTab } from './PerizinanInputTab';
 import { PerizinanBulkInputTab } from './PerizinanBulkInputTab';
 import { PerizinanHistoryModal } from './PerizinanHistoryModal';
 import { IconButton } from '../common/IconButton';
+import { formatSantriName } from '../../utils/nameFormat';
+import {
+  SANTRI_TAG_GROUPS,
+  doesSantriMatchTagGroup,
+  type SantriTagGroupKey
+} from '../../utils/santriTagGroups';
 
 const ToastNotification: React.FC<{ message: string; type: 'success' | 'error' | 'info'; onClose: () => void }> = React.memo(({ message, type, onClose }) => {
   useEffect(() => {
@@ -45,6 +51,7 @@ const ToastNotification: React.FC<{ message: string; type: 'success' | 'error' |
 });
 
 export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfile: santrivaUser }) => {
+  const [activeSection, setActiveSection] = useState<SantriTagGroupKey>('putra');
   const [activeTab, setActiveTab] = useState<'dashboard' | 'timeline' | 'input' | 'bulk_input'>('dashboard');
   const [timelineDaysLimit, setTimelineDaysLimit] = useState(7);
   const [timelineSearchTerm, setTimelineSearchTerm] = useState('');
@@ -63,6 +70,7 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
 
   const {
     students,
+    studentTagMap,
     logs,
     loading,
     toasts,
@@ -77,6 +85,91 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
     handleSaveBulk,
     getStudentHistoryTimeline
   } = usePerizinanData(santrivaUser);
+
+  // Lookup tag kelas/asrama santri berdasarkan nama untuk membagi 3 bagian utama
+  const resolvedTagLookup = useMemo(() => {
+    const map: Record<string, { kelas?: string | null; asrama?: string | null; jenis_kelamin?: string | null }> = { ...studentTagMap };
+    students.forEach(s => {
+      const key = formatSantriName(s.name || '').trim().toLowerCase();
+      if (key) {
+        map[key] = { kelas: s.kelas, asrama: s.asrama, jenis_kelamin: s.jenis_kelamin };
+      }
+    });
+    return map;
+  }, [studentTagMap, students]);
+
+  // Bagi santri dan log kepulangan ke 3 bagian utama: Putra, Putri Lor (Banat Pusat), Putri Kidul
+  const studentsBySection = useMemo(() => {
+    const grouped: Record<SantriTagGroupKey, typeof students> = {
+      putra: [],
+      putri_lor: [],
+      putri_kidul: []
+    };
+    students.forEach(s => {
+      SANTRI_TAG_GROUPS.forEach(g => {
+        if (doesSantriMatchTagGroup(s, g.key)) {
+          grouped[g.key].push(s);
+        }
+      });
+    });
+    return grouped;
+  }, [students]);
+
+  const logsBySection = useMemo(() => {
+    const grouped: Record<SantriTagGroupKey, PerizinanLog[]> = {
+      putra: [],
+      putri_lor: [],
+      putri_kidul: []
+    };
+    logs.forEach(log => {
+      const key = formatSantriName(log.studentName || '').trim().toLowerCase();
+      const meta = resolvedTagLookup[key];
+      SANTRI_TAG_GROUPS.forEach(g => {
+        if (doesSantriMatchTagGroup(meta, g.key)) {
+          grouped[g.key].push(log);
+        }
+      });
+    });
+    return grouped;
+  }, [logs, resolvedTagLookup]);
+
+  // Jumlah santri yang sedang berizin pulang pada tanggal terpilih per bagian utama (untuk badge bagian)
+  const homecomingCountsBySection = useMemo(() => {
+    const checkDate = startDate ? parseISO(startDate) : new Date();
+    const isHomeOnDate = (log: PerizinanLog) => {
+      try {
+        const start = parseISO(log.startDate);
+        const end = parseISO(log.endDate);
+        const isRange = isWithinInterval(checkDate, { start, end });
+        const isLate = checkDate > end && !log.actualReturnDate;
+        if (log.actualReturnDate) {
+          const actual = parseISO(log.actualReturnDate);
+          return checkDate >= start && checkDate < actual;
+        }
+        return isRange || isLate;
+      } catch {
+        return false;
+      }
+    };
+
+    return {
+      putra: logsBySection.putra.filter(isHomeOnDate).length,
+      putri_lor: logsBySection.putri_lor.filter(isHomeOnDate).length,
+      putri_kidul: logsBySection.putri_kidul.filter(isHomeOnDate).length
+    };
+  }, [logsBySection, startDate]);
+
+  const activeSectionDef = SANTRI_TAG_GROUPS.find(g => g.key === activeSection) || SANTRI_TAG_GROUPS[0];
+  const sectionStudents = studentsBySection[activeSection];
+  const sectionLogs = logsBySection[activeSection];
+
+  const handleChangeSection = (nextSection: SantriTagGroupKey) => {
+    setActiveSection(nextSection);
+    setTimelineDaysLimit(7);
+    setEditModeId(null);
+    setEditingLog(null);
+    setTabBeforeEdit(null);
+  };
 
   const handleEditLog = useCallback((log: PerizinanLog, forceRealization = false) => {
     setEditModeId(log.id);
@@ -125,9 +218,9 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
               Perizinan Pulang Santri
             </h2>
             <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5 flex flex-wrap items-center gap-2">
-              <span>Database Kepulangan &amp; Izin:</span>
+              <span>Bagian {activeSectionDef.label}:</span>
               <strong className="ui-badge ui-badge-emerald">
-                {logs.length} Catatan Aktif
+                {sectionLogs.length} Catatan Aktif
               </strong>
             </p>
           </div>
@@ -157,8 +250,59 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
         </div>
       </div>
 
-      {/* TAB NAVIGATION BAR */}
-      <div role="tablist" aria-label="Menu Perizinan" className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-2xl mb-6 w-full sm:w-fit border border-slate-200/80 overflow-x-auto">
+      {/* 3 BAGIAN UTAMA: PUTRA, PUTRI LOR (BANAT PUSAT), PUTRI KIDUL */}
+      <div
+        role="tablist"
+        aria-label="Bagian Utama Perizinan Pulang Santri"
+        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-5"
+      >
+        {SANTRI_TAG_GROUPS.map(group => {
+          const isSelected = activeSection === group.key;
+          const activeHomeCount = homecomingCountsBySection[group.key];
+          const totalSectionLogs = logsBySection[group.key].length;
+          return (
+            <button
+              key={group.key}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              title={group.description}
+              onClick={() => handleChangeSection(group.key)}
+              className={`flex items-center justify-between gap-2 px-4 py-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                isSelected
+                  ? 'bg-gradient-to-r from-emerald-800 to-emerald-700 text-white border-emerald-800 shadow-md'
+                  : 'bg-slate-50 hover:bg-emerald-50/60 text-slate-700 border-slate-200 hover:border-emerald-300'
+              }`}
+            >
+              <div className="min-w-0">
+                <span className="block text-xs sm:text-sm font-extrabold truncate">
+                  {group.label}
+                </span>
+                <span
+                  className={`block text-[10px] font-semibold mt-0.5 ${
+                    isSelected ? 'text-emerald-100' : 'text-slate-500'
+                  }`}
+                >
+                  {totalSectionLogs} riwayat &bull; {studentsBySection[group.key].length} santri
+                </span>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-xs font-black shrink-0 ${
+                  isSelected
+                    ? 'bg-amber-400 text-emerald-950'
+                    : 'bg-white text-emerald-800 border border-slate-200'
+                }`}
+                title={`${activeHomeCount} santri pulang pada tanggal terpilih`}
+              >
+                {activeHomeCount}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* SUB-BAGIAN TAB NAVIGATION BAR */}
+      <div role="tablist" aria-label={`Menu Perizinan ${activeSectionDef.label}`} className="flex items-center gap-1 p-1 bg-slate-100/80 rounded-2xl mb-6 w-full sm:w-fit border border-slate-200/80 overflow-x-auto">
         {[
           { id: 'dashboard', label: 'Beranda', icon: Home, show: true },
           { id: 'timeline', label: 'Lini Masa', icon: Activity, show: true },
@@ -199,7 +343,8 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
         <>
           {activeTab === 'dashboard' && (
             <PerizinanDashboardTab
-              logs={logs}
+              key={activeSection}
+              logs={sectionLogs}
               startDate={startDate}
               setStartDate={setStartDate}
               isPengurus={isPengurus}
@@ -213,7 +358,7 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
 
           {activeTab === 'timeline' && (
             <PerizinanTimelineTab
-              logs={logs}
+              logs={sectionLogs}
               timelineDaysLimit={timelineDaysLimit}
               setTimelineDaysLimit={setTimelineDaysLimit}
               timelineSearchTerm={timelineSearchTerm}
@@ -224,8 +369,10 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
 
           {activeTab === 'input' && isPengurus() && (
             <PerizinanInputTab
-              students={students}
-              logs={logs}
+              key={activeSection}
+              students={sectionStudents}
+              activeSectionLabel={activeSectionDef.label}
+              logs={sectionLogs}
               editModeId={editModeId}
               setEditModeId={setEditModeId}
               editingLog={editingLog}
@@ -244,7 +391,8 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
 
           {activeTab === 'bulk_input' && isPengurus() && (
             <PerizinanBulkInputTab
-              students={students}
+              key={activeSection}
+              students={sectionStudents}
               handleSaveBulk={handleSaveBulk}
             />
           )}

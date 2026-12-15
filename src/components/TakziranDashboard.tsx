@@ -14,6 +14,17 @@ import LegacySyncModal from './takziran/LegacySyncModal';
 import DuplicateReviewModal from './DuplicateReviewModal';
 import { formatSantriName } from '../utils/nameFormat';
 import { IconButton } from './common/IconButton';
+import { getUserLabelsForRole } from '../utils/roleUtils';
+import {
+  SANTRI_TAG_GROUPS,
+  type SantriTagGroupKey,
+  extractTagGroupsFromStrings,
+  doesSantriMatchTagGroup,
+  getJenisTargetTags,
+  doesJenisMatchTagGroups,
+  insertMasterJenisWithTags,
+  updateMasterJenisWithTags
+} from '../utils/santriTagGroups';
 
 const getTodayDate = () => new Date().toISOString().split('T')[0];
 const getThirtyDaysAgoDate = () => {
@@ -58,6 +69,20 @@ interface TakziranDashboardProps {
 }
 
 export default function TakziranDashboard({ canInput = true, currentUser }: TakziranDashboardProps) {
+  const [activeSection, setActiveSection] = useState<SantriTagGroupKey>(() => {
+    const isSuperAdmin =
+      currentUser?.master_role?.nama_role === 'Super Admin' ||
+      currentUser?.master_role?.permissions?.includes('kelola_pengguna') ||
+      false;
+    if (!isSuperAdmin && currentUser) {
+      const roleLabelsAbsen = getUserLabelsForRole(currentUser, 'Petugas Absen');
+      const roleLabelsTakzir = getUserLabelsForRole(currentUser, 'Pentakzir');
+      const fallbackLabels = Array.isArray(currentUser.labels) ? currentUser.labels : [];
+      const assigned = extractTagGroupsFromStrings([...roleLabelsAbsen, ...roleLabelsTakzir, ...fallbackLabels]);
+      if (assigned.length > 0) return assigned[0];
+    }
+    return 'putra';
+  });
   const [activeTab, setActiveTab] = useState<'input' | 'takziran' | 'riwayat' | 'grafik' | 'pengaturan'>(
     canInput ? 'input' : 'takziran'
   );
@@ -161,17 +186,92 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   const canDelete = isAdmin || canInput;
   const canTazir = true;
 
-  // Grouping logs, catatan, prestasi per santri_id
+  // Bagi seluruh santri, log, dan master kegiatan ke 3 Bagian Utama:
+  // Putra (tag mengandung putra), Putri Lor (Banat Pusat), dan Putri Kidul
+  const activeSectionDef = SANTRI_TAG_GROUPS.find(g => g.key === activeSection) || SANTRI_TAG_GROUPS[0];
+
+  const santriBySection = useMemo(() => {
+    const grouped: Record<SantriTagGroupKey, any[]> = {
+      putra: [],
+      putri_lor: [],
+      putri_kidul: []
+    };
+    santriList.forEach(s => {
+      SANTRI_TAG_GROUPS.forEach(g => {
+        if (doesSantriMatchTagGroup(s, g.key)) {
+          grouped[g.key].push(s);
+        }
+      });
+    });
+    return grouped;
+  }, [santriList]);
+
+  const santriIdsBySection = useMemo(() => {
+    return {
+      putra: new Set<string>(santriBySection.putra.map(s => s.id)),
+      putri_lor: new Set<string>(santriBySection.putri_lor.map(s => s.id)),
+      putri_kidul: new Set<string>(santriBySection.putri_kidul.map(s => s.id))
+    };
+  }, [santriBySection]);
+
+  const logsBySection = useMemo(() => {
+    const grouped: Record<SantriTagGroupKey, any[]> = {
+      putra: [],
+      putri_lor: [],
+      putri_kidul: []
+    };
+    allLogs.forEach(l => {
+      const sId = l.santri_id || l.santri?.id;
+      SANTRI_TAG_GROUPS.forEach(g => {
+        if (
+          (sId && santriIdsBySection[g.key].has(sId)) ||
+          doesSantriMatchTagGroup(l.santri, g.key)
+        ) {
+          grouped[g.key].push(l);
+        }
+      });
+    });
+    return grouped;
+  }, [allLogs, santriIdsBySection]);
+
+  const pendingCountsBySection = useMemo(() => {
+    return {
+      putra: logsBySection.putra.filter(l => l.status_tazir === 'Belum').length,
+      putri_lor: logsBySection.putri_lor.filter(l => l.status_tazir === 'Belum').length,
+      putri_kidul: logsBySection.putri_kidul.filter(l => l.status_tazir === 'Belum').length
+    };
+  }, [logsBySection]);
+
+  const sectionSantriList = santriBySection[activeSection];
+  const sectionLogs = logsBySection[activeSection];
+
+  // Daftar Master Kegiatan khusus untuk bagian utama aktif
+  const sectionJenisList = useMemo(() => {
+    return jenisList.filter(j => doesJenisMatchTagGroups(j, [activeSection]));
+  }, [jenisList, activeSection]);
+
+  const handleChangeSection = useCallback((nextSection: SantriTagGroupKey) => {
+    setActiveSection(nextSection);
+    setSelectedSantri({});
+    setSelectedTags([]);
+    setInputFilterKelas('');
+    setInputSearchQuery('');
+    setSearchQuery('');
+    setEditingJenis(null);
+    setFormData(prev => ({ ...prev, jenis_id: '' }));
+  }, []);
+
+  // Grouping logs, catatan, prestasi per santri_id (dalam bagian utama aktif)
   const groupedLogs = useMemo(() => {
     const map: Record<string, any[]> = {};
-    allLogs.forEach(l => {
+    sectionLogs.forEach(l => {
       const sId = l.santri_id || l.santri?.id;
       if (sId) {
         (map[sId] = map[sId] || []).push(l);
       }
     });
     return map;
-  }, [allLogs]);
+  }, [sectionLogs]);
 
   const groupedCatatan = useMemo(() => {
     const map: Record<string, any[]> = {};
@@ -193,10 +293,10 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
     return map;
   }, [prestasiList]);
 
-  // Ekstrak Semua Tag Unik (Kelas & Asrama / Label)
+  // Ekstrak Semua Tag Unik (Kelas & Asrama / Label) dalam bagian utama aktif
   const allUniqueTags = useMemo(() => {
     const tags = new Set<string>();
-    santriList.forEach(s => {
+    sectionSantriList.forEach(s => {
       if (s.kelas) tags.add(`Kls ${s.kelas}`);
       if (s.asrama) {
         s.asrama.split(',').forEach((t: string) => {
@@ -206,15 +306,15 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
       }
     });
     return Array.from(tags).sort();
-  }, [santriList]);
+  }, [sectionSantriList]);
 
   const toggleTag = useCallback((tag: string) => {
     setSelectedTags(prev => (prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]));
   }, []);
 
-  // Filtered Santri untuk Tab Takziran dan Tab Riwayat
+  // Filtered Santri untuk Tab Takziran dan Tab Riwayat (dalam bagian utama aktif)
   const filteredSantriList = useMemo(() => {
-    let list = [...santriList];
+    let list = [...sectionSantriList];
 
     // Filter Pencarian Teks
     if (searchQuery.trim()) {
@@ -259,20 +359,20 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
       }
       return a.nama_lengkap.localeCompare(b.nama_lengkap);
     });
-  }, [santriList, searchQuery, selectedTags, activeTab, groupedLogs, sortMode]);
+  }, [sectionSantriList, searchQuery, selectedTags, activeTab, groupedLogs, sortMode]);
 
-  // Santri filter untuk Tab Input Massal
+  // Santri filter untuk Tab Input Massal (dalam bagian utama aktif)
   const inputFilteredSantri = useMemo(() => {
-    return santriList.filter(s => {
+    return sectionSantriList.filter(s => {
       const matchName = s.nama_lengkap.toLowerCase().includes(inputSearchQuery.toLowerCase());
       const matchKelas = inputFilterKelas ? s.kelas === inputFilterKelas : true;
       return matchName && matchKelas;
     });
-  }, [santriList, inputSearchQuery, inputFilterKelas]);
+  }, [sectionSantriList, inputSearchQuery, inputFilterKelas]);
 
   const listKelasInput = useMemo(
-    () => Array.from(new Set(santriList.map(s => s.kelas).filter(Boolean))),
-    [santriList]
+    () => Array.from(new Set(sectionSantriList.map(s => s.kelas).filter(Boolean))),
+    [sectionSantriList]
   );
   const selectedCount = useMemo(() => Object.values(selectedSantri).filter(Boolean).length, [selectedSantri]);
 
@@ -480,22 +580,24 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
     }
   }, [showToast]);
 
-  // Handler Master Jenis
+  // Handler Master Jenis (otomatis terikat ke Bagian Utama yang sedang aktif)
   const handleAddJenis = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newJenisNama.trim()) return;
     setIsAddingJenis(true);
     try {
-      const { data, error } = await supabase
-        .from('master_jenis')
-        .insert([{ nama: newJenisNama.trim() }])
-        .select()
-        .single();
+      const { data, error } = await insertMasterJenisWithTags(
+        supabase,
+        newJenisNama.trim(),
+        [activeSection]
+      );
 
       if (error) throw error;
-      setJenisList(prev => [...prev, data].sort((a, b) => a.nama.localeCompare(b.nama)));
+      if (data) {
+        setJenisList(prev => [...prev, data].sort((a, b) => a.nama.localeCompare(b.nama)));
+      }
       setNewJenisNama('');
-      showToast('Jenis kegiatan baru berhasil ditambahkan!');
+      showToast(`Jenis kegiatan baru berhasil ditambahkan ke bagian ${activeSectionDef.label}!`);
     } catch (err: any) {
       showToast(err.message, 'error');
     } finally {
@@ -506,15 +608,26 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   const handleUpdateJenis = async () => {
     if (!editingJenis || !editingJenis.nama.trim()) return;
     try {
-      const { error } = await supabase
-        .from('master_jenis')
-        .update({ nama: editingJenis.nama.trim() })
-        .eq('id', editingJenis.id);
+      const existing = jenisList.find(j => j.id === editingJenis.id);
+      const currentTags = getJenisTargetTags(existing);
+      const res = await updateMasterJenisWithTags(supabase, editingJenis.id, {
+        nama: editingJenis.nama.trim(),
+        targetTags: currentTags
+      });
 
-      if (error) throw error;
+      if (res.error) throw res.error;
       setJenisList(prev =>
         prev
-          .map(j => (j.id === editingJenis.id ? { ...j, nama: editingJenis.nama.trim() } : j))
+          .map(j =>
+            j.id === editingJenis.id
+              ? {
+                  ...j,
+                  nama: editingJenis.nama.trim(),
+                  target_tags: res.target_tags,
+                  tipe: res.tipe
+                }
+              : j
+          )
           .sort((a, b) => a.nama.localeCompare(b.nama))
       );
       setEditingJenis(null);
@@ -524,13 +637,82 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
     }
   };
 
-  const handleDeleteJenis = async (id: string) => {
-    if (!confirm('Hapus jenis kegiatan ini? Data pelanggaran lama mungkin kehilangan nama referensi.')) return;
+  const handleDeleteJenis = async (jenis: any) => {
+    const id = jenis.id;
+    const currentTags = getJenisTargetTags(jenis);
+    const allGroupKeys: SantriTagGroupKey[] = ['putra', 'putri_lor', 'putri_kidul'];
+    const effectiveTags = currentTags.length === 0 ? allGroupKeys : currentTags;
+    const remainingTags = effectiveTags.filter(t => t !== activeSection);
+
+    // Jika kegiatan masih digunakan di bagian utama lain, cukup keluarkan dari bagian aktif
+    if (remainingTags.length > 0) {
+      if (
+        !confirm(
+          `Hapus "${jenis.nama}" dari daftar kegiatan bagian ${activeSectionDef.label}?\n(Kegiatan ini tetap tersedia di bagian lainnya.)`
+        )
+      ) {
+        return;
+      }
+      try {
+        const res = await updateMasterJenisWithTags(supabase, id, { targetTags: remainingTags });
+        if (res.error) throw res.error;
+        setJenisList(prev =>
+          prev.map(j =>
+            j.id === id ? { ...j, target_tags: res.target_tags, tipe: res.tipe } : j
+          )
+        );
+        if (formData.jenis_id === id) {
+          setFormData(prev => ({ ...prev, jenis_id: '' }));
+        }
+        showToast(`"${jenis.nama}" dihapus dari bagian ${activeSectionDef.label}.`);
+      } catch (err: any) {
+        showToast(err.message, 'error');
+      }
+      return;
+    }
+
+    // Kegiatan hanya ada di bagian ini saja: lepas referensi foreign key log_pelanggaran agar tidak error FK
     try {
-      const { error } = await supabase.from('master_jenis').delete().eq('id', id);
-      if (error) throw error;
+      const { count: refCount, error: countErr } = await supabase
+        .from('log_pelanggaran')
+        .select('id', { count: 'exact', head: true })
+        .eq('jenis_id', id);
+
+      if (countErr) throw countErr;
+
+      const confirmMsg =
+        refCount && refCount > 0
+          ? `Jenis kegiatan "${jenis.nama}" masih terhubung dengan ${refCount} riwayat pelanggaran.\n\nLanjutkan hapus dari Daftar Master Kegiatan? (Riwayat pelanggaran lama akan dilepas referensinya agar tetap aman.)`
+          : `Hapus jenis kegiatan "${jenis.nama}"?`;
+
+      if (!confirm(confirmMsg)) return;
+
+      if (refCount && refCount > 0) {
+        const { error: detachErr } = await supabase
+          .from('log_pelanggaran')
+          .update({ jenis_id: null })
+          .eq('jenis_id', id);
+
+        if (detachErr) throw detachErr;
+      }
+
+      const { error: deleteErr } = await supabase.from('master_jenis').delete().eq('id', id);
+      if (deleteErr) throw deleteErr;
+
       setJenisList(prev => prev.filter(j => j.id !== id));
-      showToast('Jenis kegiatan dihapus.');
+      if (formData.jenis_id === id) {
+        setFormData(prev => ({ ...prev, jenis_id: '' }));
+      }
+      if (refCount && refCount > 0) {
+        setAllLogs(prev =>
+          prev.map(l =>
+            l.jenis_id === id
+              ? { ...l, jenis_id: null, master_jenis: l.master_jenis || { id, nama: jenis.nama } }
+              : l
+          )
+        );
+      }
+      showToast(`Jenis kegiatan "${jenis.nama}" berhasil dihapus.`);
     } catch (err: any) {
       showToast(err.message, 'error');
     }
@@ -543,11 +725,8 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
     setExpandedSantri(prev => ({ ...prev, [santriId]: true }));
   }, []);
 
-  // Jumlah tunggakan aktif
-  const totalPendingTazir = useMemo(
-    () => allLogs.filter(l => l.status_tazir === 'Belum').length,
-    [allLogs]
-  );
+  // Jumlah tunggakan aktif pada bagian utama yang dipilih
+  const totalPendingTazir = pendingCountsBySection[activeSection];
 
   return (
     <div className="w-full ui-card rounded-2xl sm:rounded-3xl overflow-hidden min-h-[calc(100vh-5rem)] flex flex-col">
@@ -587,8 +766,61 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
           </div>
         </div>
 
-        {/* TAB BUTTONS (Jelas dan mudah dipahami pada desktop maupun mobile) */}
-        <div role="tablist" aria-label="Tab Absensi & Takziran" className="flex gap-1.5 overflow-x-auto scrollbar-none text-xs sm:text-sm font-bold">
+        {/* 3 BAGIAN UTAMA: PUTRA, PUTRI LOR (BANAT PUSAT), PUTRI KIDUL */}
+        <div
+          role="tablist"
+          aria-label="Bagian Utama Absensi & Kedisiplinan Santri"
+          className="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3"
+        >
+          {SANTRI_TAG_GROUPS.map(group => {
+            const isSelected = activeSection === group.key;
+            const pendingCount = pendingCountsBySection[group.key];
+            const sectionSantriCount = santriBySection[group.key].length;
+            return (
+              <button
+                key={group.key}
+                type="button"
+                role="tab"
+                aria-selected={isSelected}
+                title={group.description}
+                onClick={() => handleChangeSection(group.key)}
+                className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-amber-400 text-emerald-950 border-amber-300 shadow-md'
+                    : 'bg-white/10 text-emerald-50 border-white/15 hover:bg-white/15'
+                }`}
+              >
+                <div className="min-w-0">
+                  <span className="block text-xs sm:text-sm font-black truncate">
+                    {group.label}
+                  </span>
+                  <span
+                    className={`block text-[10px] font-semibold ${
+                      isSelected ? 'text-emerald-900/80' : 'text-emerald-200/80'
+                    }`}
+                  >
+                    {sectionSantriCount} santri aktif
+                  </span>
+                </div>
+                {pendingCount > 0 && (
+                  <span
+                    className={`text-[10px] px-2 py-0.5 rounded-full font-black shrink-0 ${
+                      isSelected
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-rose-500/90 text-white'
+                    }`}
+                    title={`${pendingCount} tunggakan takziran`}
+                  >
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* SUB-BAGIAN TAB BUTTONS (Jelas dan mudah dipahami pada desktop maupun mobile) */}
+        <div role="tablist" aria-label={`Sub-Bagian ${activeSectionDef.label}`} className="flex gap-1.5 overflow-x-auto scrollbar-none text-xs sm:text-sm font-bold">
           {canInput && (
             <button
               type="button"
@@ -733,7 +965,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                       className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 transition-all cursor-pointer"
                     >
                       <option value="">-- Pilih Jenis Kegiatan --</option>
-                      {jenisList.map(j => (
+                      {sectionJenisList.map(j => (
                         <option key={j.id} value={j.id}>
                           {j.nama}
                         </option>
@@ -859,7 +1091,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
               <div className="max-w-6xl mx-auto space-y-4">
                 {/* TOP 10 LEADERBOARD CAROUSEL (Hanya pada Tab Riwayat saat tidak sedang search) */}
                 {activeTab === 'riwayat' && !searchQuery.trim() && selectedTags.length === 0 && (
-                  <TopViolators logs={allLogs} onSelectSantri={handleSelectSantriFromTop} />
+                  <TopViolators logs={sectionLogs} onSelectSantri={handleSelectSantriFromTop} />
                 )}
 
                 {/* SEARCH BAR & SORT TOGGLE & TAG FILTER BAR */}
@@ -931,34 +1163,37 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
 
                 {/* DAFTAR SANTRI ACCORDION */}
                 <div className="space-y-3">
-                  {filteredSantriList.map(santri => (
-                    <SantriAccordionItem
-                      key={santri.id}
-                      santri={santri}
-                      santriLogs={groupedLogs[santri.id] || []}
-                      notes={groupedCatatan[santri.id] || []}
-                      prestasiItems={groupedPrestasi[santri.id] || []}
-                      filterTazir={activeTab === 'takziran'}
-                      isExpanded={!!expandedSantri[santri.id]}
-                      onToggleExpand={handleToggleExpandSantri}
-                      types={jenisList}
-                      isAdmin={isAdmin}
-                      canDelete={canDelete}
-                      canTazir={canTazir}
-                      onTazirSingle={handleTazirSingle}
-                      onTazirBulk={handleTazirBulk}
-                      onDeleteLog={handleDeleteLog}
-                      onDeleteManyLogs={handleDeleteManyLogs}
-                      onDeleteAllLogs={handleDeleteAllLogs}
-                      onAddNote={handleAddNote}
-                      onUpdateNote={handleUpdateNote}
-                      onDeleteNote={handleDeleteNote}
-                      onAddPrestasi={handleAddPrestasi}
-                      onUpdatePrestasi={handleUpdatePrestasi}
-                      onDeletePrestasi={handleDeletePrestasi}
-                      onOpenAiWaModal={(s, l) => setAiModalTarget({ santri: s, logs: l })}
-                    />
-                  ))}
+                  {filteredSantriList.map(santri => {
+                    const sLogs = groupedLogs[santri.id] || [];
+                    return (
+                      <SantriAccordionItem
+                        key={santri.id}
+                        santri={santri}
+                        santriLogs={sLogs}
+                        notes={groupedCatatan[santri.id] || []}
+                        prestasiItems={groupedPrestasi[santri.id] || []}
+                        filterTazir={activeTab === 'takziran'}
+                        isExpanded={!!expandedSantri[santri.id]}
+                        onToggleExpand={handleToggleExpandSantri}
+                        types={sectionJenisList}
+                        isAdmin={isAdmin}
+                        canDelete={canDelete}
+                        canTazir={canTazir}
+                        onTazirSingle={handleTazirSingle}
+                        onTazirBulk={handleTazirBulk}
+                        onDeleteLog={handleDeleteLog}
+                        onDeleteManyLogs={handleDeleteManyLogs}
+                        onDeleteAllLogs={handleDeleteAllLogs}
+                        onAddNote={handleAddNote}
+                        onUpdateNote={handleUpdateNote}
+                        onDeleteNote={handleDeleteNote}
+                        onAddPrestasi={handleAddPrestasi}
+                        onUpdatePrestasi={handleUpdatePrestasi}
+                        onDeletePrestasi={handleDeletePrestasi}
+                        onOpenAiWaModal={(s, l) => setAiModalTarget({ santri: s, logs: l })}
+                      />
+                    );
+                  })}
 
                   {filteredSantriList.length === 0 && (
                     <div className="text-center py-20 bg-white rounded-2xl border border-dashed border-gray-300">
@@ -984,7 +1219,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
             {/* ============================================================== */}
             {activeTab === 'grafik' && (
               <GrafikAnalytics
-                logs={allLogs}
+                logs={sectionLogs}
                 startDate={grafikStart}
                 endDate={grafikEnd}
                 setStartDate={setGrafikStart}
@@ -996,66 +1231,75 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
             {/* TAB 5: MASTER KEGIATAN & JENIS PELANGGARAN                     */}
             {/* ============================================================== */}
             {activeTab === 'pengaturan' && (
-              <div className="max-w-2xl mx-auto space-y-6">
-                {/* KARTU SINKRONISASI LEGACY SANTRI-APP */}
-                <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-[#021812] text-white p-6 rounded-2xl shadow-md border border-emerald-800 space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 bg-amber-400/20 text-amber-300 rounded-xl border border-amber-400/30">
-                      <Database className="w-5 h-5 text-amber-400" />
+              <div className="max-w-3xl mx-auto space-y-4">
+                {/* KARTU SINKRONISASI LEGACY SANTRI-APP (RINGKAS & SEJAJAR) */}
+                <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-[#021812] text-white px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl shadow-md border border-emerald-800 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="p-2 bg-amber-400/20 text-amber-300 rounded-xl border border-amber-400/30 shrink-0">
+                      <Database className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
                     </div>
-                    <div>
-                      <h3 className="font-extrabold text-sm text-white tracking-wide">
+                    <div className="min-w-0">
+                      <h3 className="font-extrabold text-xs sm:text-sm text-white tracking-wide leading-snug">
                         Sinkronisasi Data dari santri-app
                       </h3>
-                      <p className="text-xs text-emerald-200/80">
+                      <p className="text-[11px] sm:text-xs text-emerald-200/80 leading-snug mt-0.5">
                         Pindahkan 9.380 riwayat takziran, tandai 120 santri aktif, dan salin seluruh label/tag
                       </p>
                     </div>
                   </div>
-                  <div className="pt-2 flex justify-end">
+                  <div className="shrink-0">
                     <IconButton
                       onClick={() => setShowSyncModal(true)}
                       label="Buka Panel Sinkronisasi"
-                      icon={<RefreshCw className="w-3.5 h-3.5" />}
+                      icon={<RefreshCw className="w-4 h-4" />}
                       variant="gradient-amber"
+                      size="md"
                     />
                   </div>
                 </div>
 
-                {/* KARTU REVIEW DUPLIKAT & STANDARISASI FORMAT NAMA */}
-                <div className="bg-gradient-to-br from-[#0c2b22] via-[#083a2d] to-[#042018] text-white p-6 rounded-2xl shadow-md border border-emerald-700/60 space-y-3">
-                  <div className="flex items-center gap-3">
-                    <div className="p-2.5 bg-emerald-400/20 text-emerald-300 rounded-xl border border-emerald-400/30">
-                      <CopyCheck className="w-5 h-5 text-emerald-400" />
+                {/* KARTU REVIEW DUPLIKAT & STANDARISASI FORMAT NAMA (RINGKAS & SEJAJAR) */}
+                <div className="bg-gradient-to-br from-[#0c2b22] via-[#083a2d] to-[#042018] text-white px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl shadow-md border border-emerald-700/60 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="p-2 bg-emerald-400/20 text-emerald-300 rounded-xl border border-emerald-400/30 shrink-0">
+                      <CopyCheck className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
                     </div>
-                    <div>
-                      <h3 className="font-extrabold text-sm text-white tracking-wide">
-                        Pemeriksaan Duplikat & Standarisasi Format Nama
+                    <div className="min-w-0">
+                      <h3 className="font-extrabold text-xs sm:text-sm text-white tracking-wide leading-snug">
+                        Pemeriksaan Duplikat &amp; Standarisasi Format Nama
                       </h3>
-                      <p className="text-xs text-emerald-200/80">
+                      <p className="text-[11px] sm:text-xs text-emerald-200/80 leading-snug mt-0.5">
                         Cari nama dobel, gabungkan riwayat absensi santri, dan ubah massal seluruh nama database menjadi Title Case (Ahmad Said).
                       </p>
                     </div>
                   </div>
-                  <div className="pt-2 flex justify-end">
+                  <div className="shrink-0">
                     <IconButton
                       onClick={() => setShowDuplicateModal(true)}
                       label="Review Duplikat & Format"
-                      icon={<CopyCheck className="w-3.5 h-3.5 text-emerald-400" />}
+                      icon={<CopyCheck className="w-4 h-4 text-emerald-400" />}
                       variant="gradient-emerald"
+                      size="md"
                     />
                   </div>
                 </div>
-                <div className="bg-white p-6 rounded-2xl shadow-xs border border-gray-200">
-                  <h3 className="font-extrabold text-sm text-gray-800 uppercase tracking-wide mb-4">
-                    Tambah Jenis Kegiatan Baru
-                  </h3>
+
+                {/* TAMBAH JENIS KEGIATAN BARU */}
+                <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-gray-200">
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">
+                    <h3 className="font-extrabold text-sm text-gray-800 uppercase tracking-wide">
+                      Tambah Jenis Kegiatan Baru
+                    </h3>
+                    <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${activeSectionDef.badgeClass}`}>
+                      Bagian: {activeSectionDef.label}
+                    </span>
+                  </div>
                   <form onSubmit={handleAddJenis} className="flex gap-2">
                     <input
                       type="text"
                       value={newJenisNama}
                       onChange={e => setNewJenisNama(e.target.value)}
-                      placeholder="Cth: Sholat Subuh Berjamaah, Mengaji Sorogan..."
+                      placeholder={`Cth: Sholat Subuh Berjamaah (${activeSectionDef.shortLabel})...`}
                       className="flex-1 border border-gray-200 p-2.5 rounded-xl bg-gray-50 outline-none text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-emerald-500"
                       required
                     />
@@ -1069,15 +1313,16 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                   </form>
                 </div>
 
-                <div className="bg-white p-6 rounded-2xl shadow-xs border border-gray-200">
-                  <div className="flex justify-between items-center mb-4">
+                {/* DAFTAR MASTER KEGIATAN */}
+                <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-gray-200">
+                  <div className="flex justify-between items-center mb-4 gap-2">
                     <h3 className="font-extrabold text-sm text-gray-800 uppercase tracking-wide">
-                      Daftar Master Kegiatan ({jenisList.length})
+                      Daftar Master Kegiatan — {activeSectionDef.label} ({sectionJenisList.length})
                     </h3>
                   </div>
 
                   <div className="divide-y divide-gray-100 max-h-96 overflow-y-auto custom-scrollbar">
-                    {jenisList.map(j => (
+                    {sectionJenisList.map(j => (
                       <div key={j.id} className="py-3 flex justify-between items-center text-xs gap-3">
                         {editingJenis && editingJenis.id === j.id ? (
                           <div className="flex-1 flex items-center gap-2">
@@ -1121,7 +1366,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                                 size="sm"
                               />
                               <IconButton
-                                onClick={() => handleDeleteJenis(j.id)}
+                                onClick={() => handleDeleteJenis(j)}
                                 icon={<Trash2 className="w-4 h-4" />}
                                 label="Hapus"
                                 iconOnly={true}
@@ -1134,9 +1379,9 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                       </div>
                     ))}
 
-                    {jenisList.length === 0 && (
+                    {sectionJenisList.length === 0 && (
                       <div className="p-8 text-center text-gray-400 text-xs italic">
-                        Belum ada data master jenis kegiatan.
+                        Belum ada data master jenis kegiatan untuk bagian {activeSectionDef.label}.
                       </div>
                     )}
                   </div>

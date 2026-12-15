@@ -5,7 +5,7 @@ import { bayarSupabase } from '../lib/bayarSupabase';
 import { db } from '../lib/firebasePerizinan';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { 
-  User, Calendar, CreditCard, Award, FileText, Save, CheckCircle2, 
+  User, CreditCard, Award, FileText, Save, CheckCircle2, 
   AlertTriangle, ShieldCheck, BookOpen, Edit, Camera, Clock, X,
   Receipt, MessageCircle, LogOut,
   Check, Copy
@@ -14,6 +14,8 @@ import { IconButton } from './common/IconButton';
 import { parseDualCatatanPayload, sanitizeHtml } from '../utils/catatanFormat';
 import { formatSantriStatus } from '../utils/statusFormat';
 import { formatSantriName, normalizeName, findBestFuzzyMatch } from '../utils/nameFormat';
+import { getLocalRecords, type KbmRecord } from '../services/kbmAbsensiService';
+import WaliAttendanceCalendar from './portal/WaliAttendanceCalendar';
 
 type PortalTab = 'profil' | 'keuangan' | 'kegiatan' | 'perizinan' | 'prestasi';
 
@@ -41,6 +43,8 @@ export default function PortalSantri() {
 
   // Data Kedisiplinan & Takziran
   const [logs, setLogs] = useState<any[]>([]);
+  const [masterJenis, setMasterJenis] = useState<any[]>([]);
+  const [kbmRecords, setKbmRecords] = useState<KbmRecord[]>([]);
   const [catatanList, setCatatanList] = useState<any[]>([]);
   const [prestasiList, setPrestasiList] = useState<any[]>([]);
   const [hasPendingRequest, setHasPendingRequest] = useState(false);
@@ -236,25 +240,48 @@ export default function PortalSantri() {
           console.warn("Gagal ambil bendahara:", bendErr);
         }
 
-        // 6. Fetch Log Kedisiplinan & Takziran (Hanya 30 Hari Terakhir Saja)
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-        const thirtyDaysAgoStr = thirtyDaysAgo.toISOString().split('T')[0];
+        // 6. Fetch Log Kedisiplinan & Takziran (Seluruh Riwayat agar Kalender Bulanan Lengkap)
+        const [{ data: logData }, { data: jenisData }] = await Promise.all([
+          supabase
+            .from('log_pelanggaran')
+            .select('*, master_jenis(id, nama, tipe)')
+            .eq('santri_id', sData.id)
+            .order('tgl_melanggar', { ascending: false }),
+          supabase
+            .from('master_jenis')
+            .select('*')
+            .order('nama')
+        ]);
 
-        const { data: logData } = await supabase
-          .from('log_pelanggaran')
-          .select('*, master_jenis(nama)')
-          .eq('santri_id', sData.id)
-          .gte('tgl_melanggar', thirtyDaysAgoStr)
-          .order('tgl_melanggar', { ascending: false });
+        setLogs(logData || []);
+        setMasterJenis(jenisData || []);
 
-        // Filter proteksi memvalidasi tanggal strictly >= 30 hari terakhir
-        const filteredLogs = (logData || []).filter((l: any) => {
-          const tgl = l.tgl_melanggar || l.tglMelanggar || l.created_at;
-          if (!tgl) return true;
-          return String(tgl).substring(0, 10) >= thirtyDaysAgoStr;
-        });
-        setLogs(filteredLogs);
+        // 6b. Fetch Absensi Sekolah / KBM (Jam ke-1 s/d 7) dari lokal & Supabase
+        try {
+          const mergedKbm = new Map<string, KbmRecord>();
+          const localKbm = getLocalRecords();
+          Object.values(localKbm).forEach(r => {
+            if (r.santri_id === sData.id) {
+              mergedKbm.set(r.id, r);
+            }
+          });
+
+          const { data: remoteKbm, error: kbmErr } = await supabase
+            .from('kbm_absensi')
+            .select('*')
+            .eq('santri_id', sData.id);
+
+          if (!kbmErr && remoteKbm) {
+            (remoteKbm as KbmRecord[]).forEach(r => {
+              mergedKbm.set(r.id, r);
+            });
+          }
+
+          setKbmRecords(Array.from(mergedKbm.values()));
+        } catch (kbmLoadErr) {
+          console.warn('Gagal memuat absensi KBM santri:', kbmLoadErr);
+          setKbmRecords([]);
+        }
 
         // 7. Fetch Catatan & Prestasi
         const { data: catData } = await supabase
@@ -902,56 +929,15 @@ export default function PortalSantri() {
         )}
 
         {/* ========================================================= */}
-        {/* TAB 3: KEDISIPLINAN & TAKZIRAN                            */}
+        {/* TAB 3: KEDISIPLINAN & TAKZIRAN (KALENDER ABSENSI)         */}
         {/* ========================================================= */}
         {activeTab === 'kegiatan' && (
-          <div className="bg-white rounded-[2rem] shadow-xs border border-emerald-100 p-6 sm:p-8 animate-in fade-in duration-300 space-y-5">
-            <div className="flex justify-between items-center border-b border-gray-100 pb-4">
-              <div>
-                <h3 className="text-xl font-black text-emerald-950">Catatan Kedisiplinan &amp; Takziran</h3>
-                <p className="text-xs text-gray-500 mt-0.5">Pemantauan kehadiran sholat berjamaah, sorogan, dan kepatuhan tata tertib (30 Hari Terakhir)</p>
-              </div>
-              <span className="bg-amber-100 text-amber-950 font-black text-xs px-3.5 py-1 rounded-full border border-amber-300">
-                {logs.length} Catatan (30 Hari Terakhir)
-              </span>
-            </div>
-
-            {logs.length === 0 ? (
-              <div className="text-center py-16 bg-[#FDFBF7] rounded-2xl border border-dashed border-emerald-200">
-                <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto mb-3" />
-                <p className="font-black text-emerald-950 text-lg">Alhamdulillah, Sangat Tertib!</p>
-                <p className="text-xs text-gray-500 mt-1">Ananda tercatat tertib dan tidak memiliki pelanggaran atau takziran dalam 30 hari terakhir.</p>
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
-                {logs.map((log: any) => (
-                  <div key={log.id} className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 hover:bg-white transition-all flex flex-col sm:flex-row justify-between sm:items-center gap-3">
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-md uppercase ${
-                          log.status_tazir === 'Sudah' ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-800'
-                        }`}>
-                          {log.status_tazir === 'Sudah' ? 'Telah Ditakzir' : 'Belum Ditakzir'}
-                        </span>
-                        <span className="font-extrabold text-sm text-emerald-950">
-                          {log.master_jenis?.nama || log.jenis || 'Kegiatan Pondok'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-gray-500 flex items-center gap-1.5 font-medium">
-                        <Calendar className="w-3.5 h-3.5 text-amber-600" />
-                        {new Date(log.tgl_melanggar || log.tglMelanggar).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
-                      </p>
-                      {log.keterangan && (
-                        <p className="text-xs text-gray-600 mt-1 bg-white p-2 rounded-lg border border-gray-200 italic">
-                          "{log.keterangan}"
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <WaliAttendanceCalendar
+            santri={santri}
+            logs={logs}
+            masterJenis={masterJenis}
+            kbmRecords={kbmRecords}
+          />
         )}
 
         {/* ========================================================= */}

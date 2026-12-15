@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Trash2, PlusCircle, CheckCircle, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { IconButton } from '../common/IconButton';
+import { isSantriStatusActive } from '../../utils/statusFormat';
 import type { PerizinanStudent } from '../../hooks/usePerizinanData';
 
 interface BulkInputTabProps {
@@ -109,10 +110,7 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
     <div className="max-w-4xl mx-auto animate-in fade-in duration-300 pb-12">
       <datalist id="perizinan-students-datalist">
         {students
-          .filter(s => {
-            const st = (s.status || 'Aktif').toLowerCase();
-            return st.includes('aktif') && !st.includes('alumni') && !st.includes('lulus') && !st.includes('keluar');
-          })
+          .filter(s => isSantriStatusActive(s.status))
           .map((s, i) => (
             <option key={s.id || i} value={s.name} />
           ))}

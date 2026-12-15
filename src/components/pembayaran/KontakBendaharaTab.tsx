@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { Plus, Edit, Trash2, X, Check, Contact, ShieldAlert, Phone } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
+import { formatSingleTagLabel } from '../../services/labelService';
 
 export default function KontakBendaharaTab() {
   const [bendahara, setBendahara] = useState<any[]>([]);
@@ -26,14 +27,7 @@ export default function KontakBendaharaTab() {
   ];
 
   const parseTags = (tagString?: string): string[] => {
-    return (tagString || '').split(',').map(t => {
-      const str = t.trim();
-      if (!str) return '';
-      if (str.toLowerCase().startsWith('kelas')) {
-        return 'Kelas ' + str.substring(5).trim().toUpperCase();
-      }
-      return str.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-    }).filter(Boolean);
+    return (tagString || '').split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
   };
 
   const fetchData = async () => {

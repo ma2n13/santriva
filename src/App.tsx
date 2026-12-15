@@ -5,7 +5,7 @@ import {
   Users, ClipboardList, CheckSquare, UserPlus, Menu, X,
   ShieldAlert, LogOut, XCircle, Send, Clock, PanelLeftClose, PanelLeft,
   Calendar, Bell, Banknote, GraduationCap, UserCheck, LayoutDashboard, Award,
-  BookOpen, Eye
+  BookOpen, Eye, Tags
 } from 'lucide-react';
 
 // Import Halaman secara Lazy Loading untuk Performa Cepat & Code Splitting
@@ -25,6 +25,7 @@ const PresensiGuruDashboard = lazy(() => import('./components/jadwal/PresensiGur
 const GuruMapelDashboard = lazy(() => import('./components/gurumapel/GuruMapelDashboard'));
 const WaliKelasDashboard = lazy(() => import('./components/walikelas/WaliKelasDashboard'));
 const PublicRaportPdfPage = lazy(() => import('./components/raport/PublicRaportPdfPage'));
+const BulkTaggingPage = lazy(() => import('./components/BulkTaggingPage'));
 import { IconButton } from './components/common/IconButton';
 import { UserSimulationModal } from './components/common/UserSimulationModal';
 import { srcSupabase } from './services/legacySyncService';
@@ -319,6 +320,11 @@ function AdminLayout({
   };
 
   const hasPerm = (perm: string) => userProfile?.master_role?.permissions?.includes(perm) || false;
+  const isActiveSuperAdmin = Boolean(
+    (!simulatedUser && isRealSuperAdmin) ||
+    (userProfile?.roles || []).some((r: string) => r.toLowerCase().includes('super admin')) ||
+    String(userProfile?.master_role?.nama_role || '').toLowerCase().includes('super admin')
+  );
 
   useEffect(() => {
     if (hasPerm('validasi_pengajuan')) {
@@ -418,6 +424,14 @@ function AdminLayout({
       icon: <CheckSquare className="w-5 h-5 shrink-0" />, 
       badge: pendingReviewCount,
       show: hasPerm('validasi_pengajuan') 
+    },
+    { 
+      path: '/tagging-massal', 
+      label: 'Tagging Massal Santri', 
+      shortLabel: 'Tag Massal',
+      group: 'Administrasi',
+      icon: <Tags className="w-5 h-5 shrink-0" />, 
+      show: isActiveSuperAdmin 
     },
     { 
       path: '/pengaturan', 
@@ -1200,6 +1214,11 @@ export default function App() {
 
     const activeProfile = isRealSuperAdmin && simulatedUser ? simulatedUser : userProfile;
     const hasPerm = (perm: string) => activeProfile?.master_role?.permissions?.includes(perm) || false;
+    const isActiveSuperAdmin = Boolean(
+      (!simulatedUser && isRealSuperAdmin) ||
+      (activeProfile?.roles || []).some((r: string) => r.toLowerCase().includes('super admin')) ||
+      String(activeProfile?.master_role?.nama_role || '').toLowerCase().includes('super admin')
+    );
 
     return (
       <>
@@ -1241,6 +1260,9 @@ export default function App() {
               <Route path="/wali-kelas" element={<WaliKelasDashboard userProfile={activeProfile} />} />
               <Route path="/raport" element={<Navigate to="/wali-kelas" replace />} />
               {hasPerm('validasi_pengajuan') && <Route path="/review" element={<AdminReview />} />}
+              {isActiveSuperAdmin && (
+                <Route path="/tagging-massal" element={<BulkTaggingPage isSuperAdmin={isActiveSuperAdmin} />} />
+              )}
               {hasPerm('kelola_pengguna') && (
                 <Route
                   path="/pengaturan"

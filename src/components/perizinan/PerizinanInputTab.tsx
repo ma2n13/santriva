@@ -7,10 +7,37 @@ import { format, differenceInDays, parseISO, startOfDay } from 'date-fns';
 import { formatDateShort } from '../../utils/perizinanDateHelpers';
 import { IconButton } from '../common/IconButton';
 import { formatSantriName } from '../../utils/nameFormat';
+import { isSantriStatusActive } from '../../utils/statusFormat';
+import { formatSingleTagLabel } from '../../services/labelService';
 import type { PerizinanStudent, PerizinanLog } from '../../hooks/usePerizinanData';
+
+function getStudentDisplayLabels(student: PerizinanStudent): string[] {
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  const addTag = (raw?: string | null) => {
+    if (!raw) return;
+    raw.split(',').forEach(part => {
+      const trimmed = part.trim();
+      if (!trimmed) return;
+      const formatted = /^\d+[a-z]?$/i.test(trimmed)
+        ? formatSingleTagLabel(`Kelas ${trimmed}`)
+        : formatSingleTagLabel(trimmed);
+      if (!formatted) return;
+      const key = formatted.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        tags.push(formatted);
+      }
+    });
+  };
+  addTag(student.kelas);
+  addTag(student.asrama);
+  return tags;
+}
 
 interface InputTabProps {
   students: PerizinanStudent[];
+  activeSectionLabel?: string;
   logs: PerizinanLog[];
   editModeId: string | null;
   setEditModeId: (id: string | null) => void;
@@ -40,6 +67,7 @@ interface InputTabProps {
 
 export const PerizinanInputTab: React.FC<InputTabProps> = ({
   students,
+  activeSectionLabel,
   editModeId,
   setEditModeId,
   editingLog,
@@ -90,20 +118,24 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
     }
   }, [editingLog]);
 
+  const activeStudents = useMemo(() => {
+    // Tampilkan seluruh santri berstatus Aktif (termasuk Aktif / Aktif Tanpa Rombel) sesuai bagian labelnya
+    return students.filter(s => isSantriStatusActive(s.status));
+  }, [students]);
+
   const filteredStudents = useMemo(() => {
-    // Hanya tampilkan santri dengan status AKTIF
-    const activeOnly = students.filter(s => {
-      const st = (s.status || 'Aktif').toLowerCase();
-      return st.includes('aktif') && !st.includes('alumni') && !st.includes('lulus') && !st.includes('keluar');
+    const searchTerm = selectedStudent.trim().toLowerCase();
+    if (!searchTerm) return activeStudents;
+    return activeStudents.filter(s => {
+      const labelsText = getStudentDisplayLabels(s).join(' ').toLowerCase();
+      return (
+        s.name.toLowerCase().includes(searchTerm) ||
+        labelsText.includes(searchTerm) ||
+        (s.kelas && s.kelas.toLowerCase().includes(searchTerm)) ||
+        (s.asrama && s.asrama.toLowerCase().includes(searchTerm))
+      );
     });
-    if (!selectedStudent) return activeOnly.slice(0, 50);
-    const lower = selectedStudent.toLowerCase();
-    return activeOnly.filter(s => 
-      s.name.toLowerCase().includes(lower) || 
-      (s.kelas && s.kelas.toLowerCase().includes(lower)) || 
-      (s.asrama && s.asrama.toLowerCase().includes(lower))
-    ).slice(0, 50);
-  }, [students, selectedStudent]);
+  }, [activeStudents, selectedStudent]);
 
   const lastLogInfo = useMemo(() => {
     if (!selectedStudent) return null;
@@ -165,8 +197,8 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
     e.preventDefault();
     if (!selectedStudent.trim()) return;
 
-    // Validasi apakah santri ada di daftar santri aktif di Buku Induk (kecuali saat edit riwayat log lama)
-    const activeStudentMatch = students.find(
+    // Validasi apakah santri ada di daftar santri aktif sesuai bagian labelnya (kecuali saat edit riwayat log lama)
+    const activeStudentMatch = activeStudents.find(
       s => s.name.toLowerCase() === selectedStudent.trim().toLowerCase()
     );
 
@@ -242,30 +274,39 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
             />
 
             {dropdownOpen && !editModeId && (
-              <div className="absolute z-40 w-full mt-1.5 bg-white rounded-2xl shadow-pop border border-slate-200/80 max-h-56 overflow-y-auto divide-y divide-slate-50">
+              <div className="absolute z-40 w-full mt-1.5 bg-white rounded-2xl shadow-pop border border-slate-200/80 max-h-72 overflow-y-auto divide-y divide-slate-50">
+                <div className="sticky top-0 z-10 px-4 py-2 bg-slate-50/95 backdrop-blur-xs border-b border-slate-100 flex items-center justify-between text-[11px] font-semibold text-slate-500">
+                  <span>
+                    Menampilkan {filteredStudents.length} dari {activeStudents.length} santri aktif
+                    {activeSectionLabel ? ` • ${activeSectionLabel}` : ''}
+                  </span>
+                </div>
                 {filteredStudents.length > 0 ? (
-                  filteredStudents.map((s, i) => (
-                    <div
-                      key={s.id || i}
-                      className="px-4 py-2.5 text-sm hover:bg-emerald-50 hover:text-emerald-900 cursor-pointer transition-colors flex items-center justify-between gap-2"
-                      onClick={() => {
-                        setSelectedStudent(s.name);
-                        setDropdownOpen(false);
-                      }}
-                    >
-                      <div>
-                        <span className="font-bold text-slate-800">{s.name}</span>
-                        {(s.kelas || s.asrama) && (
-                          <span className="ml-2 text-[11px] text-slate-500 font-medium">
-                            {[s.kelas && `Kelas ${s.kelas}`, s.asrama && `Asr ${s.asrama}`].filter(Boolean).join(' • ')}
-                          </span>
-                        )}
+                  filteredStudents.map((s, i) => {
+                    const displayLabels = getStudentDisplayLabels(s);
+                    return (
+                      <div
+                        key={s.id || i}
+                        className="px-4 py-2.5 text-sm hover:bg-emerald-50 hover:text-emerald-900 cursor-pointer transition-colors flex items-center justify-between gap-2"
+                        onClick={() => {
+                          setSelectedStudent(s.name);
+                          setDropdownOpen(false);
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-800">{s.name}</span>
+                          {displayLabels.length > 0 && (
+                            <span className="ml-2 text-[11px] text-slate-500 font-medium">
+                              {displayLabels.join(' • ')}
+                            </span>
+                          )}
+                        </div>
+                        <span className="ui-badge ui-badge-emerald shrink-0">
+                          {s.status?.toUpperCase().includes('TANPA ROMBEL') ? 'Aktif (Non-Rombel)' : (s.status || 'Aktif')}
+                        </span>
                       </div>
-                      <span className="ui-badge ui-badge-emerald shrink-0">
-                        {s.status?.includes('TANPA ROMBEL') ? 'Aktif (Non-Rombel)' : (s.status || 'Aktif')}
-                      </span>
-                    </div>
-                  ))
+                    );
+                  })
                 ) : (
                   <div className="p-4 text-center text-xs text-slate-500">
                     Tidak ditemukan santri aktif dengan nama "{selectedStudent}".

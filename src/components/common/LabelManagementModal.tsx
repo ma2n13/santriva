@@ -8,6 +8,7 @@ import {
 import { IconButton } from './IconButton';
 import { formatSantriName } from '../../utils/nameFormat';
 import { useDraggableModal } from '../../hooks/useDraggableModal';
+import { formatSingleTagLabel } from '../../services/labelService';
 
 interface LabelManagementModalProps {
   isOpen: boolean;
@@ -45,14 +46,10 @@ function sortLabels(arr: string[]): string[] {
 
 function parseTags(tagString?: string | null): string[] {
   if (!tagString) return [];
-  return tagString.split(',').map(t => {
-    const s = t.trim();
-    if (!s) return '';
-    if (s.toLowerCase().startsWith('kelas')) {
-      return 'Kelas ' + s.substring(5).trim().toUpperCase();
-    }
-    return s.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join(' ');
-  }).filter(Boolean);
+  return tagString
+    .split(',')
+    .map(t => formatSingleTagLabel(t))
+    .filter(Boolean);
 }
 
 function isTagNotDeleted(tag?: string | null): boolean {
@@ -75,11 +72,20 @@ function isTagNotDeleted(tag?: string | null): boolean {
 function getStoredCustomLabels(): string[] {
   try {
     const raw: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
-    const cleaned = raw.filter(isTagNotDeleted);
-    if (cleaned.length !== raw.length) {
-      localStorage.setItem('santriva_custom_labels', JSON.stringify(cleaned));
+    let migrated = false;
+    const cleaned = raw
+      .map(item => {
+        const formatted = formatSingleTagLabel(item);
+        if (formatted !== item) migrated = true;
+        return formatted;
+      })
+      .filter(Boolean)
+      .filter(isTagNotDeleted);
+    const unique = Array.from(new Set(cleaned));
+    if (migrated || unique.length !== raw.length) {
+      localStorage.setItem('santriva_custom_labels', JSON.stringify(unique));
     }
-    return cleaned;
+    return unique;
   } catch {
     return [];
   }
@@ -87,7 +93,9 @@ function getStoredCustomLabels(): string[] {
 
 function saveStoredCustomLabels(labels: string[]) {
   try {
-    const cleaned = labels.filter(isTagNotDeleted);
+    const cleaned = Array.from(
+      new Set(labels.map(formatSingleTagLabel).filter(Boolean).filter(isTagNotDeleted))
+    );
     localStorage.setItem('santriva_custom_labels', JSON.stringify(cleaned));
   } catch {
     // ignore
@@ -256,12 +264,7 @@ export default function LabelManagementModal({
     if (!trimmed) return;
 
     // Format Title Case jika bukan kelas
-    let finalLabel = trimmed;
-    if (finalLabel.toLowerCase().startsWith('kelas')) {
-      finalLabel = 'Kelas ' + finalLabel.substring(5).trim().toUpperCase();
-    } else {
-      finalLabel = finalLabel.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    }
+    const finalLabel = formatSingleTagLabel(trimmed);
 
     if (labels.some(l => l.toLowerCase() === finalLabel.toLowerCase())) {
       showNotif('error', `Label "${finalLabel}" sudah terdaftar.`);
@@ -288,12 +291,9 @@ export default function LabelManagementModal({
     e.preventDefault();
     if (!editingLabelOld || !editingLabelNew.trim()) return;
 
-    let finalNewName = editingLabelNew.trim();
-    if (finalNewName.toLowerCase().startsWith('kelas')) {
-      finalNewName = 'Kelas ' + finalNewName.substring(5).trim().toUpperCase();
-    }
+    const finalNewName = formatSingleTagLabel(editingLabelNew);
 
-    if (finalNewName.toLowerCase() === editingLabelOld.toLowerCase()) {
+    if (finalNewName === editingLabelOld) {
       setEditingLabelOld(null);
       return;
     }
@@ -607,12 +607,7 @@ export default function LabelManagementModal({
 
     setIsExecutingMassMove(true);
     try {
-      let formattedTarget = finalTarget;
-      if (formattedTarget.toLowerCase().startsWith('kelas')) {
-        formattedTarget = 'Kelas ' + formattedTarget.substring(5).trim().toUpperCase();
-      } else {
-        formattedTarget = formattedTarget.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-      }
+      const formattedTarget = formatSingleTagLabel(finalTarget);
 
       if (!labels.includes(formattedTarget)) {
         const stored = [...getStoredCustomLabels(), formattedTarget];
@@ -684,12 +679,7 @@ export default function LabelManagementModal({
     e.preventDefault();
     const trimmed = newSingleTagInput.trim();
     if (!trimmed) return;
-    let finalTag = trimmed;
-    if (finalTag.toLowerCase().startsWith('kelas')) {
-      finalTag = 'Kelas ' + finalTag.substring(5).trim().toUpperCase();
-    } else {
-      finalTag = finalTag.split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    }
+    const finalTag = formatSingleTagLabel(trimmed);
     if (!singleSantriLabels.includes(finalTag)) {
       setSingleSantriLabels(prev => [...prev, finalTag]);
     }
