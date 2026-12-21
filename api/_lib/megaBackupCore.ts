@@ -126,49 +126,54 @@ function buildFullRestoreGuide(monthStr: string): string {
 Backup ini berisi **KESELURUHAN DATABASE** Santriva Utama dan Santri-Bayar (backup bulanan).
 
 ## Struktur Folder (/Santriva_Backups/Bulanan_Full/${monthStr}/)
-- 00_Panduan_dan_Manifest/           -> Manifest checksum & panduan ini
-- 01_PDF_Laporan/                    -> Dokumen HTML siap cetak PDF (buka di Chrome -> Ctrl+P -> Save as PDF)
-  - Absen_Harian_Per_Kelas/          -> Absensi KBM bulan ${monthStr} per kelas
-  - Rekap_Absen_Bulanan_${monthStr}.html.gz
-  - Raport_Per_Santri/               -> Arsip raport dikelompokkan per kelas
-- 02_Database_Master_dan_Sistem/     -> santri, pengguna, master_role, manage_users, pengajuan_santri, pengaduan_wali, academic_settings, app_settings, user_activity_logs
-- 03_Database_Akademik_dan_KBM/      -> master_guru, master_guru_mapel, jadwal_pelajaran, absensi_guru, izin_guru, kbm_absensi (FULL), kbm_agenda_hari (FULL), kbm_santri_split, nilai_pelajaran, raport_semester
+- 00_Panduan_dan_Manifest/             -> Manifest checksum & panduan ini
+- 01_PDF_Laporan/                      -> Dokumen HTML siap cetak PDF (ekstrak .gz -> buka di Chrome -> Ctrl+P -> Save as PDF)
+- 02_Database_Master_dan_Sistem/       -> santri, pengguna, master_role, manage_users, pengajuan_santri, pengaduan_wali, academic_settings, app_settings, user_activity_logs
+- 03_Database_Akademik_dan_KBM/        -> master_guru, master_guru_mapel, jadwal_pelajaran, absensi_guru, izin_guru, kbm_absensi (FULL), kbm_agenda_hari (FULL), kbm_santri_split, nilai_pelajaran, raport_semester
 - 04_Database_Kesantrian_dan_Takziran/ -> master_jenis, log_pelanggaran (FULL), santri_catatan, santri_prestasi, perizinan_pulang
-- 05_Database_Pembayaran_Full/       -> bayar_santri, bayar_bills, bayar_payments, bayar_tagihan_rutin, bayar_bendahara, bayar_user_roles, santri_tagihan
+- 05_Database_Pembayaran_Full/         -> bayar_santri, bayar_tagihan_rutin, bayar_bills, bayar_payments, bayar_bendahara, bayar_user_roles, santri_tagihan
 
-## Urutan Restore (Foreign Key Safe)
-1. Unduh folder ${monthStr} dari Mega.nz lalu ekstrak seluruh file .gz (7-Zip / WinRAR / gunzip).
-2. Siapkan Secret Key (sb_secret_... atau service_role) dari Supabase Santriva Utama dan Santri-Bayar.
-3. Restore tabel master terlebih dahulu:
-   - Santriva Utama: master_role -> pengguna & manage_users -> santri -> master_guru -> master_guru_mapel -> master_jenis -> academic_settings & app_settings
-   - Lalu tabel transaksi: jadwal_pelajaran -> absensi_guru & izin_guru -> kbm_agenda_hari -> kbm_absensi & kbm_santri_split -> nilai_pelajaran -> raport_semester -> log_pelanggaran, santri_catatan, santri_prestasi, perizinan_pulang, pengajuan_santri, pengaduan_wali, santri_tagihan, user_activity_logs
-   - Santri-Bayar: user_roles & bendahara -> santri -> tagihan_rutin -> bills -> payments
-4. Cocokkan jumlah baris dengan manifest_full_${monthStr}.json.
+## JALAN PINTAS #1 (Paling Mudah - Pakai Prompt AI / Antigravity)
+Unduh folder ${monthStr} ke D:\\restore-santriva\\${monthStr} lalu kirim prompt ini ke Antigravity:
+"Tolong bantu restore FULL database Santriva dari D:\\restore-santriva\\${monthStr} menggunakan scripts/restore-from-mega.mjs. Jalankan --dry-run dulu untuk verifikasi SHA-256 & jumlah baris, lalu tunggu konfirmasi saya sebelum eksekusi live."
+
+## JALAN PINTAS #2 (1 Perintah PowerShell - Tanpa Ekstrak .gz Manual)
+Jalankan di folder proyek d:\\Project\\santriva:
+  $env:SUPABASE_SECRET_KEY = "sb_secret_KEY_UTAMA"
+  $env:BAYAR_SECRET_KEY    = "sb_secret_KEY_BAYAR"
+  node scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${monthStr}" --dry-run
+  node scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${monthStr}" --scope full
+
+## JALAN PINTAS #3 (Verifikasi & Reset Sequence di Supabase SQL Editor)
+Lihat kumpulan Query SQL lengkap (audit baris, import SQL langsung, reset sequence) di file:
+docs/PANDUAN_RESTORE_MEGA_KE_SUPABASE.md
 `;
 }
 
 function buildFinanceRestoreGuide(dateStr: string): string {
   return `# Panduan Restore Backup Mingguan Keuangan Santriva (${dateStr})
 
-Backup ini khusus berisi **seluruh database pembayaran & keuangan** (dijadwalkan otomatis tiap hari Minggu pukul 02:00 WIB).
+Backup ini khusus berisi **seluruh database pembayaran & keuangan** (otomatis tiap hari Minggu pukul 02:00 WIB).
 
 ## Struktur Folder (/Santriva_Backups/Mingguan_Keuangan/${dateStr}/)
 - 00_Panduan_dan_Manifest/   -> manifest_keuangan_${dateStr}.json.gz & panduan ini
-- 01_Laporan_Keuangan/       -> Ringkasan_Keuangan_${dateStr}.html.gz (buka di Chrome -> Ctrl+P -> Save as PDF)
-- 02_Database_Keuangan/
-  - bayar_santri_${dateStr}.json.gz        (Tabel santri di Supabase santri-bayar)
-  - bayar_tagihan_rutin_${dateStr}.json.gz (Tabel tagihan_rutin di santri-bayar)
-  - bayar_bills_${dateStr}.json.gz         (Seluruh tagihan di santri-bayar)
-  - bayar_payments_${dateStr}.json.gz      (Seluruh riwayat pembayaran di santri-bayar)
-  - bayar_bendahara_${dateStr}.json.gz     (Tabel bendahara di santri-bayar)
-  - bayar_user_roles_${dateStr}.json.gz    (Tabel user_roles di santri-bayar)
-  - santri_tagihan_${dateStr}.json.gz      (Tabel santri_tagihan di Supabase Santriva Utama)
+- 01_Laporan_Keuangan/       -> Ringkasan_Keuangan_${dateStr}.html.gz (ekstrak -> Chrome -> Ctrl+P -> Save as PDF)
+- 02_Database_Keuangan/      -> bayar_santri, bayar_tagihan_rutin, bayar_bills, bayar_payments, bayar_bendahara, bayar_user_roles, santri_tagihan
 
-## Urutan Restore Keuangan
-1. Ekstrak seluruh file .json.gz.
-2. Restore ke Supabase santri-bayar secara berurutan: user_roles & bendahara -> santri -> tagihan_rutin -> bills -> payments (batch upsert 500 baris).
-3. Restore santri_tagihan ke Supabase Santriva Utama.
-4. Cocokkan jumlah baris dengan manifest_keuangan_${dateStr}.json.
+## JALAN PINTAS #1 (Prompt AI / Antigravity)
+Unduh folder ${dateStr} ke D:\\restore-santriva\\${dateStr} lalu kirim prompt:
+"Tolong bantu restore KHUSUS keuangan Santriva dari D:\\restore-santriva\\${dateStr} menggunakan scripts/restore-from-mega.mjs --scope finance. Jalankan --dry-run dulu untuk cek SHA-256 & jumlah baris."
+
+## JALAN PINTAS #2 (1 Perintah PowerShell)
+  $env:SUPABASE_SECRET_KEY = "sb_secret_KEY_UTAMA"
+  $env:BAYAR_SECRET_KEY    = "sb_secret_KEY_BAYAR"
+  node scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${dateStr}" --scope finance --dry-run
+  node scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${dateStr}" --scope finance
+
+## JALAN PINTAS #3 (Query Audit Cepat di Supabase SQL Editor Santri-Bayar)
+  SELECT 'santri' AS tabel, count(*) AS baris, NULL::numeric AS nominal FROM public.santri
+  UNION ALL SELECT 'bills', count(*), COALESCE(SUM(amount),0) FROM public.bills
+  UNION ALL SELECT 'payments', count(*), COALESCE(SUM(amount),0) FROM public.payments;
 `;
 }
 

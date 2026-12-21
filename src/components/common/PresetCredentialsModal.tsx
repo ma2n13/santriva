@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { IconButton } from './IconButton';
-import { showToast } from './Toast';
+import { showToast } from './toastBus';
 
 interface UserRow {
   id: string;

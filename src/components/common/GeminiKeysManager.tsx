@@ -12,7 +12,7 @@ import {
   syncGeminiKeysFromSupabase,
   type GeminiApiKeyEntry
 } from '../../lib/gemini';
-import { showToast } from './Toast';
+import { showToast } from './toastBus';
 
 export default function GeminiKeysManager() {
   const [keys, setKeys] = useState<GeminiApiKeyEntry[]>(() => getGeminiApiKeys());

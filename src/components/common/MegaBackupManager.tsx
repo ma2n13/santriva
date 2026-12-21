@@ -2,13 +2,13 @@ import { useEffect, useState, useCallback } from 'react';
 import {
   CloudUpload, Download, RefreshCw, CheckCircle2, AlertTriangle,
   HardDrive, ShieldCheck, BookOpen, ChevronUp, X, Server, XCircle,
-  CalendarClock, Wallet
+  CalendarClock, Wallet, Copy
 } from 'lucide-react';
 import { IconButton } from './IconButton';
 import { supabase } from '../../lib/supabase';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { formatDateLongID, formatDateTimeShortID } from '../../utils/dateFormat';
-import { showToast } from './Toast';
+import { showToast } from './toastBus';
 
 type BackupScope = 'full' | 'finance';
 
@@ -701,13 +701,13 @@ export default function MegaBackupManager() {
         )}
       </div>
 
-      {/* Panduan Langkah-Langkah Restore Mega -> Supabase */}
+      {/* Panduan Langkah-Langkah & Jalan Pintas Restore Mega -> Supabase */}
       {showRestoreGuide && (
-        <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200 space-y-2.5 text-xs text-slate-700 animate-in fade-in">
+        <div className="p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200 space-y-3 text-xs text-slate-700 animate-in fade-in">
           <div className="flex items-center justify-between">
             <h4 className="font-extrabold text-emerald-950 flex items-center gap-1.5">
               <HardDrive className="w-4 h-4 text-emerald-700" />
-              Panduan Langkah-Langkah Restore Database dari Mega.nz ke Supabase
+              Panduan &amp; Jalan Pintas Restore Database dari Mega.nz ke Supabase
             </h4>
             <IconButton
               onClick={() => setShowRestoreGuide(false)}
@@ -717,13 +717,75 @@ export default function MegaBackupManager() {
               size="sm"
             />
           </div>
-          <ol className="list-decimal pl-5 space-y-1.5 leading-relaxed">
-            <li><strong>Pilih Sumber Backup di Mega.nz:</strong> Untuk pemulihan penuh gunakan <code>/Santriva_Backups/Bulanan_Full/YYYY-MM/</code>; untuk data pembayaran terbaru gunakan <code>/Santriva_Backups/Mingguan_Keuangan/YYYY-MM-DD/</code>.</li>
-            <li><strong>Ekstrak File GZIP:</strong> Gunakan 7-Zip / WinRAR atau perintah <code>gunzip</code> sehingga menjadi file <code>.json</code> (dan <code>.html</code> untuk dokumen cetak PDF).</li>
-            <li><strong>Siapkan Secret Key:</strong> Buka Supabase Dashboard → Settings → API Keys → salin <code>Secret keys</code> (<code>sb_secret_...</code>) untuk Santriva Utama dan Santri-Bayar.</li>
-            <li><strong>Jalankan Upsert Berurutan (Foreign Key Safe):</strong> Masukkan tabel master terlebih dahulu (<code>master_role</code>, <code>pengguna</code>, <code>santri</code>, <code>master_guru</code>, <code>master_jenis</code>), baru tabel transaksi (<code>jadwal_pelajaran</code>, <code>kbm_agenda_hari</code>, <code>kbm_absensi</code>, <code>log_pelanggaran</code>, <code>nilai_pelajaran</code>, <code>raport_semester</code>, serta <code>tagihan_rutin</code> → <code>bills</code> → <code>payments</code> di Santri-Bayar) dengan batch 500 baris per request.</li>
-            <li><strong>Verifikasi Jumlah Baris:</strong> Cocokkan total baris tiap tabel di Supabase dengan file <code>manifest_*.json</code>. Panduan lengkap tersimpan di <code>docs/PANDUAN_RESTORE_MEGA_KE_SUPABASE.md</code>.</li>
-          </ol>
+
+          {/* Jalan Pintas 1: Prompt AI */}
+          <div className="p-3 rounded-xl bg-white border border-emerald-200 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-extrabold text-emerald-900">Jalan Pintas #1 (Paling Mudah) — Prompt AI / Antigravity</span>
+              <IconButton
+                onClick={() => {
+                  const target = selectedScope === 'finance' ? selectedDate : selectedMonth;
+                  const promptText =
+                    selectedScope === 'finance'
+                      ? `Tolong bantu saya restore KHUSUS data pembayaran & keuangan dari folder backup Mega.nz di D:\\restore-santriva\\${target} menggunakan scripts/restore-from-mega.mjs --scope finance. Jalankan --dry-run dulu untuk verifikasi SHA-256 & jumlah baris, lalu tunggu konfirmasi saya sebelum eksekusi live.`
+                      : `Tolong bantu saya restore FULL database Santriva dari folder backup Mega.nz di D:\\restore-santriva\\${target} menggunakan scripts/restore-from-mega.mjs --scope full. Jalankan --dry-run dulu untuk verifikasi SHA-256 & jumlah baris, lalu tunggu konfirmasi saya sebelum eksekusi live.`;
+                  navigator.clipboard?.writeText(promptText);
+                  showToast('Prompt AI Restore berhasil disalin!', 'success');
+                }}
+                icon={<Copy className="w-3.5 h-3.5" />}
+                label="Salin Prompt AI Restore Siap Pakai"
+                variant="emerald"
+                size="sm"
+              />
+            </div>
+            <p className="text-[11px] text-slate-600">
+              Unduh folder backup dari Mega.nz ke <code>D:\restore-santriva\{selectedScope === 'finance' ? selectedDate : selectedMonth}</code>, klik ikon salin di kanan, lalu tempel prompt ke Antigravity.
+            </p>
+          </div>
+
+          {/* Jalan Pintas 2: 1 Perintah Skrip Otomatis */}
+          <div className="p-3 rounded-xl bg-white border border-sky-200 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-extrabold text-sky-900">Jalan Pintas #2 — 1 Perintah Skrip Otomatis (Tanpa Ekstrak .gz Manual)</span>
+              <IconButton
+                onClick={() => {
+                  const target = selectedScope === 'finance' ? selectedDate : selectedMonth;
+                  const cmd = `$env:SUPABASE_SECRET_KEY = "sb_secret_KEY_UTAMA"\n$env:BAYAR_SECRET_KEY = "sb_secret_KEY_BAYAR"\nnode scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${target}" --scope ${selectedScope} --dry-run\nnode scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${target}" --scope ${selectedScope}`;
+                  navigator.clipboard?.writeText(cmd);
+                  showToast('Perintah PowerShell Restore berhasil disalin!', 'success');
+                }}
+                icon={<Copy className="w-3.5 h-3.5" />}
+                label="Salin Perintah PowerShell Restore"
+                variant="sky"
+                size="sm"
+              />
+            </div>
+            <pre className="p-2 rounded-lg bg-slate-900 text-sky-100 font-mono text-[10px] overflow-x-auto">{`node scripts/restore-from-mega.mjs --dir "D:\\restore-santriva\\${selectedScope === 'finance' ? selectedDate : selectedMonth}" --scope ${selectedScope} --dry-run`}</pre>
+          </div>
+
+          {/* Jalan Pintas 3: Query SQL Verifikasi */}
+          <div className="p-3 rounded-xl bg-white border border-amber-200 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-extrabold text-amber-900">Jalan Pintas #3 — Query SQL Audit Baris &amp; Nominal (Supabase SQL Editor)</span>
+              <IconButton
+                onClick={() => {
+                  const sql =
+                    selectedScope === 'finance'
+                      ? `SELECT 'santri' AS tabel, count(*) AS baris, NULL::numeric AS nominal FROM public.santri\nUNION ALL SELECT 'tagihan_rutin', count(*), NULL FROM public.tagihan_rutin\nUNION ALL SELECT 'bills', count(*), COALESCE(SUM(amount),0) FROM public.bills\nUNION ALL SELECT 'payments', count(*), COALESCE(SUM(amount),0) FROM public.payments;`
+                      : `SELECT 'santri' AS tabel, count(*) AS baris FROM public.santri\nUNION ALL SELECT 'kbm_absensi', count(*) FROM public.kbm_absensi\nUNION ALL SELECT 'log_pelanggaran', count(*) FROM public.log_pelanggaran\nUNION ALL SELECT 'nilai_pelajaran', count(*) FROM public.nilai_pelajaran\nUNION ALL SELECT 'raport_semester', count(*) FROM public.raport_semester\nUNION ALL SELECT 'santri_tagihan', count(*) FROM public.santri_tagihan;`;
+                  navigator.clipboard?.writeText(sql);
+                  showToast('Query SQL Verifikasi berhasil disalin!', 'success');
+                }}
+                icon={<Copy className="w-3.5 h-3.5" />}
+                label="Salin Query SQL Verifikasi Supabase"
+                variant="amber"
+                size="sm"
+              />
+            </div>
+            <p className="text-[11px] text-slate-600">
+              Panduan lengkap beserta Query Reset Sequence, Import JSON via SQL, &amp; Troubleshooting tersimpan di <code>docs/PANDUAN_RESTORE_MEGA_KE_SUPABASE.md</code>.
+            </p>
+          </div>
         </div>
       )}
 
