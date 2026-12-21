@@ -1,5 +1,22 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { supabase } from './supabase';
 import type { Santri } from '../types';
+
+export const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
+
+const GEMINI_KEYS_STORAGE = 'santriva_gemini_api_keys_v2';
+const LEGACY_GEMINI_KEY_STORAGE = 'santriva_gemini_api_key';
+const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // 1 jam cooldown jika kuota habis
+
+export interface GeminiApiKeyEntry {
+  id: string;
+  label: string;
+  key: string;
+  active: boolean;
+  quotaExhaustedUntil?: number;
+  lastError?: string;
+  usageCount?: number;
+}
 
 export interface LaporanOptions {
   santri: Partial<Santri>;
@@ -11,25 +28,268 @@ export interface LaporanOptions {
   apiKey?: string;
 }
 
-/**
- * Mengambil API Key Gemini dari Environment Variable atau LocalStorage
- */
-export function getGeminiApiKey(): string {
+export function getGeminiApiKeys(): GeminiApiKeyEntry[] {
+  const list: GeminiApiKeyEntry[] = [];
+  try {
+    const raw = localStorage.getItem(GEMINI_KEYS_STORAGE);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach((item: any) => {
+          if (item && typeof item.key === 'string' && item.key.trim()) {
+            list.push({
+              id: String(item.id || `gkey_${Math.random().toString(36).slice(2, 8)}`),
+              label: String(item.label || 'Gemini Key'),
+              key: item.key.trim(),
+              active: item.active !== false,
+              quotaExhaustedUntil: typeof item.quotaExhaustedUntil === 'number' ? item.quotaExhaustedUntil : undefined,
+              lastError: item.lastError ? String(item.lastError) : undefined,
+              usageCount: typeof item.usageCount === 'number' ? item.usageCount : 0
+            });
+          }
+        });
+      }
+    }
+  } catch {
+    // ignore storage parse error
+  }
+
+  // Migrasi otomatis dari legacy single key jika pool masih kosong
+  const legacyKey = (localStorage.getItem(LEGACY_GEMINI_KEY_STORAGE) || '').trim();
+  if (legacyKey && !list.some(k => k.key === legacyKey)) {
+    list.push({
+      id: 'gkey_legacy',
+      label: 'API Key Utama (Lokal)',
+      key: legacyKey,
+      active: true,
+      usageCount: 0
+    });
+  }
+
+  const envKey = String(import.meta.env.VITE_GEMINI_API_KEY || '').trim();
+  if (envKey && !list.some(k => k.key === envKey)) {
+    list.push({
+      id: 'gkey_env',
+      label: 'API Key Environment (.env)',
+      key: envKey,
+      active: true,
+      usageCount: 0
+    });
+  }
+
+  return list;
+}
+
+export async function saveGeminiApiKeys(entries: GeminiApiKeyEntry[]): Promise<void> {
+  const cleaned = entries.filter(e => e.key && e.key.trim());
+  try {
+    localStorage.setItem(GEMINI_KEYS_STORAGE, JSON.stringify(cleaned));
+    if (cleaned.length > 0) {
+      localStorage.setItem(LEGACY_GEMINI_KEY_STORAGE, cleaned[0].key.trim());
+    } else {
+      localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+    }
+  } catch {
+    // ignore
+  }
+
+  // Sinkronkan opsional ke Supabase app_settings agar dapat digunakan lintas perangkat admin/wali kelas
+  try {
+    await supabase.from('app_settings').upsert(
+      [
+        {
+          setting_key: 'gemini_api_keys',
+          setting_value: cleaned,
+          updated_at: new Date().toISOString()
+        }
+      ],
+      { onConflict: 'setting_key' }
+    );
+  } catch {
+    // Tabel app_settings bersifat opsional; lokal tetap tersimpan
+  }
+}
+
+export async function syncGeminiKeysFromSupabase(): Promise<GeminiApiKeyEntry[]> {
+  try {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('setting_value')
+      .eq('setting_key', 'gemini_api_keys')
+      .maybeSingle();
+    if (!error && Array.isArray(data?.setting_value) && data.setting_value.length > 0) {
+      localStorage.setItem(GEMINI_KEYS_STORAGE, JSON.stringify(data.setting_value));
+      return getGeminiApiKeys();
+    }
+  } catch {
+    // ignore
+  }
+  return getGeminiApiKeys();
+}
+
+export function resetGeminiKeyCooldown(id: string): void {
+  const keys = getGeminiApiKeys();
+  const next = keys.map(k =>
+    k.id === id ? { ...k, quotaExhaustedUntil: undefined, lastError: undefined } : k
+  );
+  try {
+    localStorage.setItem(GEMINI_KEYS_STORAGE, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+function isQuotaOrAuthError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
   return (
-    import.meta.env.VITE_GEMINI_API_KEY ||
-    localStorage.getItem('santriva_gemini_api_key') ||
-    ''
+    msg.includes('429') ||
+    msg.includes('quota') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('rate limit') ||
+    msg.includes('exceeded') ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('api key not valid') ||
+    msg.includes('403') ||
+    msg.includes('401')
   );
 }
 
 /**
- * Menyimpan API Key Gemini ke LocalStorage pengguna
+ * Mengambil API Key Gemini aktif terbaik yang belum habis kuotanya
+ */
+export function getGeminiApiKey(): string {
+  const now = Date.now();
+  const keys = getGeminiApiKeys().filter(k => k.active);
+  const ready = keys.find(k => !k.quotaExhaustedUntil || k.quotaExhaustedUntil <= now);
+  if (ready) return ready.key;
+  if (keys.length > 0) return keys[0].key;
+  return import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem(LEGACY_GEMINI_KEY_STORAGE) || '';
+}
+
+export function hasAnyGeminiApiKey(): boolean {
+  return Boolean(getGeminiApiKey());
+}
+
+/**
+ * Menyimpan API Key Gemini ke LocalStorage pengguna (kompatibilitas mundur + menambah ke pool)
  */
 export function setGeminiApiKey(key: string): void {
-  if (key && key.trim()) {
-    localStorage.setItem('santriva_gemini_api_key', key.trim());
+  const cleaned = (key || '').trim();
+  if (cleaned) {
+    localStorage.setItem(LEGACY_GEMINI_KEY_STORAGE, cleaned);
+    const existing = getGeminiApiKeys();
+    if (!existing.some(k => k.key === cleaned)) {
+      const next: GeminiApiKeyEntry[] = [
+        {
+          id: `gkey_${Date.now()}`,
+          label: `Gemini Key #${existing.length + 1}`,
+          key: cleaned,
+          active: true,
+          usageCount: 0
+        },
+        ...existing
+      ];
+      try {
+        localStorage.setItem(GEMINI_KEYS_STORAGE, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
   } else {
-    localStorage.removeItem('santriva_gemini_api_key');
+    localStorage.removeItem(LEGACY_GEMINI_KEY_STORAGE);
+  }
+}
+
+/**
+ * Menjalankan operasi Gemini AI dengan rotasi otomatis antar semua API Key yang tersedia.
+ * Jika 1 API Key kehabisan kuota (429 / RESOURCE_EXHAUSTED), langsung berpindah ke API Key berikutnya.
+ */
+export async function runWithGeminiFailover<T>(
+  task: (genAI: GoogleGenerativeAI, apiKey: string) => Promise<T>,
+  options?: { preferredApiKey?: string }
+): Promise<T> {
+  const now = Date.now();
+  const stored = getGeminiApiKeys();
+  const activeKeys = stored.filter(k => k.active);
+  const readyKeys = activeKeys.filter(k => !k.quotaExhaustedUntil || k.quotaExhaustedUntil <= now);
+  const cooldownKeys = activeKeys.filter(k => k.quotaExhaustedUntil && k.quotaExhaustedUntil > now);
+
+  const orderedPool: string[] = [];
+  const pushUnique = (k?: string) => {
+    const trimmed = (k || '').trim();
+    if (trimmed && !orderedPool.includes(trimmed)) orderedPool.push(trimmed);
+  };
+
+  pushUnique(options?.preferredApiKey);
+  readyKeys.forEach(k => pushUnique(k.key));
+  cooldownKeys.forEach(k => pushUnique(k.key));
+
+  if (orderedPool.length === 0) {
+    throw new Error('Belum ada API Key Gemini AI yang dikonfigurasi.');
+  }
+
+  let lastErr: unknown = null;
+  const updatedPool = [...stored];
+
+  for (const candidateKey of orderedPool) {
+    try {
+      const genAI = new GoogleGenerativeAI(candidateKey);
+      const result = await task(genAI, candidateKey);
+
+      const idx = updatedPool.findIndex(e => e.key === candidateKey);
+      if (idx >= 0) {
+        updatedPool[idx] = {
+          ...updatedPool[idx],
+          quotaExhaustedUntil: undefined,
+          lastError: undefined,
+          usageCount: (updatedPool[idx].usageCount || 0) + 1
+        };
+        try {
+          localStorage.setItem(GEMINI_KEYS_STORAGE, JSON.stringify(updatedPool));
+        } catch {
+          // ignore
+        }
+      }
+      return result;
+    } catch (err) {
+      lastErr = err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const idx = updatedPool.findIndex(e => e.key === candidateKey);
+      if (isQuotaOrAuthError(err)) {
+        if (idx >= 0) {
+          updatedPool[idx] = {
+            ...updatedPool[idx],
+            quotaExhaustedUntil: Date.now() + QUOTA_COOLDOWN_MS,
+            lastError: errMsg.slice(0, 160)
+          };
+          try {
+            localStorage.setItem(GEMINI_KEYS_STORAGE, JSON.stringify(updatedPool));
+          } catch {
+            // ignore
+          }
+        }
+        console.warn(`[Gemini Failover] Key bermasalah/kuota habis, beralih ke key berikutnya... (${errMsg})`);
+        continue;
+      }
+      // Error non-kuota (mis. format prompt atau jaringan putus): lempar langsung
+      throw err;
+    }
+  }
+
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error('Semua API Key Gemini sedang kehabisan kuota atau tidak valid.');
+}
+
+export async function testGeminiApiKey(apiKey: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const genAI = new GoogleGenerativeAI(apiKey.trim());
+    const model = genAI.getGenerativeModel({ model: GEMINI_DEFAULT_MODEL });
+    const res = await model.generateContent('Balas singkat: OK');
+    const text = res.response.text();
+    return { ok: Boolean(text) };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || String(err) };
   }
 }
 
@@ -132,9 +392,6 @@ export async function generateAiLaporan(options: LaporanOptions): Promise<string
   }
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-
     const totalPelanggaran = options.logs.length;
     const jenisCount: Record<string, number> = {};
     options.logs.forEach(l => {
@@ -166,16 +423,23 @@ Ketentuan Format Pesan:
 7. Format teks menggunakan cetak tebal (*teks*) atau miring (_teks_) sesuai gaya WhatsApp.
 8. Berikan HANYA teks isi pesan WhatsApp siap kirim tanpa penjelasan tambahan.`;
 
-    const result = await model.generateContent(prompt);
-    const response = await result.response;
-    const generatedText = response.text()?.trim();
+    const generatedText = await runWithGeminiFailover(
+      async (genAI) => {
+        const model = genAI.getGenerativeModel({ model: GEMINI_DEFAULT_MODEL });
+        const result = await model.generateContent(prompt);
+        const response = await result.response;
+        return response.text()?.trim() || '';
+      },
+      { preferredApiKey: options.apiKey }
+    );
 
     if (generatedText) {
       return generatedText;
     }
     return generateTemplateLaporan(options);
-  } catch (error: any) {
-    console.warn("Gagal menghubungi Gemini AI, beralih ke template dinamis:", error.message);
+  } catch (error: unknown) {
+    const errMsg = error instanceof Error ? error.message : String(error);
+    console.warn("Gagal menghubungi Gemini AI, beralih ke template dinamis:", errMsg);
     return generateTemplateLaporan(options);
   }
 }

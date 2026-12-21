@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { bayarSupabase } from '../../lib/bayarSupabase';
+import { supabase } from '../../lib/supabase';
 import { 
   Plus, Trash2, Search, X, CheckCircle, Wallet, CalendarDays, 
   AlertTriangle, Filter, ChevronDown, Loader2, Send, Download, Copy,
@@ -9,35 +10,20 @@ import {
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { IconButton } from '../common/IconButton';
-import { formatSingleTagLabel } from '../../services/labelService';
-
-const FONNTE_TOKEN = 'GVhnsdrZhoV9hcqeDJrL';
+import {
+  parseActiveTags,
+  sortLabels,
+  hasActiveRealLabel,
+  isSantriEligibleForPembayaran
+} from '../../services/labelService';
+import { sanitizeSpreadsheetCell, formatFriendlyError } from '../../utils/security';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 const WhatsAppIcon = ({ size = 20, className = "" }: { size?: number; className?: string }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
     <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/>
   </svg>
 );
-
-const customOrder = [
-  "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
-  "Kelas 8", "Kelas 8 PUTRA", "Kelas 8 PUTRI",
-  "Kelas 9", "Kelas 9 PUTRA", "Kelas 9 PUTRI",
-  "Kelas 10", "Kelas 10 PUTRA", "Kelas 10 PUTRI",
-  "Kelas 11", "Kelas 11 PUTRA", "Kelas 11 PUTRI",
-  "Kelas 12", "Kelas 12 PUTRA", "Kelas 12 PUTRI"
-];
-
-const sortLabels = (labelsArray: string[]) => {
-  return [...labelsArray].sort((a, b) => {
-    const indexA = customOrder.indexOf(a);
-    const indexB = customOrder.indexOf(b);
-    if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-    if (indexA !== -1) return -1;
-    if (indexB !== -1) return 1;
-    return a.localeCompare(b);
-  });
-};
 
 const formatNumber = (num: any) => {
   if (!num) return '';
@@ -58,25 +44,30 @@ const sendWhatsApp = async (phone: string, message: string) => {
   if (!cleaned.startsWith('62')) return false;
 
   try {
-    const formData = new FormData();
-    formData.append('target', cleaned);
-    formData.append('message', message);
-    formData.append('countryCode', '62'); 
-    
-    const response = await fetch('https://api.fonnte.com/send', {
-      method: 'POST',
-      headers: { 'Authorization': FONNTE_TOKEN },
-      body: formData
-    });
-    
-    const result = await response.json();
-    if (result.status === true) return true;
-    else {
-      alert(`Gagal kirim WA ke ${cleaned}\nAlasan: ${result.reason || result.detail}`);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const accessToken = sessionData?.session?.access_token;
+    if (!accessToken) {
+      alert('Sesi login tidak ditemukan. Silakan masuk kembali sebelum mengirim WA.');
       return false;
     }
-  } catch (error) { 
-    return false; 
+
+    const response = await fetch('/api/send-wa', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ target: cleaned, message }),
+    });
+
+    const result = await response.json().catch(() => ({}));
+    if (response.ok && result.status === true) return true;
+
+    alert(`Gagal kirim WA ke ${cleaned}\nAlasan: ${result.reason || result.detail || `HTTP ${response.status}`}`);
+    return false;
+  } catch (error) {
+    alert(formatFriendlyError(error, `Gagal menghubungi gateway WhatsApp untuk nomor ${cleaned}.`));
+    return false;
   }
 };
 
@@ -86,6 +77,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
   const [bills, setBills] = useState<any[]>([]);
   const [santri, setSantri] = useState<any[]>([]);
   const [templates, setTemplates] = useState<any[]>([]);
+  const [labelRevision, setLabelRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   
   const [searchQuery, setSearchQuery] = useState('');
@@ -119,30 +111,69 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
   const [isBlasting, setIsBlasting] = useState(false);
   const [blastProgress, setBlastProgress] = useState({ current: 0, total: 0, status: '' });
   const stopBlastRef = useRef(false);
+  const [isCreatingBills, setIsCreatingBills] = useState(false);
+  const [isSavingPartialPay, setIsSavingPartialPay] = useState(false);
+
+  // Hentikan antrean WA blast otomatis saat komponen unmount
+  useEffect(() => {
+    return () => {
+      stopBlastRef.current = true;
+    };
+  }, []);
+
+  const { dialogProps: partialPayDialogProps } = useModalA11y(partialPayModal.isOpen, () => {
+    if (!isSavingPartialPay) setPartialPayModal(prev => ({ ...prev, isOpen: false }));
+  });
+  const { dialogProps: waModalDialogProps } = useModalA11y(isWAModalOpen, () => setIsWAModalOpen(false));
+  const { dialogProps: addBillDialogProps } = useModalA11y(isModalOpen, () => {
+    if (!isCreatingBills) setIsModalOpen(false);
+  });
 
   const parseTags = (tagString?: string): string[] => {
-    return (tagString || '').split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
+    return parseActiveTags(tagString);
   };
 
   const fetchData = async (searchParam?: string) => {
     try {
-      const { data: bData } = await bayarSupabase
-        .from('bills')
-        .select('*, santri(name, tag, phone, kode_unik)')
-        .order('created_at', { ascending: false });
-      setBills(bData || []);
+      const pageSize = 1000;
+      const allBills: any[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data: pageData, error: bErr } = await bayarSupabase
+          .from('bills')
+          .select('*, santri(name, tag, phone, kode_unik)')
+          .order('created_at', { ascending: false })
+          .range(from, from + pageSize - 1);
+        if (bErr) throw bErr;
+        if (!pageData || pageData.length === 0) break;
+        allBills.push(...pageData);
+        if (pageData.length < pageSize) break;
+      }
+      setBills(allBills);
 
-      const { data: sData } = await bayarSupabase.from('santri').select('*').order('name', { ascending: true });
-      setSantri(sData || []);
+      const allSantri: any[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data: sPage, error: sErr } = await bayarSupabase
+          .from('santri')
+          .select('*')
+          .order('name', { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (sErr) throw sErr;
+        if (!sPage || sPage.length === 0) break;
+        allSantri.push(...sPage);
+        if (sPage.length < pageSize) break;
+      }
+      setSantri(allSantri);
 
       const { data: tData } = await bayarSupabase.from('tagihan_rutin').select('*').order('title', { ascending: true });
       setTemplates(tData || []);
+      setLabelRevision(v => v + 1);
       
       if (searchParam) {
         setSelectedLabels([]);
       }
     } catch (error) { 
-      console.error(error); 
+      console.error(error);
+      alert(formatFriendlyError(error, 'Gagal memuat data tagihan pembayaran.'));
     }
   };
 
@@ -201,18 +232,24 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
       for (const t of tData) {
         const ungenerated = (t.scheduled_months || []).filter((m: string) => m <= currentMonthStr && !(t.generated_months || []).includes(m));
         if (ungenerated.length > 0) {
-          const { data: allSantri } = await bayarSupabase.from('santri').select('*');
-          const tLabels = t.target_label ? t.target_label.split(',').map((x: string) => x.trim()).filter(Boolean) : [];
+          const allSantri: any[] = [];
+          for (let from = 0; ; from += 1000) {
+            const { data: page } = await bayarSupabase.from('santri').select('*').range(from, from + 999);
+            if (!page || page.length === 0) break;
+            allSantri.push(...page);
+            if (page.length < 1000) break;
+          }
+          const tLabels = t.target_label ? parseActiveTags(t.target_label) : [];
           
           for (const m of ungenerated) {
             const targets = t.target_type === 'semua' 
-              ? (allSantri || [])
+              ? allSantri.filter((s: any) => hasActiveRealLabel(s.tag))
               : t.target_type === 'label' 
-                ? (allSantri || []).filter((s: any) => {
+                ? allSantri.filter((s: any) => {
                     const sTags = parseTags(s.tag);
-                    return tLabels.length === 0 || tLabels.some((l: string) => sTags.includes(l));
+                    return tLabels.length === 0 ? sTags.length > 0 : tLabels.some((l: string) => sTags.includes(l));
                   }) 
-                : (allSantri || []).filter((s: any) => (t.target_santri_ids || []).includes(s.id));
+                : allSantri.filter((s: any) => (t.target_santri_ids || []).includes(s.id));
             
             const dateObj = new Date(m + '-01');
             const monthName = dateObj.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
@@ -252,17 +289,53 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
       setLoading(false);
     };
     initData();
+
+    const handleLabelsUpdated = () => {
+      setLabelRevision(v => v + 1);
+      fetchData();
+    };
+    window.addEventListener('santriva_labels_updated', handleLabelsUpdated);
+    return () => {
+      window.removeEventListener('santriva_labels_updated', handleLabelsUpdated);
+    };
   }, [location.search]);
 
+  // Peta total tunggakan per santri untuk aturan visibilitas modul Pembayaran
+  const unpaidBySantriId = useMemo(() => {
+    const map = new Map<string, number>();
+    bills.forEach(b => {
+      const sisa = Math.max(0, Number(b.amount || 0) - Number(b.paid_amount || 0));
+      if (sisa > 0 && b.santri_id) {
+        map.set(b.santri_id, (map.get(b.santri_id) || 0) + sisa);
+      }
+    });
+    return map;
+  }, [bills]);
+
+  // Hanya tampilkan santri yang mempunyai label aktif ATAU tidak punya label tapi masih punya tunggakan
+  const eligibleSantri = useMemo(() => {
+    void labelRevision;
+    return santri.filter(s =>
+      isSantriEligibleForPembayaran(s.tag, unpaidBySantriId.get(s.id) || 0)
+    );
+  }, [santri, unpaidBySantriId, labelRevision]);
+
+  const eligibleBills = useMemo(() => {
+    void labelRevision;
+    return bills.filter(b =>
+      isSantriEligibleForPembayaran(b.santri?.tag, unpaidBySantriId.get(b.santri_id) || 0)
+    );
+  }, [bills, unpaidBySantriId, labelRevision]);
+
   const getTargetedSantri = () => {
-    if (targetType === 'semua') return santri;
+    if (targetType === 'semua') return eligibleSantri;
     if (targetType === 'label') {
-      return santri.filter(s => {
+      return eligibleSantri.filter(s => {
         const sTags = parseTags(s.tag);
         return targetLabels.length === 0 || targetLabels.some(l => sTags.includes(l));
       });
     }
-    return santri.filter(s => targetSantriIds.includes(s.id));
+    return eligibleSantri.filter(s => targetSantriIds.includes(s.id));
   };
 
   const resetTargetForm = () => {
@@ -302,23 +375,36 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
 
   const handleCreateBills = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreatingBills) return;
     const targets = getTargetedSantri();
     if (targets.length === 0) return alert('Pilih minimal satu target santri!');
     
     const amountVal = unformatNumber(billData.amount);
     if (amountVal <= 0) return alert('Nominal tagihan tidak valid!');
 
-    const newBills = targets.map(s => ({ santri_id: s.id, title: billData.title, amount: amountVal, paid_amount: 0 }));
-    
-    await bayarSupabase.from('bills').insert(newBills);
-    setIsModalOpen(false); 
-    
-    if (window.confirm(`Tagihan berhasil dibuat. Otomatis kirim WA ke semua nomor ber-tagihan ini? (Jeda acak anti-blokir)`)) {
-      processBlastQueue(newBills.map((b, i) => ({ ...b, santri: targets[i] })));
-    } else { 
-      fetchData(); 
+    const newBills = targets.map(s => ({ santri_id: s.id, title: billData.title.trim(), amount: amountVal, paid_amount: 0 }));
+
+    setIsCreatingBills(true);
+    try {
+      const { error } = await bayarSupabase.from('bills').insert(newBills);
+      if (error) {
+        alert(formatFriendlyError(error, 'Gagal membuat tagihan baru. Silakan coba lagi.'));
+        return;
+      }
+
+      setIsModalOpen(false);
+      resetTargetForm();
+
+      if (window.confirm(`Tagihan berhasil dibuat untuk ${targets.length} santri. Otomatis kirim WA ke semua nomor ber-tagihan ini? (Jeda acak anti-blokir)`)) {
+        processBlastQueue(newBills.map((b, i) => ({ ...b, santri: targets[i] })));
+      } else {
+        fetchData();
+      }
+    } catch (err) {
+      alert(formatFriendlyError(err, 'Terjadi kesalahan saat membuat tagihan.'));
+    } finally {
+      setIsCreatingBills(false);
     }
-    resetTargetForm();
   };
 
   const handleMassDelete = async (e: React.FormEvent) => {
@@ -457,10 +543,10 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
 
       filteredBills.forEach((b: any) => {
         worksheet.addRow({
-          name: b.santri?.name || 'Anonim',
-          phone: b.santri?.phone || '-',
-          tag: b.santri?.tag || '-',
-          title: b.title,
+          name: sanitizeSpreadsheetCell(b.santri?.name || 'Anonim'),
+          phone: sanitizeSpreadsheetCell(b.santri?.phone || '-'),
+          tag: sanitizeSpreadsheetCell(parseTags(b.santri?.tag).join(', ') || '-'),
+          title: sanitizeSpreadsheetCell(b.title || ''),
           amount: b.amount,
           paid: b.paid_amount,
           remaining: b.amount - b.paid_amount,
@@ -498,11 +584,16 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
   };
 
   const uniqueLabels = useMemo(() => {
-    return sortLabels([...new Set(santri.flatMap(s => parseTags(s.tag)))]);
-  }, [santri]);
+    void labelRevision;
+    return sortLabels([...new Set(eligibleSantri.flatMap(s => parseTags(s.tag)))]);
+  }, [eligibleSantri, labelRevision]);
+
+  useEffect(() => {
+    setSelectedLabels(prev => prev.filter(l => uniqueLabels.includes(l)));
+  }, [uniqueLabels]);
 
   const filteredBills = useMemo(() => {
-    return bills.filter(b => {
+    return eligibleBills.filter(b => {
       const sTags = parseTags(b.santri?.tag);
       const searchLower = searchQuery.toLowerCase();
 
@@ -513,7 +604,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
       const matchLabel = selectedLabels.length === 0 || selectedLabels.every(l => sTags.includes(l));
       return matchSearch && matchLabel;
     });
-  }, [bills, searchQuery, selectedLabels]);
+  }, [eligibleBills, searchQuery, selectedLabels]);
 
   const groupedData = useMemo(() => {
     const grouped: Record<string, any[]> = {};
@@ -532,7 +623,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
     let globalUnpaidCount = 0;
     const globalUnpaidStudents = new Set<string>();
 
-    bills.forEach(b => {
+    eligibleBills.forEach(b => {
       const amt = Number(b.amount || 0);
       const paid = Number(b.paid_amount || 0);
       const sisa = Math.max(0, amt - paid);
@@ -571,7 +662,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
       filteredUnpaidCount,
       filteredUnpaidStudentsCount: filteredUnpaidStudents.size
     };
-  }, [bills, filteredBills]);
+  }, [eligibleBills, filteredBills]);
 
   // Urutkan daftar santri berdasarkan tunggakan atau nama (Task 5)
   const sortedGroupedEntries = useMemo(() => {
@@ -601,7 +692,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
 
   const renderTargetSelector = () => (
     <div className="border-t border-slate-100 pt-4 sm:pt-5 mt-4 sm:mt-5">
-      <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Target Penerima / Santri</label>
+      <label className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Target Penerima / Santri</label>
       <div className="grid grid-cols-3 gap-2 mb-3 sm:mb-4 bg-slate-100 p-1.5 rounded-2xl">
         {(['semua', 'label', 'individu'] as const).map(type => (
           <button 
@@ -650,9 +741,15 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
             className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 sm:py-3 mb-2 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-medium transition" 
           />
           <div className="max-h-40 sm:max-h-48 overflow-y-auto border border-slate-200 rounded-2xl p-2 bg-slate-50 space-y-1">
-            {santri
-              .filter(s => s.name.toLowerCase().includes(searchSantriIndividu.toLowerCase()) || (s.tag || '').toLowerCase().includes(searchSantriIndividu.toLowerCase()))
-              .map(s => (
+            {eligibleSantri
+              .filter(s => {
+                const q = searchSantriIndividu.toLowerCase();
+                const activeTagsText = parseTags(s.tag).join(', ').toLowerCase();
+                return (s.name || '').toLowerCase().includes(q) || activeTagsText.includes(q);
+              })
+              .map(s => {
+                const activeTagsLabel = parseTags(s.tag).join(', ');
+                return (
                 <label key={s.id} className="flex items-center gap-3 text-sm p-2.5 hover:bg-white border border-transparent hover:border-slate-200 rounded-xl cursor-pointer transition shadow-xs">
                   <input 
                     type="checkbox" 
@@ -665,10 +762,11 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                   />
                   <div>
                     <div className="font-bold text-slate-800 text-xs sm:text-sm">{s.name}</div>
-                    <div className="text-[10px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-wider">{s.tag}</div>
+                    <div className="text-[10px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-wider">{activeTagsLabel || 'Tanpa Label (Menunggak)'}</div>
                   </div>
                 </label>
-              ))}
+                );
+              })}
           </div>
         </div>
       )}
@@ -1154,92 +1252,115 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
 
       {/* Modal Bayar Sebagian (Cicil) */}
       {partialPayModal.isOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm p-6 flex flex-col border-t-8 border-sky-500">
-            <div className="flex justify-between items-center mb-5 shrink-0">
-              <h3 className="font-black text-lg text-slate-800">Bayar Sebagian (Cicil)</h3>
+        <div {...partialPayDialogProps} aria-labelledby="partial-pay-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm max-h-[90dvh] flex flex-col overflow-hidden border-t-8 border-sky-500">
+            <div className="flex justify-between items-center p-6 pb-4 shrink-0 border-b border-slate-100">
+              <h3 id="partial-pay-title" className="font-black text-lg text-slate-800">Bayar Sebagian (Cicil)</h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
-                iconOnly={true} 
                 variant="ghost" 
+                disabled={isSavingPartialPay}
                 onClick={() => setPartialPayModal({ ...partialPayModal, isOpen: false })} 
               />
             </div>
-            
-            <div className="mb-4 text-xs sm:text-sm text-slate-600 bg-slate-50 p-3.5 rounded-xl border border-slate-100">
-              Sisa Tunggakan: <span className="font-black text-slate-800">Rp {(partialPayModal.amount - partialPayModal.currentPaid).toLocaleString('id-ID')}</span>
-            </div>
 
-            <form onSubmit={(e) => {
-              e.preventDefault();
-              const val = unformatNumber(partialPayModal.input);
-              if (val > 0) {
-                const newPaid = partialPayModal.currentPaid + val;
-                bayarSupabase.from('bills').update({ paid_amount: newPaid }).eq('id', partialPayModal.billId).then(() => {
-                  setPartialPayModal({ ...partialPayModal, isOpen: false });
-                  fetchData();
-                });
-              } else {
-                alert("Nominal pembayaran tidak valid!");
-              }
-            }}>
-              <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">
-                Nominal Cicilan Dibayar (Rp)
-              </label>
-              <input 
-                required 
-                type="text" 
-                inputMode="numeric" 
-                autoFocus 
-                value={partialPayModal.input} 
-                onChange={e => setPartialPayModal({ ...partialPayModal, input: formatNumber(e.target.value) })} 
-                className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-sky-500/20 font-black text-slate-800 text-lg transition mb-5" 
-                placeholder="Misal: 100.000"
-              />
-              
-              <div className="flex justify-end gap-2">
-                <IconButton
-                  type="button"
-                  label="Batal"
-
-                  variant="gray"
-                  size="md"
-                  onClick={() => setPartialPayModal({ ...partialPayModal, isOpen: false })}
-                />
-                <IconButton
-                  type="submit"
-                  label="Simpan Pembayaran"
-
-                  variant="sky"
-                  size="md"
-                  icon={<Wallet size={16} />}
-                />
+            <div className="p-6 pt-4 overflow-y-auto flex-1">
+              <div className="mb-4 text-xs sm:text-sm text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                Sisa Tunggakan: <span className="font-black text-slate-900">Rp {Math.max(0, partialPayModal.amount - partialPayModal.currentPaid).toLocaleString('id-ID')}</span>
               </div>
-            </form>
+
+              <form onSubmit={async (e) => {
+                e.preventDefault();
+                if (isSavingPartialPay) return;
+                const sisa = Math.max(0, partialPayModal.amount - partialPayModal.currentPaid);
+                const val = unformatNumber(partialPayModal.input);
+                if (val <= 0) {
+                  alert('Nominal pembayaran harus lebih dari Rp 0.');
+                  return;
+                }
+                if (val > sisa) {
+                  alert(`Nominal cicilan (Rp ${val.toLocaleString('id-ID')}) tidak boleh melebihi sisa tunggakan (Rp ${sisa.toLocaleString('id-ID')}).`);
+                  return;
+                }
+                setIsSavingPartialPay(true);
+                try {
+                  const newPaid = partialPayModal.currentPaid + val;
+                  const { error } = await bayarSupabase
+                    .from('bills')
+                    .update({ paid_amount: newPaid })
+                    .eq('id', partialPayModal.billId);
+                  if (error) {
+                    alert(formatFriendlyError(error, 'Gagal menyimpan cicilan pembayaran. Silakan coba lagi.'));
+                    return;
+                  }
+                  setPartialPayModal({ ...partialPayModal, isOpen: false });
+                  alert('Pembayaran cicilan berhasil disimpan.');
+                  fetchData();
+                } catch (err) {
+                  alert(formatFriendlyError(err, 'Gagal menyimpan cicilan pembayaran.'));
+                } finally {
+                  setIsSavingPartialPay(false);
+                }
+              }}>
+                <label htmlFor="partial-pay-input" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">
+                  Nominal Cicilan Dibayar (Rp)
+                </label>
+                <input 
+                  id="partial-pay-input"
+                  required 
+                  type="text" 
+                  inputMode="numeric" 
+                  autoFocus 
+                  disabled={isSavingPartialPay}
+                  value={partialPayModal.input} 
+                  onChange={e => setPartialPayModal({ ...partialPayModal, input: formatNumber(e.target.value) })} 
+                  className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-sky-500/20 font-black text-slate-800 text-lg transition mb-5" 
+                  placeholder="Misal: 100.000"
+                />
+                
+                <div className="flex justify-end gap-2">
+                  <IconButton
+                    type="button"
+                    label="Batal"
+                    variant="gray"
+                    size="md"
+                    disabled={isSavingPartialPay}
+                    onClick={() => setPartialPayModal({ ...partialPayModal, isOpen: false })}
+                  />
+                  <IconButton
+                    type="submit"
+                    label={isSavingPartialPay ? 'Menyimpan...' : 'Simpan Pembayaran'}
+                    variant="sky"
+                    size="md"
+                    disabled={isSavingPartialPay}
+                    icon={isSavingPartialPay ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
+                  />
+                </div>
+              </form>
+            </div>
           </div>
         </div>
       )}
 
       {/* Modal WA Blast */}
       {isWAModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90vh] flex flex-col border-t-8 border-emerald-500">
+        <div {...waModalDialogProps} aria-labelledby="wa-blast-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90dvh] flex flex-col border-t-8 border-emerald-500">
             <div className="flex justify-between items-center p-5 sm:p-6 border-b border-slate-100 shrink-0">
-              <h3 className="font-black text-lg sm:text-xl text-slate-800 flex items-center">
-                <WhatsAppIcon className="mr-2 text-emerald-500" /> Kirim WA Masal
+              <h3 id="wa-blast-title" className="font-black text-lg sm:text-xl text-slate-800 flex items-center">
+                <WhatsAppIcon className="mr-2 text-emerald-600" /> Kirim WA Masal
               </h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
-                iconOnly={true} 
                 variant="ghost" 
                 onClick={() => setIsWAModalOpen(false)} 
               />
             </div>
             <div className="p-5 sm:p-6 overflow-y-auto">
               <form onSubmit={executeWABlastFilter} className="space-y-4">
-                <p className="text-[11px] sm:text-xs text-slate-600 leading-relaxed font-medium bg-emerald-50 p-3.5 rounded-xl border border-emerald-100">
+                <p className="text-xs text-slate-700 leading-relaxed font-medium bg-emerald-50 p-3.5 rounded-xl border border-emerald-100">
                   Sistem akan mengirim pesan WA Pengingat <b>HANYA</b> kepada santri yang <b>memiliki tunggakan</b> pada target yang Anda pilih.
                 </p>
                 {renderTargetSelector()}
@@ -1247,7 +1368,6 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                   <IconButton
                     type="button"
                     label="Batal"
-
                     variant="gray"
                     size="md"
                     onClick={() => setIsWAModalOpen(false)}
@@ -1255,7 +1375,6 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                   <IconButton
                     type="submit"
                     label="Mulai Kirim WA"
-
                     variant="emerald"
                     size="md"
                     icon={<Send size={15} />}
@@ -1269,24 +1388,26 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
 
       {/* Modal Tambah Manual */}
       {isModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90vh] flex flex-col border-t-8 border-emerald-800">
+        <div {...addBillDialogProps} aria-labelledby="add-bill-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90dvh] flex flex-col border-t-8 border-emerald-800">
             <div className="flex justify-between items-center p-5 sm:p-6 border-b border-slate-100 shrink-0">
-              <h3 className="font-black text-lg sm:text-xl text-slate-800">Tambah Tagihan</h3>
+              <h3 id="add-bill-title" className="font-black text-lg sm:text-xl text-slate-800">Tambah Tagihan</h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
-                iconOnly={true} 
                 variant="ghost" 
+                disabled={isCreatingBills}
                 onClick={() => setIsModalOpen(false)} 
               />
             </div>
             <div className="p-5 sm:p-6 overflow-y-auto">
               <form onSubmit={handleCreateBills} className="space-y-4">
                 <div>
-                  <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Judul Tagihan</label>
+                  <label htmlFor="bill-title-input" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Judul Tagihan</label>
                   <input 
+                    id="bill-title-input"
                     required 
+                    disabled={isCreatingBills}
                     placeholder="Misal: Uang Seragam / SPP" 
                     value={billData.title} 
                     onChange={e => setBillData({ ...billData, title: e.target.value })} 
@@ -1295,11 +1416,13 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                 </div>
                 
                 <div>
-                  <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Nominal (Rp)</label>
+                  <label htmlFor="bill-amount-input" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Nominal (Rp)</label>
                   <input 
+                    id="bill-amount-input"
                     required 
                     type="text" 
                     inputMode="numeric" 
+                    disabled={isCreatingBills}
                     placeholder="150.000" 
                     value={billData.amount} 
                     onChange={e => setBillData({ ...billData, amount: formatNumber(e.target.value) })} 
@@ -1312,18 +1435,18 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                   <IconButton
                     type="button"
                     label="Batal"
-
                     variant="gray"
                     size="md"
+                    disabled={isCreatingBills}
                     onClick={() => { setIsModalOpen(false); resetTargetForm(); }}
                   />
                   <IconButton
                     type="submit"
-                    label="Buat Tagihan"
-
+                    label={isCreatingBills ? 'Menyimpan...' : 'Buat Tagihan'}
                     variant="emerald"
                     size="md"
-                    icon={<Send size={15} />}
+                    disabled={isCreatingBills}
+                    icon={isCreatingBills ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
                   />
                 </div>
               </form>

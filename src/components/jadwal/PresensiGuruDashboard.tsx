@@ -4,6 +4,7 @@ import {
   Search, Phone, RefreshCw, X, Check, UserX
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import { 
   fetchMasterGuru,
   fetchJadwalSlots,
@@ -343,11 +344,10 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
           <div className="flex items-center gap-2.5 bg-slate-50 p-2 rounded-2xl border border-slate-200/90 self-start lg:self-center">
             <Calendar className="w-4 h-4 text-emerald-800 ml-1 shrink-0" />
             <span className="text-xs font-bold text-slate-600">Pilih Tanggal:</span>
-            <input
-              type="date"
+            <IndoDateInput
               value={selectedDate}
               onChange={e => setSelectedDate(e.target.value)}
-              className="p-2 rounded-xl border border-slate-200 bg-white font-bold text-xs text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-xs"
+              className="p-2 rounded-xl border border-slate-200 bg-white font-bold text-xs text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-xs w-[104px]"
             />
           </div>
         </div>

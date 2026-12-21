@@ -46,7 +46,12 @@ export interface MasterRole {
 export interface Pengguna {
   id: string;
   email: string;
+  username?: string | null;
   nama_lengkap: string;
+  alamat?: string | null;
+  tanggal_lahir?: string | null;
+  google_email?: string | null;
+  foto_profil?: string | null;
   role_id: string | null;
   roles?: string[];
   usulan_role?: string | null;

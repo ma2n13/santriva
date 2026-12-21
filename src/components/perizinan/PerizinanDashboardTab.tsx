@@ -3,9 +3,10 @@ import {
   Home, AlertCircle, CheckCircle, Clock, ArrowRight, Edit2,
   Trash2, History, CheckSquare, X, Calendar, UserCheck
 } from 'lucide-react';
-import { parseISO, isWithinInterval, format } from 'date-fns';
+import { parseISO, isWithinInterval, format, isValid } from 'date-fns';
 import { formatDateFull, formatDateShort, getReturnStatusInfo } from '../../utils/perizinanDateHelpers';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import type { PerizinanLog } from '../../hooks/usePerizinanData';
 
 interface DashboardTabProps {
@@ -39,21 +40,23 @@ export const PerizinanDashboardTab: React.FC<DashboardTabProps> = ({
   const [bulkDashboardReturnDate, setBulkDashboardReturnDate] = useState(format(new Date(), 'yyyy-MM-dd'));
 
   const homecomingList = useMemo(() => {
-    const checkDate = startDate ? parseISO(startDate) : new Date();
+    const rawCheck = startDate ? parseISO(startDate) : new Date();
+    const checkDate = isValid(rawCheck) ? rawCheck : new Date();
     return logs.filter(log => {
-      try {
-        const start = parseISO(log.startDate);
-        const end = parseISO(log.endDate);
-        const isRange = isWithinInterval(checkDate, { start, end });
-        const isLate = checkDate > end && !log.actualReturnDate;
-        if (log.actualReturnDate) {
-          const actual = parseISO(log.actualReturnDate);
-          return checkDate >= start && checkDate < actual;
-        }
-        return isRange || isLate;
-      } catch {
-        return false;
+      if (!log.startDate) return false;
+      const start = parseISO(log.startDate);
+      if (!isValid(start)) return false;
+
+      if (log.actualReturnDate) {
+        const actual = parseISO(log.actualReturnDate);
+        return isValid(actual) && checkDate >= start && checkDate < actual;
       }
+
+      if (!log.endDate) return checkDate >= start;
+      const end = parseISO(log.endDate);
+      if (!isValid(end)) return checkDate >= start;
+
+      return isWithinInterval(checkDate, { start, end }) || checkDate > end;
     });
   }, [logs, startDate]);
 
@@ -83,12 +86,11 @@ export const PerizinanDashboardTab: React.FC<DashboardTabProps> = ({
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-2 bg-white border border-slate-200 px-3 min-h-[38px] rounded-xl shadow-xs focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/15 transition">
             <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
-            <input
-              type="date"
+            <IndoDateInput
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
               aria-label="Pilih tanggal monitoring"
-              className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer"
+              className="text-xs font-bold text-slate-800 bg-transparent outline-none cursor-pointer w-[92px]"
             />
           </div>
 
@@ -197,9 +199,9 @@ export const PerizinanDashboardTab: React.FC<DashboardTabProps> = ({
                 </div>
 
                 {/* Status Balik & Tombol Aksi */}
-                <div className="pt-3 mt-3 border-t border-slate-100 space-y-2.5">
-                  <div className="flex justify-between items-center">
-                    <div>
+                <div className="pt-3 mt-3 border-t border-slate-100">
+                  <div className="flex justify-between items-center gap-2">
+                    <div className="min-w-0">
                       {statusInfo.type === 'ongoing-ok' && (
                         <span className="ui-badge ui-badge-amber">
                           <Clock className="w-3.5 h-3.5" /> Belum Kembali
@@ -222,8 +224,20 @@ export const PerizinanDashboardTab: React.FC<DashboardTabProps> = ({
                       )}
                     </div>
 
-                    {/* Tombol Aksi Icon Only (Bebas Layout Shift) */}
+                    {/* Tombol Aksi Icon Only Sejajar (Bebas Layout Shift) */}
                     <div className="flex items-center gap-1 shrink-0">
+                      {isPengurus() && !log.actualReturnDate && (
+                        <IconButton
+                          onClick={() => handleEditLog(log, true)}
+                          icon={<UserCheck className="w-3.5 h-3.5" />}
+                          label="Konfirmasi Sudah Kembali"
+                          iconOnly={true}
+                          variant="sky"
+                          size="sm"
+                          title="Konfirmasi Sudah Kembali"
+                          aria-label="Konfirmasi Sudah Kembali"
+                        />
+                      )}
                       <IconButton
                         onClick={() => setHistoryModal({ open: true, studentName: log.studentName })}
                         icon={<History className="w-3.5 h-3.5" />}
@@ -262,19 +276,6 @@ export const PerizinanDashboardTab: React.FC<DashboardTabProps> = ({
                       )}
                     </div>
                   </div>
-
-                  {/* Konfirmasi Cepat Sudah Kembali (Pure Icon-Only) */}
-                  {isPengurus() && !log.actualReturnDate && (
-                    <div className="pt-1 flex justify-end">
-                      <IconButton
-                        onClick={() => handleEditLog(log, true)}
-                        icon={<UserCheck className="w-3.5 h-3.5" />}
-                        label="Konfirmasi Sudah Kembali"
-                        variant="amber"
-                        size="sm"
-                      />
-                    </div>
-                  )}
                 </div>
               </div>
             );
@@ -299,11 +300,10 @@ export const PerizinanDashboardTab: React.FC<DashboardTabProps> = ({
               <label className="text-[10px] text-slate-400 font-bold uppercase mb-0.5">
                 Tgl Realisasi Kembali
               </label>
-              <input
-                type="date"
+              <IndoDateInput
                 value={bulkDashboardReturnDate}
                 onChange={(e) => setBulkDashboardReturnDate(e.target.value)}
-                className="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 outline-none focus:border-emerald-500 text-white cursor-pointer font-bold"
+                className="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 outline-none focus:border-emerald-500 text-white cursor-pointer font-bold w-[112px]"
               />
             </div>
 

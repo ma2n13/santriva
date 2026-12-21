@@ -17,6 +17,7 @@ import { KBM_HOURS, STATUS_META, type KbmRecord } from '../../services/kbmAbsens
 import { formatSantriName } from '../../utils/nameFormat';
 import { filterJenisForSantri } from '../../utils/santriTagGroups';
 import { exportWaliCalendarToExcel, exportWaliCalendarToPdf } from '../../utils/exportAttendance';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 const INDO_DAY_NAMES = ['Ahd', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
@@ -71,6 +72,7 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
 }) => {
   const [currDate, setCurrDate] = useState(() => new Date());
   const [activeDetail, setActiveDetail] = useState<CellDetailModal | null>(null);
+  const { dialogProps: detailDialogProps } = useModalA11y(Boolean(activeDetail), () => setActiveDetail(null));
   const [isExportingXls, setIsExportingXls] = useState(false);
 
   const santriNama = formatSantriName(santri?.nama_lengkap || 'Santri');
@@ -643,19 +645,21 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
       {/* MODAL DETAIL SEL SAAT DIKLIK */}
       {activeDetail && (
         <div
+          {...detailDialogProps}
+          aria-label={activeDetail.kind === 'kegiatan' ? 'Detail Absensi Kegiatan' : 'Detail Absensi Sekolah'}
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setActiveDetail(null)}
         >
           <div
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full p-5 space-y-4 animate-in fade-in zoom-in-95 duration-200"
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full max-h-[90dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-start justify-between p-5 pb-3 border-b border-slate-100 shrink-0">
               <div>
                 <h4 className="font-extrabold text-base text-slate-900">
                   {activeDetail.kind === 'kegiatan' ? 'Detail Absensi Kegiatan' : 'Detail Absensi Sekolah'}
                 </h4>
-                <p className="text-xs text-slate-500 font-medium">{santriNama}</p>
+                <p className="text-xs text-slate-600 font-medium">{santriNama}</p>
               </div>
               <IconButton
                 type="button"
@@ -667,7 +671,7 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
               />
             </div>
 
-            <div className="space-y-2.5 text-xs">
+            <div className="p-5 pt-4 overflow-y-auto flex-1 space-y-2.5 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-slate-100">
                 <span className="text-slate-500 font-medium">
                   {activeDetail.kind === 'kegiatan' ? 'Kegiatan:' : 'Jam Pelajaran:'}

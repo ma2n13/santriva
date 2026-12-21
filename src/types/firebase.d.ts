@@ -17,6 +17,7 @@ declare module 'firebase/firestore' {
   export const setDoc: any;
   export const getDoc: any;
   export const where: any;
+  export const onSnapshot: any;
 }
 
 declare module 'firebase/auth' {

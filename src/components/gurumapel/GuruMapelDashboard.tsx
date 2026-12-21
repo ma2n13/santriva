@@ -16,6 +16,7 @@ import {
   Building2
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import NilaiDashboard from '../nilai/NilaiDashboard';
 import { getTeacherProfileFromUser } from '../../services/nilaiService';
 import {
@@ -418,8 +419,7 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
                   <label className="block font-black text-slate-800 uppercase text-xs sm:text-sm tracking-wide mb-2">
                     Mulai Tanggal *
                   </label>
-                  <input
-                    type="date"
+                  <IndoDateInput
                     required
                     value={tanggalMulai}
                     onChange={e => {
@@ -436,8 +436,7 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
                   <label className="block font-black text-slate-800 uppercase text-xs sm:text-sm tracking-wide mb-2">
                     Sampai Tanggal *
                   </label>
-                  <input
-                    type="date"
+                  <IndoDateInput
                     required
                     value={tanggalSelesai}
                     onChange={e => setTanggalSelesai(e.target.value)}

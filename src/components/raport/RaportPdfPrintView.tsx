@@ -1,17 +1,20 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Printer, ArrowLeft, Edit3, FileText } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { IconButton } from '../common/IconButton';
+import { supabase } from '../../lib/supabase';
 import type { RaportSemesterRecord } from '../../types/raport';
 import { MADRASAH_INFO, toArabicDigits, scoreToArabicWords } from '../../data/initialRaportData';
 import { formatSantriName } from '../../utils/nameFormat';
+import { formatDateLongID } from '../../utils/dateFormat';
 import {
   getArabicSubjectName,
   formatArabicRanking,
   getKopImageForKelas,
   getJenjangFromKelas,
   getSantriArabicName,
-  getSemesterPeriodConfig
+  getSemesterPeriodConfig,
+  getActiveKkm
 } from '../../services/academicSettingsService';
 
 export type PaperSizeOption = 'A4' | 'F4';
@@ -41,12 +44,63 @@ function escapeCssContent(str: string): string {
   return str.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n/g, ' ');
 }
 
+interface SantriLatinMeta {
+  tempat_lahir?: string | null;
+  tanggal_lahir?: string | null;
+  nama_ayah?: string | null;
+  nama_ibu?: string | null;
+  nama_wali?: string | null;
+  pekerjaan_ayah?: string | null;
+  pekerjaan_ibu?: string | null;
+  alamat_jalan?: string | null;
+  desa_kelurahan?: string | null;
+  kecamatan?: string | null;
+  kabupaten_kota?: string | null;
+  provinsi?: string | null;
+}
+
+function buildLatinIdentity(raport: RaportSemesterRecord, meta?: SantriLatinMeta) {
+  const tempat = raport.tempat_lahir || meta?.tempat_lahir || '';
+  const tglRaw = raport.tanggal_lahir || meta?.tanggal_lahir || '';
+  const tglFormatted = tglRaw ? formatDateLongID(tglRaw, { fallback: '' }) : '';
+  const ttl = [tempat, tglFormatted].filter(Boolean).join(', ') || '-';
+
+  const ortuParts: string[] = [];
+  if (raport.nama_orangtua_wali) {
+    ortuParts.push(raport.nama_orangtua_wali);
+  } else {
+    if (meta?.nama_ayah) ortuParts.push(meta.nama_ayah);
+    if (meta?.nama_ibu && meta.nama_ibu !== meta.nama_ayah) ortuParts.push(meta.nama_ibu);
+    if (ortuParts.length === 0 && meta?.nama_wali) ortuParts.push(meta.nama_wali);
+  }
+  const namaOrtu = ortuParts.filter(Boolean).join(' / ') || '-';
+
+  const alamat =
+    raport.alamat_lengkap ||
+    [meta?.alamat_jalan, meta?.desa_kelurahan, meta?.kecamatan, meta?.kabupaten_kota, meta?.provinsi]
+      .filter(v => v && String(v).trim() && String(v).trim() !== '-')
+      .join(', ') ||
+    '-';
+
+  const pekerjaanParts: string[] = [];
+  if (raport.pekerjaan_orangtua) {
+    pekerjaanParts.push(raport.pekerjaan_orangtua);
+  } else {
+    if (meta?.pekerjaan_ayah) pekerjaanParts.push(meta.pekerjaan_ayah);
+    if (meta?.pekerjaan_ibu && meta.pekerjaan_ibu !== meta.pekerjaan_ayah) pekerjaanParts.push(meta.pekerjaan_ibu);
+  }
+  const pekerjaan = pekerjaanParts.filter(Boolean).join(' / ') || '-';
+
+  return { ttl, namaOrtu, alamat, pekerjaan };
+}
+
 function renderSingleRaportSheet(
   raport: RaportSemesterRecord,
   paperSize: PaperSizeOption,
   index: number,
   isLast: boolean,
-  previewTimestamp: string
+  previewTimestamp: string,
+  santriMetaMap: Record<string, SantriLatinMeta>
 ) {
   const formattedName = formatSantriName(raport.nama_lengkap);
   const arabicName =
@@ -57,6 +111,11 @@ function renderSingleRaportSheet(
   const isGenap = raport.semester === 'Genap';
 
   const periodCfg = getSemesterPeriodConfig(raport.tahun_ajaran, raport.semester);
+  const defaultKkm = getActiveKkm(undefined, raport.tahun_ajaran, raport.semester);
+  const latinMeta = buildLatinIdentity(raport, santriMetaMap[raport.santri_id]);
+  const hasBelowKkm = raport.nilai_items.some(
+    item => item.nilai_angka < getActiveKkm(item.nama_id, raport.tahun_ajaran, raport.semester)
+  );
   const tanggalMasehi = raport.tanggal_raport_masehi || periodCfg.tanggal_raport_masehi;
   const tanggalHijri = raport.tanggal_raport_hijri || periodCfg.tanggal_raport_hijri;
 
@@ -164,6 +223,38 @@ function renderSingleRaportSheet(
               </div>
             </div>
           </div>
+
+          {/* DATA IDENTITAS SANTRI LENGKAP (TULISAN LATIN) + PERINGATAN VERIFIKASI ORANG TUA/WALI */}
+          {/* Kolom 1: Tempat Tanggal Lahir (atas) -> Alamat (bawah) | Kolom 2: Nama Orang Tua/Wali (atas) -> Pekerjaan (bawah) */}
+          <div className="mt-2.5 pt-2.5 border-t border-emerald-200/80 grid grid-cols-2 gap-x-6 items-start text-[11.5px] text-left">
+            <div className="space-y-1 text-left">
+              <div className="flex items-baseline">
+                <span className="w-32 text-slate-600 font-medium shrink-0">Tempat, Tgl Lahir</span>
+                <span className="mr-1.5">:</span>
+                <span className="text-slate-900 font-semibold">{latinMeta.ttl}</span>
+              </div>
+              <div className="flex items-baseline">
+                <span className="w-32 text-slate-600 font-medium shrink-0">Alamat</span>
+                <span className="mr-1.5">:</span>
+                <span className="text-slate-900 font-semibold">{latinMeta.alamat}</span>
+              </div>
+            </div>
+            <div className="space-y-1 text-left">
+              <div className="flex items-baseline">
+                <span className="w-32 text-slate-600 font-medium shrink-0">Nama Orang Tua/Wali</span>
+                <span className="mr-1.5">:</span>
+                <span className="text-slate-900 font-semibold">{latinMeta.namaOrtu}</span>
+              </div>
+              <div className="flex items-baseline">
+                <span className="w-32 text-slate-600 font-medium shrink-0">Pekerjaan</span>
+                <span className="mr-1.5">:</span>
+                <span className="text-slate-900 font-semibold">{latinMeta.pekerjaan}</span>
+              </div>
+            </div>
+          </div>
+          <p className="mt-2 pt-1.5 border-t border-dashed border-emerald-200/80 text-[10px] text-amber-900 font-medium italic text-left leading-snug">
+            Perhatian Orang Tua/Wali Santri: Mohon periksa kembali data identitas santri di atas. Apabila terdapat data yang kurang tepat, harap segera menghubungi Wali Kelas agar dapat segera diperbarui.
+          </p>
         </div>
 
         {/* ========================================== */}
@@ -193,10 +284,12 @@ function renderSingleRaportSheet(
               <tbody className="divide-y divide-slate-300 bg-white">
                 {raport.nilai_items.map((item, idx) => {
                   const namaArab = getArabicSubjectName(item.nama_id, item.nama_ar);
+                  const mapelKkm = getActiveKkm(item.nama_id, raport.tahun_ajaran, raport.semester);
+                  const isBelowKkm = item.nilai_angka < mapelKkm;
                   return (
                     <tr key={item.mapel_id} className={idx % 2 === 0 ? 'bg-white' : 'bg-emerald-50/20'}>
-                      <td className="py-1.5 px-2 text-center font-bold text-slate-700 border-r border-slate-300">
-                        {idx + 1}
+                      <td className="py-1.5 px-2 text-center font-serif font-bold text-slate-700 border-r border-slate-300">
+                        {toArabicDigits(idx + 1)}
                       </td>
                       <td className="py-1.5 px-3 text-left text-slate-800 font-semibold border-r border-slate-300">
                         {item.nama_id}
@@ -204,11 +297,18 @@ function renderSingleRaportSheet(
                       <td className="py-1.5 px-3 text-right font-serif text-[14px] font-bold text-emerald-950 border-r border-slate-300" dir="rtl">
                         {namaArab}
                       </td>
-                      <td className="py-1.5 px-2 text-center font-extrabold text-[13px] text-slate-900 border-r border-slate-300">
-                        {item.nilai_angka}
+                      <td
+                        className={`py-1.5 px-2 text-center font-serif font-black text-[15px] border-r border-slate-300 ${
+                          isBelowKkm ? 'text-red-600 bg-red-50/60' : 'text-slate-900'
+                        }`}
+                        style={isBelowKkm ? { color: '#dc2626' } : undefined}
+                        dir="rtl"
+                      >
+                        {toArabicDigits(item.nilai_angka)}
                       </td>
                       <td className="py-1.5 px-2 text-center border-r border-slate-300" dir="rtl">
                         <span className={`inline-block font-serif font-bold text-[12px] px-2 py-0.5 rounded ${
+                          isBelowKkm ? 'bg-red-100 text-red-700 font-black' :
                           item.nilai_angka >= 90 ? 'bg-emerald-100 text-emerald-900 font-black' :
                           item.nilai_angka >= 80 ? 'bg-teal-50 text-teal-900 font-black' :
                           item.nilai_angka >= 70 ? 'bg-blue-50 text-blue-900 font-bold' :
@@ -231,8 +331,8 @@ function renderSingleRaportSheet(
                   <td colSpan={3} className="py-2 px-3 text-right font-serif text-[13px] border-r border-slate-300 text-emerald-950" dir="rtl">
                     المَجْمُوْعُ الكُلِّيُّ (Total Nilai Kumulatif)
                   </td>
-                  <td className="py-2 px-2 text-center font-black text-[13px] text-emerald-950 border-r border-slate-300">
-                    {raport.total_nilai}
+                  <td className="py-2 px-2 text-center font-serif font-black text-[14.5px] text-emerald-950 border-r border-slate-300" dir="rtl">
+                    {toArabicDigits(raport.total_nilai)}
                   </td>
                   <td colSpan={2} className="py-2 px-3 text-slate-700 text-right font-serif text-[13px]" dir="rtl">
                     {scoreToArabicWords(raport.total_nilai)}
@@ -243,8 +343,14 @@ function renderSingleRaportSheet(
                   <td colSpan={3} className="py-2 px-3 text-right font-serif text-[13px] border-r border-slate-300 text-emerald-950" dir="rtl">
                     المُعَدَّلُ العَامُّ (Rata-rata Nilai)
                   </td>
-                  <td className="py-2 px-2 text-center font-black text-sm text-emerald-800 bg-emerald-100/80 border-r border-slate-300">
-                    {raport.rata_rata}
+                  <td
+                    className={`py-2 px-2 text-center font-serif font-black text-[15px] border-r border-slate-300 ${
+                      raport.rata_rata < defaultKkm ? 'text-red-600 bg-red-50' : 'text-emerald-800 bg-emerald-100/80'
+                    }`}
+                    style={raport.rata_rata < defaultKkm ? { color: '#dc2626' } : undefined}
+                    dir="rtl"
+                  >
+                    {toArabicDigits(raport.rata_rata)}
                   </td>
                   <td colSpan={2} className="py-2 px-3 text-emerald-900 font-serif font-bold text-right text-[13.5px]" dir="rtl">
                     {raport.rata_rata >= 90 ? 'مُمْتَازٌ' : raport.rata_rata >= 80 ? 'جَيِّدٌ جِدًّا' : raport.rata_rata >= 70 ? 'جَيِّدٌ' : 'مَقْبُوْلٌ'}
@@ -265,6 +371,11 @@ function renderSingleRaportSheet(
               </tfoot>
             </table>
           </div>
+          {hasBelowKkm && (
+            <p className="mt-1.5 text-[10px] font-semibold text-red-600 text-left" style={{ color: '#dc2626' }}>
+              * Catatan: Nilai yang dicetak berwarna merah menunjukkan nilai di bawah Kriteria Ketuntasan Minimal (KKM: {defaultKkm}).
+            </p>
+          )}
         </div>
 
         {/* ======================================================== */}
@@ -304,6 +415,9 @@ function renderSingleRaportSheet(
                 <span>Persentase Kehadiran:</span>
                 <strong className="text-emerald-800 font-black">{raport.kbm_summary?.persentase ?? 100}%</strong>
               </div>
+              <p className="mt-1.5 text-[9.5px] text-slate-500 italic leading-snug text-left">
+                * Keterangan: Angka di atas menunjukkan jumlah <strong>jam pelajaran</strong> (bukan hari), karena presensi dilakukan pada setiap jam pelajaran.
+              </p>
             </div>
 
             {/* KARTU KEDISIPLINAN PONDOK */}
@@ -554,6 +668,7 @@ function renderSingleRaportSheet(
 
 export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: Props) {
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('A4');
+  const [santriMetaMap, setSantriMetaMap] = useState<Record<string, SantriLatinMeta>>({});
   const printableContainerRef = useRef<HTMLDivElement>(null);
 
   const list: RaportSemesterRecord[] = raports && raports.length > 0
@@ -561,6 +676,26 @@ export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: P
     : raport
     ? [raport]
     : [];
+
+  // Ambil data identitas Latin santri langsung dari Buku Induk agar selalu lengkap di Raport PDF
+  useEffect(() => {
+    const ids = Array.from(new Set(list.map(r => r.santri_id).filter(Boolean)));
+    if (ids.length === 0) return;
+    let active = true;
+    supabase
+      .from('santri')
+      .select('id, tempat_lahir, tanggal_lahir, nama_ayah, nama_ibu, nama_wali, pekerjaan_ayah, pekerjaan_ibu, alamat_jalan, desa_kelurahan, kecamatan, kabupaten_kota, provinsi')
+      .in('id', ids)
+      .then(({ data }) => {
+        if (!active || !data) return;
+        const map: Record<string, SantriLatinMeta> = {};
+        data.forEach((row: any) => {
+          map[row.id] = row;
+        });
+        setSantriMetaMap(map);
+      });
+    return () => { active = false; };
+  }, [list.map(r => r.santri_id).join(',')]);
 
   const isBulk = list.length > 1;
   const firstRaport = list[0];
@@ -852,7 +987,7 @@ export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: P
         {(() => {
           const previewTs = formatPrintTimestamp(new Date());
           return list.map((rec, idx) =>
-            renderSingleRaportSheet(rec, paperSize, idx, idx === list.length - 1, previewTs)
+            renderSingleRaportSheet(rec, paperSize, idx, idx === list.length - 1, previewTs, santriMetaMap)
           );
         })()}
       </div>

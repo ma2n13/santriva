@@ -7,6 +7,7 @@ import {
 import { IconButton } from './IconButton';
 import { formatWhatsAppUrl } from '../../utils/phoneFormat';
 import { useDraggableModal } from '../../hooks/useDraggableModal';
+import { quotePostgrestValue } from '../../utils/security';
 
 interface Props {
   userEmailOrName: string | null;
@@ -41,10 +42,11 @@ export default function UserQuickDetailModal({
 
         // Cari di tabel pengguna
         if (userEmailOrName) {
+          const quotedQuery = quotePostgrestValue(`%${userEmailOrName.trim()}%`);
           const { data } = await supabase
             .from('pengguna')
             .select('*, master_role(nama_role)')
-            .or(`email.ilike.%${userEmailOrName}%,nama_lengkap.ilike.%${userEmailOrName}%`)
+            .or(`email.ilike.${quotedQuery},nama_lengkap.ilike.${quotedQuery}`)
             .limit(1)
             .maybeSingle();
 
@@ -76,10 +78,11 @@ export default function UserQuickDetailModal({
 
         // Cari juga di manage_users jika belum ketemu
         if (!user && userEmailOrName) {
+          const quotedQuery = quotePostgrestValue(`%${userEmailOrName.trim()}%`);
           const { data: muData } = await supabase
             .from('manage_users')
             .select('*')
-            .or(`email.ilike.%${userEmailOrName}%,nickname.ilike.%${userEmailOrName}%`)
+            .or(`email.ilike.${quotedQuery},nickname.ilike.${quotedQuery}`)
             .limit(1)
             .maybeSingle();
 

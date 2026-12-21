@@ -1,9 +1,10 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Camera, Upload, Sparkles, X, Check, AlertTriangle, Calendar,
   CheckCircle2, KeyRound, Save, RefreshCw, Image as ImageIcon
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import { getGeminiApiKey, setGeminiApiKey } from '../../lib/gemini';
 import { formatSantriName } from '../../utils/nameFormat';
 import type { Santri, Pengguna } from '../../types';
@@ -62,6 +63,13 @@ export function KbmOcrModal({
   const [activeDayIdx, setActiveDayIdx] = useState(0);
   const [applyAllDays, setApplyAllDays] = useState(false);
 
+  // Cleanup ObjectURL saat URL berubah atau komponen unmount (cegah memory leak)
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
   if (!isOpen) return null;
 
   const candidateStudents = studentsInView.length > 0 ? studentsInView : allActiveStudents;
@@ -73,7 +81,6 @@ export function KbmOcrModal({
     setOcrResult(null);
     setDays([]);
     setActiveDayIdx(0);
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
     setPreviewUrl(URL.createObjectURL(file));
   };
 
@@ -124,7 +131,7 @@ export function KbmOcrModal({
           rows: d.rows.map((r, ri) => {
             if (ri !== rowIdx) return r;
             const cur = r.hours[jam] || 'H';
-            const next: KbmStatus = cur === 'H' ? 'S' : cur === 'S' ? 'I' : cur === 'I' ? 'A' : 'H';
+            const next: KbmStatus = cur === 'H' ? 'T' : cur === 'T' ? 'S' : cur === 'S' ? 'I' : cur === 'I' ? 'A' : 'H';
             return {
               ...r,
               hours: { ...r.hours, [jam]: next }
@@ -425,11 +432,10 @@ export function KbmOcrModal({
                       <div className="flex items-center gap-2">
                         <Calendar className="w-4 h-4 text-emerald-800" />
                         <span className="font-bold text-gray-600">Tanggal Simpan:</span>
-                        <input
-                          type="date"
+                        <IndoDateInput
                           value={activeDay.date_iso}
                           onChange={e => handleChangeDayDate(activeDayIdx, e.target.value)}
-                          className="px-2 py-1 rounded-lg border border-gray-300 bg-white font-bold text-gray-800 text-xs"
+                          className="px-2 py-1 rounded-lg border border-gray-300 bg-white font-bold text-gray-800 text-xs w-[96px]"
                         />
                       </div>
 

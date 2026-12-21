@@ -98,6 +98,7 @@ export function parseUserRoles(u: any, availableRoles: any[] = []): string[] {
   // 2. Dari usulan_role (bisa koma atau JSON array)
   if (u.usulan_role) {
     const raw = String(u.usulan_role).trim();
+    let parsedFromJson = false;
     if (raw.startsWith('[') && raw.endsWith(']')) {
       try {
         const parsed = JSON.parse(raw);
@@ -106,15 +107,18 @@ export function parseUserRoles(u: any, availableRoles: any[] = []): string[] {
             const s = String(p || '').trim();
             if (s) roleSet.add(s);
           });
+          parsedFromJson = true;
         }
       } catch {
-        // fallback
+        // fallback ke pemisahan koma
       }
     }
-    raw.split(',').forEach(part => {
-      const s = part.trim();
-      if (s) roleSet.add(s);
-    });
+    if (!parsedFromJson) {
+      raw.split(',').forEach(part => {
+        const s = part.trim();
+        if (s) roleSet.add(s);
+      });
+    }
   }
 
   // 3. Dari role_id
@@ -258,7 +262,9 @@ export function parseUserRoleLabels(user: any, userRoles: string[] = []): Record
       try {
         const p = JSON.parse(arr);
         if (Array.isArray(p)) return p.map(x => String(x).trim()).filter(Boolean);
-      } catch {}
+      } catch {
+        // bukan JSON array, lanjut parse koma
+      }
       return arr.split(',').map(x => x.trim()).filter(Boolean);
     }
     return [];
@@ -299,6 +305,32 @@ export function parseUserRoleLabels(user: any, userRoles: string[] = []): Record
   });
 
   return result;
+}
+
+/**
+ * Mengecek apakah user memiliki salah satu dari target role (aman untuk akun multi-role "A • B")
+ */
+export function hasAnyRole(user: any, targetRoles: string[]): boolean {
+  if (!user || targetRoles.length === 0) return false;
+  const targetsLower = targetRoles.map(r => r.trim().toLowerCase());
+  const extracted = new Set<string>();
+
+  if (Array.isArray(user.roles)) {
+    user.roles.forEach((r: unknown) => {
+      const s = String(r || '').trim().toLowerCase();
+      if (s) extracted.add(s);
+    });
+  }
+  if (user.master_role?.nama_role) {
+    String(user.master_role.nama_role)
+      .split(/[•,]/)
+      .forEach((part: string) => {
+        const s = part.trim().toLowerCase();
+        if (s) extracted.add(s);
+      });
+  }
+
+  return targetsLower.some(t => extracted.has(t));
 }
 
 /**

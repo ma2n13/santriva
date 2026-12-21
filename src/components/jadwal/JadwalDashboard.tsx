@@ -4,7 +4,7 @@ import {
   RotateCcw, Search, AlertTriangle, 
   UserCheck, FileText, GraduationCap, 
   AlertCircle, FileSpreadsheet, Sparkles, MessageSquare,
-  Edit3, X, CheckCircle2, History
+  Edit3, X, CheckCircle2, History, Printer
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { 
@@ -46,6 +46,7 @@ import AiSchedulePlannerModal from './AiSchedulePlannerModal';
 import TeacherUserSyncModal from './TeacherUserSyncModal';
 import UserQuickDetailModal from '../common/UserQuickDetailModal';
 import { JadwalHistoryModal } from './JadwalHistoryModal';
+import JurnalKelasPrintModal from './JurnalKelasPrintModal';
 import {
   ensureInitialJadwalVersion,
   recordJadwalVersionSnapshot,
@@ -86,6 +87,7 @@ export default function JadwalDashboard({ currentUser }: Props) {
   const [selectedUserDetail, setSelectedUserDetail] = useState<{ emailOrName: string; teacherCode?: string } | null>(null);
   const [isConflictsModalOpen, setIsConflictsModalOpen] = useState<boolean>(false);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
+  const [isJurnalPrintModalOpen, setIsJurnalPrintModalOpen] = useState<boolean>(false);
   const [versionLogs, setVersionLogs] = useState<JadwalVersionEntry[]>([]);
 
   // Data Beban Mengajar State
@@ -432,6 +434,14 @@ export default function JadwalDashboard({ currentUser }: Props) {
               label="Ekspor PDF Resmi (Cetak A4)"
               title="Cetak jadwal resmi dokumen PDF (A4 Landscape)"
               variant="dark"
+              tooltip={true}
+            />
+            <IconButton
+              onClick={() => setIsJurnalPrintModalOpen(true)}
+              icon={<Printer className="w-4 h-4" />}
+              label="Cetak Jurnal Kelas F4 (2 Hari/Halaman)"
+              title="Cetak Jurnal Mengajar Kelas sesuai Jadwal Pelajaran (Kertas F4, 2 hari per halaman)"
+              variant="sky"
               tooltip={true}
             />
             <IconButton
@@ -1367,6 +1377,13 @@ export default function JadwalDashboard({ currentUser }: Props) {
           </div>
         </div>
       )}
+      {/* Modal Cetak Jurnal Kelas F4 (2 Hari per Halaman) */}
+      <JurnalKelasPrintModal
+        isOpen={isJurnalPrintModalOpen}
+        onClose={() => setIsJurnalPrintModalOpen(false)}
+        slots={slots}
+        tahunAjaran={tahunAjaran}
+      />
     </div>
   );
 }

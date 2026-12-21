@@ -6,7 +6,7 @@ export const formatDateFull = (dateStr?: string | null): string => {
   if (!dateStr) return '-';
   try {
     const date = parseISO(dateStr);
-    return isValid(date) ? format(date, 'EEEE, d MMMM yyyy', { locale: id }) : '-';
+    return isValid(date) ? format(date, 'EEEE, dd MMMM yyyy', { locale: id }) : '-';
   } catch {
     return dateStr;
   }
@@ -16,7 +16,7 @@ export const formatDateShort = (dateStr?: string | null): string => {
   if (!dateStr) return '-';
   try {
     const date = parseISO(dateStr);
-    return isValid(date) ? format(date, 'EEE, d MMM yyyy', { locale: id }) : '-';
+    return isValid(date) ? format(date, 'dd/MM/yyyy', { locale: id }) : '-';
   } catch {
     return dateStr;
   }

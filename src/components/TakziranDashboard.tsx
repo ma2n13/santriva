@@ -4,7 +4,7 @@ import {
   PenTool, History, Settings, Search, CheckCircle, 
   Save, Plus, Trash2, ShieldAlert, AlertCircle, 
   BarChart3, ArrowUpDown, Tag, Edit3, X, Check,
-  RefreshCw, Database, CopyCheck, CheckSquare
+  RefreshCw, CopyCheck, CheckSquare
 } from 'lucide-react';
 import AiWaMessageModal from './AiWaMessageModal';
 import TopViolators from './takziran/TopViolators';
@@ -14,7 +14,8 @@ import LegacySyncModal from './takziran/LegacySyncModal';
 import DuplicateReviewModal from './DuplicateReviewModal';
 import { formatSantriName } from '../utils/nameFormat';
 import { IconButton } from './common/IconButton';
-import { getUserLabelsForRole } from '../utils/roleUtils';
+import { IndoDateInput } from './common/IndoDateInput';
+import { getUserLabelsForRole, hasAnyRole } from '../utils/roleUtils';
 import {
   SANTRI_TAG_GROUPS,
   type SantriTagGroupKey,
@@ -133,20 +134,38 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
     setTimeout(() => setNotification(null), 3500);
   }, []);
 
-  // Fetch Semua Data Utama
+  // Fetch Semua Data Utama (dengan paginasi .range() agar data >1.000 baris tidak terpotong diam-diam)
   const fetchAllData = useCallback(async () => {
     try {
-      const [jenisRes, santriRes, logsRes, catatanRes, prestasiRes] = await Promise.all([
+      const fetchPagedLogs = async () => {
+        const collected: any[] = [];
+        const pageSize = 1000;
+        const maxRows = 5000;
+        for (let from = 0; from < maxRows; from += pageSize) {
+          const { data, error } = await supabase
+            .from('log_pelanggaran')
+            .select('*, santri(id, nama_lengkap, kelas, asrama), master_jenis(id, nama)')
+            .order('tgl_melanggar', { ascending: false })
+            .range(from, from + pageSize - 1);
+          if (error) throw error;
+          if (!data || data.length === 0) break;
+          collected.push(...data);
+          if (data.length < pageSize) break;
+        }
+        return collected;
+      };
+
+      const [jenisRes, santriRes, logsData, catatanRes, prestasiRes] = await Promise.all([
         supabase.from('master_jenis').select('*').order('nama'),
-        supabase.from('santri').select('id, kode_unik, nama_lengkap, kelas, asrama, no_hp_wali, status').eq('status', 'Aktif').order('nama_lengkap'),
-        supabase.from('log_pelanggaran').select('*, santri(id, nama_lengkap, kelas, asrama), master_jenis(id, nama)').order('tgl_melanggar', { ascending: false }),
-        supabase.from('santri_catatan').select('*').order('created_at', { ascending: false }),
-        supabase.from('santri_prestasi').select('*').order('created_at', { ascending: false })
+        supabase.from('santri').select('id, kode_unik, nama_lengkap, kelas, asrama, no_hp_wali, status').eq('status', 'Aktif').order('nama_lengkap').limit(2000),
+        fetchPagedLogs(),
+        supabase.from('santri_catatan').select('*').order('created_at', { ascending: false }).limit(2000),
+        supabase.from('santri_prestasi').select('*').order('created_at', { ascending: false }).limit(2000)
       ]);
 
       setJenisList(jenisRes.data || []);
       setSantriList(santriRes.data || []);
-      setAllLogs(logsRes.data || []);
+      setAllLogs(logsData);
       setCatatanList(catatanRes.data || []);
       setPrestasiList(prestasiRes.data || []);
     } catch (err: any) {
@@ -159,30 +178,31 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   useEffect(() => {
     fetchAllData();
 
-    // Supabase Realtime channel
+    // Debounce realtime events agar tidak memicu query storm saat input massal
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        fetchAllData();
+      }, 800);
+    };
+
     const channel = supabase.channel('takziran_realtime')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'log_pelanggaran' }, () => {
-        fetchAllData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'santri_catatan' }, () => {
-        fetchAllData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'santri_prestasi' }, () => {
-        fetchAllData();
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'master_jenis' }, () => {
-        fetchAllData();
-      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'log_pelanggaran' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'santri_catatan' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'santri_prestasi' }, scheduleRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'master_jenis' }, scheduleRefresh)
       .subscribe();
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
   }, [fetchAllData]);
 
-  // Petugas & Admin identification
+  // Petugas & Admin identification (mendukung akun multi-role seperti "Super Admin • Guru")
   const currentUserName = currentUser?.nama_lengkap || 'Pengurus';
-  const isAdmin = currentUser?.master_role?.nama_role === 'Super Admin' || currentUser?.master_role?.permissions?.includes('kelola_pengguna') || false;
+  const isAdmin = hasAnyRole(currentUser, ['Super Admin', 'Admin']) || currentUser?.master_role?.permissions?.includes('kelola_pengguna') || false;
   const canDelete = isAdmin || canInput;
   const canTazir = true;
 
@@ -975,8 +995,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
 
                   {/* Tanggal */}
                   <div className="relative">
-                    <input
-                      type="date"
+                    <IndoDateInput
                       value={formData.tgl_melanggar}
                       onChange={e => setFormData(p => ({ ...p, tgl_melanggar: e.target.value }))}
                       className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 transition-all cursor-pointer"
@@ -1015,7 +1034,9 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                       <button
                         type="button"
                         onClick={() => setInputSearchQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-red-500 font-bold text-xs"
+                        title="Hapus pencarian santri"
+                        aria-label="Hapus pencarian santri"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-red-600 font-bold text-xs"
                       >
                         ✕
                       </button>
@@ -1108,8 +1129,11 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                       />
                       {searchQuery && (
                         <button
+                          type="button"
                           onClick={() => setSearchQuery('')}
-                          className="absolute right-3.5 top-2.5 text-gray-400 hover:text-red-500 font-bold text-xs"
+                          title="Hapus pencarian riwayat"
+                          aria-label="Hapus pencarian riwayat"
+                          className="absolute right-2.5 top-2 p-1 text-slate-500 hover:text-red-600 font-bold text-xs"
                         >
                           ✕
                         </button>
@@ -1232,58 +1256,6 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
             {/* ============================================================== */}
             {activeTab === 'pengaturan' && (
               <div className="max-w-3xl mx-auto space-y-4">
-                {/* KARTU SINKRONISASI LEGACY SANTRI-APP (RINGKAS & SEJAJAR) */}
-                <div className="bg-gradient-to-br from-emerald-950 via-emerald-900 to-[#021812] text-white px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl shadow-md border border-emerald-800 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="p-2 bg-amber-400/20 text-amber-300 rounded-xl border border-amber-400/30 shrink-0">
-                      <Database className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-extrabold text-xs sm:text-sm text-white tracking-wide leading-snug">
-                        Sinkronisasi Data dari santri-app
-                      </h3>
-                      <p className="text-[11px] sm:text-xs text-emerald-200/80 leading-snug mt-0.5">
-                        Pindahkan 9.380 riwayat takziran, tandai 120 santri aktif, dan salin seluruh label/tag
-                      </p>
-                    </div>
-                  </div>
-                  <div className="shrink-0">
-                    <IconButton
-                      onClick={() => setShowSyncModal(true)}
-                      label="Buka Panel Sinkronisasi"
-                      icon={<RefreshCw className="w-4 h-4" />}
-                      variant="gradient-amber"
-                      size="md"
-                    />
-                  </div>
-                </div>
-
-                {/* KARTU REVIEW DUPLIKAT & STANDARISASI FORMAT NAMA (RINGKAS & SEJAJAR) */}
-                <div className="bg-gradient-to-br from-[#0c2b22] via-[#083a2d] to-[#042018] text-white px-4 py-3.5 sm:px-5 sm:py-4 rounded-2xl shadow-md border border-emerald-700/60 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="p-2 bg-emerald-400/20 text-emerald-300 rounded-xl border border-emerald-400/30 shrink-0">
-                      <CopyCheck className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="font-extrabold text-xs sm:text-sm text-white tracking-wide leading-snug">
-                        Pemeriksaan Duplikat &amp; Standarisasi Format Nama
-                      </h3>
-                      <p className="text-[11px] sm:text-xs text-emerald-200/80 leading-snug mt-0.5">
-                        Cari nama dobel, gabungkan riwayat absensi santri, dan ubah massal seluruh nama database menjadi Title Case (Ahmad Said).
-                      </p>
-                    </div>
-                  </div>
-                  <div className="shrink-0">
-                    <IconButton
-                      onClick={() => setShowDuplicateModal(true)}
-                      label="Review Duplikat & Format"
-                      icon={<CopyCheck className="w-4 h-4 text-emerald-400" />}
-                      variant="gradient-emerald"
-                      size="md"
-                    />
-                  </div>
-                </div>
-
                 {/* TAMBAH JENIS KEGIATAN BARU */}
                 <div className="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-gray-200">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3.5">

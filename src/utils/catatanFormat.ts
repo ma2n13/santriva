@@ -88,25 +88,108 @@ export function serializeCatatanPayload(content: string, visibility: NoteVisibil
 }
 
 /**
- * Sanitizer sederhana tanpa dependensi eksternal untuk mencegah XSS
- * Menghapus tag script, iframe, object, embed, style, event handler (on*), dan javascript: pseudo-protocol
- * sembari mempertahankan tag format HTML standar (b, i, u, p, br, ul, ol, li, span, dll.)
+ * Menggabungkan dua payload catatan santri (saat merge duplikat) tanpa merusak struktur JSON v2.
+ */
+export function mergeDualCatatanPayloads(rawList: Array<string | null | undefined>): string {
+  const internalParts: string[] = [];
+  const publicParts: string[] = [];
+
+  rawList.forEach((raw) => {
+    const parsed = parseDualCatatanPayload(raw);
+    if (isHtmlNonEmpty(parsed.internal)) {
+      const cleanInt = sanitizeHtml(parsed.internal).trim();
+      if (cleanInt && !internalParts.includes(cleanInt)) internalParts.push(cleanInt);
+    }
+    if (isHtmlNonEmpty(parsed.public)) {
+      const cleanPub = sanitizeHtml(parsed.public).trim();
+      if (cleanPub && !publicParts.includes(cleanPub)) publicParts.push(cleanPub);
+    }
+  });
+
+  return serializeDualCatatanPayload(
+    internalParts.join('<br/><hr/>'),
+    publicParts.join('<br/>')
+  );
+}
+
+const ALLOWED_HTML_TAGS = new Set([
+  'b', 'strong', 'i', 'em', 'u', 'br', 'p', 'div', 'span', 'ul', 'ol', 'li', 'hr', 'font'
+]);
+
+const SAFE_CSS_COLOR_RE = /^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-z]{3,20})$/i;
+
+function sanitizeDomNode(node: Node, outDoc: Document): Node | null {
+  if (node.nodeType === Node.TEXT_NODE) {
+    return outDoc.createTextNode(node.textContent || '');
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) {
+    return null;
+  }
+
+  const el = node as HTMLElement;
+  const tag = el.tagName.toLowerCase();
+
+  // Buang elemen berbahaya beserta seluruh isinya
+  if (['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'form', 'input', 'button', 'textarea', 'select', 'link', 'meta', 'base', 'template', 'noscript'].includes(tag)) {
+    return null;
+  }
+
+  // Tag tidak di-allowlist: pertahankan hanya children teks/format yang aman
+  if (!ALLOWED_HTML_TAGS.has(tag)) {
+    const frag = outDoc.createDocumentFragment();
+    Array.from(el.childNodes).forEach((child) => {
+      const cleanChild = sanitizeDomNode(child, outDoc);
+      if (cleanChild) frag.appendChild(cleanChild);
+    });
+    return frag;
+  }
+
+  const cleanEl = outDoc.createElement(tag === 'font' ? 'span' : tag);
+
+  // Hanya izinkan warna teks tervalidasi dari style atau atribut color lama (execCommand foreColor)
+  const rawColor = el.style?.color?.trim() || (tag === 'font' ? el.getAttribute('color')?.trim() : '') || '';
+  if (rawColor && SAFE_CSS_COLOR_RE.test(rawColor)) {
+    cleanEl.style.color = rawColor;
+  }
+
+  Array.from(el.childNodes).forEach((child) => {
+    const cleanChild = sanitizeDomNode(child, outDoc);
+    if (cleanChild) cleanEl.appendChild(cleanChild);
+  });
+
+  return cleanEl;
+}
+
+/**
+ * Sanitizer HTML berbasis DOMParser dengan allowlist tag & properti ketat untuk mencegah XSS.
+ * Tidak dapat di-bypass oleh teknik slash-attribute (<img/onerror=...>), entitas HTML, atau tag bersarang.
  */
 export function sanitizeHtml(html: string | null | undefined): string {
   if (!html) return '';
-  let clean = html;
-  // Hapus tag script, style, iframe, object, embed beserta isinya
-  clean = clean.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
-  clean = clean.replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '');
-  clean = clean.replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '');
-  clean = clean.replace(/<object\b[^<]*(?:(?!<\/object>)<[^<]*)*<\/object>/gi, '');
-  clean = clean.replace(/<embed\b[^<]*(?:(?!<\/embed>)<[^<]*)*<\/embed>/gi, '');
 
-  // Hapus atribut event handler berbahaya (onclick, onerror, onload, onmouseover, dll)
-  clean = clean.replace(/\s+on[a-z]+(?:\s*=\s*(?:'[^']*'|"[^"]*"|[^\s>]+))?/gi, '');
+  if (typeof window !== 'undefined' && typeof DOMParser !== 'undefined') {
+    try {
+      const parser = new DOMParser();
+      const parsedDoc = parser.parseFromString(html, 'text/html');
+      const outDoc = document.implementation.createHTMLDocument('');
+      const container = outDoc.createElement('div');
 
-  // Hapus skema javascript:, vbscript:, data: dalam link/resource
-  clean = clean.replace(/(href|src)\s*=\s*(['"]?)\s*(?:javascript|vbscript|data):[^\s'">]*\2/gi, '$1="#"');
+      Array.from(parsedDoc.body.childNodes).forEach((child) => {
+        const cleanChild = sanitizeDomNode(child, outDoc);
+        if (cleanChild) container.appendChild(cleanChild);
+      });
 
-  return clean;
+      return container.innerHTML;
+    } catch {
+      // Fallback text-only jika DOMParser gagal
+    }
+  }
+
+  // Fallback non-DOM: escape seluruh HTML agar tetap 100% aman
+  return html
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }

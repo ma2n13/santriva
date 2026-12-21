@@ -1,5 +1,6 @@
 import { supabase } from '../lib/supabase';
 import { srcSupabase } from './legacySyncService';
+import { quotePostgrestValue } from '../utils/security';
 
 export interface UserActivityRecord {
   id: string;
@@ -65,8 +66,13 @@ export async function fetchUserActivities(user: {
   // 1. Ambil dari tabel log_pelanggaran (Absensi & Takziran santri)
   try {
     const searchFilter = searchTerms
-      .map(term => `input_by.ilike.%${term}%,tazir_by.ilike.%${term}%`)
+      .map(term => {
+        const quoted = quotePostgrestValue(`%${term}%`);
+        return `input_by.ilike.${quoted},tazir_by.ilike.${quoted}`;
+      })
       .join(',');
+
+    if (!searchFilter) throw new Error('Empty search terms');
 
     const { data: logs } = await supabase
       .from('log_pelanggaran')
@@ -113,27 +119,29 @@ export async function fetchUserActivities(user: {
   // 2. Ambil dari tabel perizinan_pulang
   try {
     const searchFilter = searchTerms
-      .map(term => `created_by.ilike.%${term}%`)
+      .map(term => `created_by.ilike.${quotePostgrestValue(`%${term}%`)}`)
       .join(',');
 
-    const { data: perizinan } = await supabase
-      .from('perizinan_pulang')
-      .select('*')
-      .or(searchFilter)
-      .order('created_at', { ascending: false })
-      .limit(40);
+    if (searchFilter) {
+      const { data: perizinan } = await supabase
+        .from('perizinan_pulang')
+        .select('*')
+        .or(searchFilter)
+        .order('created_at', { ascending: false })
+        .limit(40);
 
-    if (perizinan && perizinan.length > 0) {
-      perizinan.forEach((p: any) => {
-        activities.push({
-          id: `pz-${p.id}`,
-          timestamp: p.created_at || new Date().toISOString(),
-          type: 'perizinan',
-          action: 'Mencatat Perizinan Pulang Santri',
-          detail: `Santri: ${p.santri_nama} | Status: ${p.status} | Pulang: ${p.tgl_pulang} s/d Rencana: ${p.rencana_kembali || '-'}${p.alasan ? ` (Alasan: ${p.alasan})` : ''}`,
-          badgeLabel: 'Perizinan'
+      if (perizinan && perizinan.length > 0) {
+        perizinan.forEach((p: any) => {
+          activities.push({
+            id: `pz-${p.id}`,
+            timestamp: p.created_at || new Date().toISOString(),
+            type: 'perizinan',
+            action: 'Mencatat Perizinan Pulang Santri',
+            detail: `Santri: ${p.santri_nama} | Status: ${p.status} | Pulang: ${p.tgl_pulang} s/d Rencana: ${p.rencana_kembali || '-'}${p.alasan ? ` (Alasan: ${p.alasan})` : ''}`,
+            badgeLabel: 'Perizinan'
+          });
         });
-      });
+      }
     }
   } catch (err) {
     console.warn('Gagal memuat perizinan_pulang:', err);
@@ -141,12 +149,18 @@ export async function fetchUserActivities(user: {
 
   // 3. Ambil dari user_activity_logs Santriva jika tabel sudah tersedia
   try {
-    const { data: userLogs } = await supabase
-      .from('user_activity_logs')
-      .select('*')
-      .or(`email.eq.${user.email},user_name.ilike.%${primarySearch}%`)
-      .order('created_at', { ascending: false })
-      .limit(40);
+    const orParts: string[] = [];
+    if (user.email) orParts.push(`email.eq.${quotePostgrestValue(user.email)}`);
+    if (primarySearch) orParts.push(`user_name.ilike.${quotePostgrestValue(`%${primarySearch}%`)}`);
+
+    const { data: userLogs } = orParts.length > 0
+      ? await supabase
+          .from('user_activity_logs')
+          .select('*')
+          .or(orParts.join(','))
+          .order('created_at', { ascending: false })
+          .limit(40)
+      : { data: [] };
 
     if (userLogs && userLogs.length > 0) {
       userLogs.forEach((ul: any) => {

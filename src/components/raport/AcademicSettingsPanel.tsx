@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import {
-  Calendar, Save, CheckCircle2, Languages, Sparkles, RefreshCw, Clock, Search
+  Calendar, Save, CheckCircle2, Languages, Sparkles, RefreshCw, Clock, Search, Award
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import type { SemesterType } from '../../types/raport';
 import {
   getSemesterPeriodConfig,
@@ -171,8 +172,7 @@ export function AcademicSettingsPanel({
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Tanggal Mulai Semester
               </label>
-              <input
-                type="date"
+              <IndoDateInput
                 value={config.periode_mulai}
                 onChange={(e) => setConfig(prev => ({ ...prev, periode_mulai: e.target.value }))}
                 className="w-full text-xs sm:text-sm font-bold px-3 py-2 rounded-xl border border-sky-300 bg-white outline-none focus:ring-2 focus:ring-sky-500"
@@ -182,8 +182,7 @@ export function AcademicSettingsPanel({
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Tanggal Selesai Semester
               </label>
-              <input
-                type="date"
+              <IndoDateInput
                 value={config.periode_selesai}
                 onChange={(e) => setConfig(prev => ({ ...prev, periode_selesai: e.target.value }))}
                 className="w-full text-xs sm:text-sm font-bold px-3 py-2 rounded-xl border border-sky-300 bg-white outline-none focus:ring-2 focus:ring-sky-500"
@@ -203,8 +202,7 @@ export function AcademicSettingsPanel({
               <label className="block text-[11px] font-bold text-slate-700 mb-1">
                 Pilih Tanggal Pembagian Raport
               </label>
-              <input
-                type="date"
+              <IndoDateInput
                 value={config.tanggal_raport_iso}
                 onChange={(e) => handleDateIsoChange(e.target.value)}
                 className="w-full text-xs sm:text-sm font-bold px-3 py-2 rounded-xl border border-emerald-300 bg-white outline-none focus:ring-2 focus:ring-emerald-500"
@@ -258,13 +256,50 @@ export function AcademicSettingsPanel({
               )}
               <IconButton
                 icon={saving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                label={saving ? 'Menyimpan...' : 'Simpan Periode & Penanggalan Raport'}
+                label={saving ? 'Menyimpan...' : 'Simpan Periode, KKM & Penanggalan Raport'}
                 variant="emerald"
                 size="md"
                 disabled={saving}
                 onClick={handleSaveConfig}
               />
             </div>
+          </div>
+        </div>
+
+        {/* PENENTUAN NILAI KKM (ADMIN & WAKA KURIKULUM) */}
+        <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-950 uppercase tracking-wide">
+              <Award className="w-4 h-4 text-amber-700" />
+              3. Kriteria Ketuntasan Minimal (KKM) — Semester {semester} ({tahunAjaran})
+            </div>
+            <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full">
+              Akses: Admin &amp; Waka Kurikulum
+            </span>
+          </div>
+          <p className="text-[11px] text-amber-900">
+            Satu nilai KKM berlaku untuk <strong>seluruh mata pelajaran</strong>. Nilai ini otomatis tampil sebagai pengumuman pada modul Input Nilai Guru Mapel, memicu konfirmasi saat ada nilai di bawah KKM, serta menandai nilai merah di Raport PDF.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="w-44">
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Nilai KKM (Semua Pelajaran)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={config.kkm_default ?? 70}
+                onChange={(e) => {
+                  const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                  setConfig(prev => ({ ...prev, kkm_default: val, kkm_per_mapel: {} }));
+                }}
+                className="w-full text-sm font-black text-center px-3 py-2 rounded-xl border border-amber-300 bg-white outline-none focus:ring-2 focus:ring-amber-500 text-amber-950"
+              />
+            </div>
+            <p className="text-[11px] text-slate-600 flex-1 min-w-[200px]">
+              Nilai KKM aktif: <strong>{config.kkm_default ?? 70}</strong> untuk semua pelajaran. Klik tombol Simpan di atas untuk menerapkan ke seluruh sistem.
+            </p>
           </div>
         </div>
       </div>
@@ -310,8 +345,8 @@ export function AcademicSettingsPanel({
           </div>
         </div>
 
-        <div className="max-h-80 overflow-y-auto border border-slate-200 rounded-2xl">
-          <table className="w-full text-left border-collapse text-xs">
+        <div className="max-h-80 overflow-auto border border-slate-200 rounded-2xl">
+          <table className="w-full min-w-[520px] text-left border-collapse text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10">
               <tr>
                 <th className="py-2.5 px-3 w-10 text-center">No</th>

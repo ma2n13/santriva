@@ -156,8 +156,8 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
 
         {/* TABEL NAMA SANTRI */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          <div className="border border-slate-200 rounded-2xl overflow-hidden">
-            <table className="w-full text-left border-collapse text-xs sm:text-sm">
+          <div className="border border-slate-200 rounded-2xl overflow-x-auto">
+            <table className="w-full min-w-[560px] text-left border-collapse text-xs sm:text-sm">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
                 <tr>
                   <th className="py-2.5 px-3 text-center w-10">No</th>

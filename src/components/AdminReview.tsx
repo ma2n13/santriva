@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
-import { CheckCircle, XCircle, ArrowLeft, Clock, Eye, Edit3, AlertTriangle } from 'lucide-react';
+import { CheckCircle, XCircle, ArrowLeft, Clock, Eye, Edit3, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { formatSantriName } from '../utils/nameFormat';
+import { formatDateShortID } from '../utils/dateFormat';
+import { generateKodeUnik } from '../utils/kodeUnik';
 import { IconButton, IconButtonLink } from './common/IconButton';
+import AdminPengaduanPanel from './portal/AdminPengaduanPanel';
 
 // Mendefinisikan urutan dan ejaan label yang benar, termasuk huruf kapital untuk singkatan
 const REVIEW_FIELDS = [
@@ -39,7 +42,8 @@ const REVIEW_FIELDS = [
   { key: 'catatan', label: 'Catatan Khusus' }
 ];
 
-export default function AdminReview() {
+export default function AdminReview({ currentUser }: { currentUser?: any }) {
+  const [activeTab, setActiveTab] = useState<'pengajuan' | 'pengaduan'>('pengajuan');
   const [pengajuanList, setPengajuanList] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedItem, setSelectedItem] = useState<any>(null);
@@ -50,8 +54,8 @@ export default function AdminReview() {
 
   const fetchData = async () => {
     setLoading(true);
-    const { data } = await supabase.from('pengajuan_santri')
-      .select('*').eq('status_pengajuan', 'Menunggu').order('created_at', { ascending: false });
+      const { data } = await supabase.from('pengajuan_santri')
+      .select('*').eq('status_pengajuan', 'Menunggu').neq('jenis_pengajuan', 'Pengaduan').order('created_at', { ascending: false });
     setPengajuanList(data || []);
     setLoading(false);
   };
@@ -118,7 +122,7 @@ export default function AdminReview() {
         if (isMissingRpc) {
           console.warn("RPC approve_santri_submission belum terpasang, menjalankan mutasi fallback...");
           if (selectedItem.jenis_pengajuan === 'Baru') {
-            const kodeBaru = 'STR-' + Math.random().toString(36).substring(2, 8).toUpperCase() + Date.now().toString(36).slice(-3);
+            const kodeBaru = generateKodeUnik();
             const payload = { ...finalData, kode_unik: kodeBaru, status_sinkronisasi: 'Belum Sinkron' };
             const { error: insErr } = await supabase.from('santri').insert([payload]);
             if (insErr) throw new Error(insErr.message);
@@ -195,12 +199,36 @@ export default function AdminReview() {
 
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 ui-card min-h-screen page-enter">
-      <div className="flex items-center gap-3 border-b border-slate-100 pb-4 mb-6">
-        <IconButtonLink to="/" label="Kembali" icon={<ArrowLeft className="w-5 h-5"/>} variant="gray" size="sm" />
-        <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Review Pengajuan Data</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-6">
+        <div className="flex items-center gap-3">
+          <IconButtonLink to="/" label="Kembali" icon={<ArrowLeft className="w-5 h-5"/>} variant="gray" size="sm" />
+          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Review Pengajuan &amp; Pengaduan</h2>
+        </div>
+        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveTab('pengajuan')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
+              activeTab === 'pengajuan' ? 'bg-emerald-800 text-white shadow-xs' : 'text-slate-600 hover:bg-white'
+            }`}
+          >
+            Pengajuan Data ({pengajuanList.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('pengaduan')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5 ${
+              activeTab === 'pengaduan' ? 'bg-rose-700 text-white shadow-xs' : 'text-slate-600 hover:bg-white'
+            }`}
+          >
+            <ShieldAlert className="w-3.5 h-3.5" /> Pengaduan Wali
+          </button>
+        </div>
       </div>
 
-      {loading ? <div className="ui-empty"><div className="w-8 h-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" /><p className="text-sm font-medium">Memuat antrean pengajuan...</p></div> : (
+      {activeTab === 'pengaduan' ? (
+        <AdminPengaduanPanel currentUser={currentUser} />
+      ) : loading ? <div className="ui-empty"><div className="w-8 h-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" /><p className="text-sm font-medium">Memuat antrean pengajuan...</p></div> : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           
           {/* Daftar Tunggu (Kiri) */}
@@ -214,14 +242,17 @@ export default function AdminReview() {
             {pengajuanList.map((p) => (
               <div 
                 key={p.id} 
+                role="button"
+                tabIndex={0}
                 onClick={() => handleSelectItem(p)} 
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectItem(p); } }}
                 className={`p-4 rounded-2xl cursor-pointer border transition-all ${selectedItem?.id === p.id ? 'bg-emerald-50 border-emerald-400 shadow-soft ring-2 ring-emerald-500/20' : 'bg-white border-slate-200/80 hover:bg-slate-50 hover:border-emerald-200 hover:shadow-soft'}`}
               >
                 <div className="flex justify-between items-start mb-2">
                   <span className={`ui-badge ${p.jenis_pengajuan === 'Baru' ? 'ui-badge-emerald' : 'ui-badge-amber'}`}>
                     {p.jenis_pengajuan}
                   </span>
-                  <span className="text-xs text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3"/> {new Date(p.created_at).toLocaleDateString()}</span>
+                  <span className="text-xs text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3"/> {formatDateShortID(p.created_at)}</span>
                 </div>
                 <h4 className="font-bold text-slate-900 text-sm">
                   {p.data_pengajuan?.nama_lengkap ? formatSantriName(p.data_pengajuan.nama_lengkap) : '(Tanpa Nama)'}

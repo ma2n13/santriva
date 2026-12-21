@@ -76,6 +76,11 @@ export interface RaportSemesterRecord {
   nisn: string | null;
   asrama: string | null;
   kode_unik?: string | null;
+  tempat_lahir?: string | null;
+  tanggal_lahir?: string | null;
+  nama_orangtua_wali?: string | null;
+  alamat_lengkap?: string | null;
+  pekerjaan_orangtua?: string | null;
 
   nilai_items: NilaiMapelItem[];
   total_nilai: number;

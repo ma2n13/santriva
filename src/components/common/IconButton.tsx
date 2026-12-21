@@ -1,9 +1,10 @@
 import React, { forwardRef } from 'react';
 import { Link, type LinkProps } from 'react-router-dom';
-import { Check, X, Trash2, Send, Download, Plus, Edit3, RefreshCw, CircleDot } from 'lucide-react';
+import { Check, X, Trash2, Send, Download, Plus, Edit3, RefreshCw, CircleDot, Loader2 } from 'lucide-react';
 
 function resolveFallbackIcon(label: string, iconClass: string): React.ReactNode {
   const l = (label || '').toLowerCase();
+  if (/(menyimpan|memproses|memuat|mengirim|loading|sinkronisasi\.\.\.)/.test(l)) return <Loader2 className={`${iconClass} animate-spin`} />;
   if (/(batal|tutup|close|cancel|reset|kosongkan|bersih)/.test(l)) return <X className={iconClass} />;
   if (/(hapus|delete|buang)/.test(l)) return <Trash2 className={iconClass} />;
   if (/(simpan|save|setuju|konfirmasi|ok|terapkan|lanjut)/.test(l)) return <Check className={iconClass} />;
@@ -38,14 +39,14 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   gray: 'bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 hover:border-slate-300 shadow-xs',
   dark: 'bg-gradient-to-b from-slate-800 to-slate-900 hover:from-slate-900 hover:to-black text-white shadow-sm shadow-slate-900/20',
   ghost: 'text-slate-500 hover:text-slate-900 hover:bg-slate-100',
-  'gradient-emerald': 'bg-gradient-to-r from-emerald-500/20 to-teal-600/30 hover:from-emerald-500/30 hover:to-teal-600/40 text-emerald-300 border border-emerald-400/40 shadow-xs',
-  'gradient-amber': 'bg-gradient-to-r from-amber-500/20 to-amber-600/30 hover:from-amber-500/30 hover:to-amber-600/40 text-amber-300 border border-amber-400/40 shadow-xs',
-  whatsapp: 'bg-[#25D366] hover:bg-[#20ba59] active:bg-[#1caa4f] text-white shadow-xs border border-emerald-400/30'
+  'gradient-emerald': 'bg-gradient-to-r from-emerald-100 to-teal-100 hover:from-emerald-200 hover:to-teal-200 text-emerald-900 border border-emerald-300 shadow-xs',
+  'gradient-amber': 'bg-gradient-to-r from-amber-100 to-amber-200 hover:from-amber-200 hover:to-amber-300 text-amber-950 border border-amber-300 shadow-xs',
+  whatsapp: 'bg-[#128C7E] hover:bg-[#0e7468] active:bg-[#0b5e54] text-white shadow-xs border border-emerald-700/30'
 };
 
 const SIZE_CLASSES: Record<ButtonSize, { btn: string; icon: string }> = {
-  sm: { btn: 'p-1.5 min-h-[32px] min-w-[32px] rounded-lg text-xs', icon: 'w-3.5 h-3.5' },
-  md: { btn: 'p-2 min-h-[38px] min-w-[38px] rounded-xl text-xs sm:text-sm', icon: 'w-4 h-4' },
+  sm: { btn: 'p-2 sm:p-1.5 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-xs', icon: 'w-4 h-4 sm:w-3.5 sm:h-3.5' },
+  md: { btn: 'p-2.5 sm:p-2 min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs sm:text-sm', icon: 'w-4 h-4' },
   lg: { btn: 'p-2.5 min-h-[44px] min-w-[44px] rounded-2xl text-sm font-bold', icon: 'w-5 h-5' }
 };
 
@@ -75,14 +76,16 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
   size = 'md',
   badge,
   badgeColor = 'bg-red-500',
-  labelMode = 'icon-only',
-  iconOnly = true,
-  solid = false,
-  tooltip = false,
+  labelMode: _labelMode = 'icon-only',
+  iconOnly: _iconOnly = true,
+  solid: _solid = false,
+  tooltip: _tooltip = false,
   className = '',
   disabled,
+  type = 'button',
   ...rest
 }, ref) => {
+  void _labelMode; void _iconOnly; void _solid; void _tooltip;
   const currentSize = SIZE_CLASSES[size];
   const variantClass = VARIANT_CLASSES[variant];
   const resolvedIcon = icon ?? resolveFallbackIcon(label, currentSize.icon);
@@ -90,6 +93,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
   return (
     <button
       ref={ref}
+      type={type}
       title={label}
       aria-label={label}
       disabled={disabled}
@@ -134,13 +138,14 @@ export const IconButtonLink = forwardRef<HTMLAnchorElement, IconButtonLinkProps>
   size = 'md',
   badge,
   badgeColor = 'bg-red-500',
-  labelMode = 'icon-only',
-  iconOnly = true,
-  solid = false,
-  tooltip = false,
+  labelMode: _labelMode = 'icon-only',
+  iconOnly: _iconOnly = true,
+  solid: _solid = false,
+  tooltip: _tooltip = false,
   className = '',
   ...rest
 }, ref) => {
+  void _labelMode; void _iconOnly; void _solid; void _tooltip;
   const currentSize = SIZE_CLASSES[size];
   const variantClass = VARIANT_CLASSES[variant];
   const resolvedIcon = icon ?? resolveFallbackIcon(label, currentSize.icon);

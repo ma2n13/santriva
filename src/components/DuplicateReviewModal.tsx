@@ -23,21 +23,9 @@ interface DuplicateReviewModalProps {
   onDataChanged: () => void;
 }
 
-const formatDateDisplay = (val: string | null | undefined) => {
-  if (!val) return '-';
-  if (val.includes('T')) {
-    const [datePart] = val.split('T');
-    const [y, m, d] = datePart.split('-');
-    if (y && m && d) return `${d}/${m}/${y}`;
-  }
-  if (val.includes('-')) {
-    const parts = val.split('-');
-    if (parts.length === 3 && parts[0].length === 4) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-  }
-  return val;
-};
+import { formatDateShortID } from '../utils/dateFormat';
+
+const formatDateDisplay = (val: string | null | undefined) => formatDateShortID(val, '-');
 
 export default function DuplicateReviewModal({
   isOpen,

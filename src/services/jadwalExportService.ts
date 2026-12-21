@@ -7,6 +7,7 @@ import {
   KBM_CLASSES,
   KBM_HOURS_DEF 
 } from '../types/jadwal';
+import { escapeHtml } from '../utils/security';
 
 const GREEN_HEADER = 'FF009944'; // Warna hijau tua khas Daruttauhid
 const GREEN_KBM_BERSAMA = 'FF92D050'; // Warna hijau muda KBM Bersama
@@ -438,7 +439,7 @@ export function exportJadwalToPdfOfficial(
 <body>
   <div class="main-title">
     <h1>JADWAL PELAJARAN MTs-MA. TERPADU DARUTTAUHID</h1>
-    <h2>Tahun Ajaran ${tahunAjaran}</h2>
+    <h2>Tahun Ajaran ${escapeHtml(tahunAjaran)}</h2>
   </div>
 
   <table class="grid-container">
@@ -446,20 +447,20 @@ export function exportJadwalToPdfOfficial(
       <!-- DAY HEADER -->
       <tr>
         <th class="time-cell" rowspan="2">WAKTU</th>
-        <th class="day-header" colspan="7">${d1.toUpperCase()}</th>
+        <th class="day-header" colspan="7">${escapeHtml(d1.toUpperCase())}</th>
         <th class="gap-col" rowspan="11"></th>
-        <th class="day-header" colspan="7">${d2.toUpperCase()}</th>
+        <th class="day-header" colspan="7">${escapeHtml(d2.toUpperCase())}</th>
         <th class="note-cell" rowspan="10">
-          ${pairIdx === 0 ? `<div style="font-size:8.5px; margin-top:2px;">${n1}</div>` : ''}
+          ${pairIdx === 0 ? `<div style="font-size:8.5px; margin-top:2px;">${escapeHtml(n1)}</div>` : ''}
           ${pairIdx > 0 ? `
-            <div class="signature-title">${n1}</div>
-            <div class="signature-name">${n2}</div>
+            <div class="signature-title">${escapeHtml(n1)}</div>
+            <div class="signature-name">${escapeHtml(n2)}</div>
           ` : ''}
         </th>
       </tr>
       <tr>
-        ${KBM_CLASSES.map(c => `<th class="class-header">${c}</th>`).join('')}
-        ${KBM_CLASSES.map(c => `<th class="class-header">${c}</th>`).join('')}
+        ${KBM_CLASSES.map(c => `<th class="class-header">${escapeHtml(c)}</th>`).join('')}
+        ${KBM_CLASSES.map(c => `<th class="class-header">${escapeHtml(c)}</th>`).join('')}
       </tr>
 
       <!-- JAM 1 - 4 -->
@@ -467,16 +468,16 @@ export function exportJadwalToPdfOfficial(
         const hDef = KBM_HOURS_DEF[j - 1];
         return `
           <tr>
-            <td class="time-cell">${hDef.waktu}</td>
+            <td class="time-cell">${escapeHtml(hDef.waktu)}</td>
             ${KBM_CLASSES.map(c => {
               const s = slotMap.get(`${d1}_${j}_${c}`);
               const isGreen = s && s.is_kbm_bersama;
-              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? s.kode_slot : ''}</strong></td>`;
+              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? escapeHtml(s.kode_slot) : ''}</strong></td>`;
             }).join('')}
             ${KBM_CLASSES.map(c => {
               const s = slotMap.get(`${d2}_${j}_${c}`);
               const isGreen = s && s.is_kbm_bersama;
-              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? s.kode_slot : ''}</strong></td>`;
+              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? escapeHtml(s.kode_slot) : ''}</strong></td>`;
             }).join('')}
           </tr>
         `;
@@ -494,16 +495,16 @@ export function exportJadwalToPdfOfficial(
         const hDef = KBM_HOURS_DEF[j - 1];
         return `
           <tr>
-            <td class="time-cell">${hDef.waktu}</td>
+            <td class="time-cell">${escapeHtml(hDef.waktu)}</td>
             ${KBM_CLASSES.map(c => {
               const s = slotMap.get(`${d1}_${j}_${c}`);
               const isGreen = s && s.is_kbm_bersama;
-              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? s.kode_slot : ''}</strong></td>`;
+              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? escapeHtml(s.kode_slot) : ''}</strong></td>`;
             }).join('')}
             ${KBM_CLASSES.map(c => {
               const s = slotMap.get(`${d2}_${j}_${c}`);
               const isGreen = s && s.is_kbm_bersama;
-              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? s.kode_slot : ''}</strong></td>`;
+              return `<td class="${isGreen ? 'kbm-bersama' : ''}"><strong>${s ? escapeHtml(s.kode_slot) : ''}</strong></td>`;
             }).join('')}
           </tr>
         `;

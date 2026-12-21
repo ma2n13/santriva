@@ -1,6 +1,8 @@
 import { supabase } from '../lib/supabase';
 import { bayarSupabase } from '../lib/bayarSupabase';
 import { formatSantriName, normalizeName, findBestFuzzyMatch } from '../utils/nameFormat';
+import { generateKodeUnik, isStandardKodeUnik } from '../utils/kodeUnik';
+import { parseActiveTags, isPlaceholderLabel, normalizeKelasLabel, isLabelActive } from './labelService';
 
 export interface SantriSyncStats {
   totalBayarSource: number;
@@ -37,7 +39,7 @@ export function parseTagToKelasAndAsrama(
   const hasPutri = lower.includes('putri') || lower.includes('putri lor') || lower.includes('putri kidul') || lower.includes('7b') || lower.includes('8b') || lower.includes('9b') || lower.includes('10b') || lower.includes('11b') || lower.includes('12b');
   const hasPutra = lower.includes('putra') || (!hasPutri && (lower.includes('7a') || lower.includes('8a') || lower.includes('9a') || lower.includes('10a') || lower.includes('11a') || lower.includes('12a')));
 
-  const gradeMatch = lower.match(/(?:kelas\s*)?(7|8|9|10|11|12)\s*([ab])?/i);
+  const gradeMatch = lower.match(/(?:^|[\s,])(?:kelas\s*)?(7|8|9|10|11|12)(?:\s*([ab])|\s+putr[ai])?(?=$|[\s,])/i);
   if (gradeMatch) {
     grade = gradeMatch[1];
     if (gradeMatch[2]) {
@@ -52,14 +54,14 @@ export function parseTagToKelasAndAsrama(
     }
   }
 
-  // Bersihkan asrama dari tag kelas
-  const parts = str.split(',').map(p => p.trim()).filter(Boolean);
+  // Bersihkan asrama dari tag kelas & placeholder non-label
+  const parts = str.split(',').map(p => p.trim()).filter(p => Boolean(p) && !isPlaceholderLabel(p));
   const asramaParts = parts.filter(p => {
     const pl = p.toLowerCase();
     return !pl.includes('kelas') && !pl.match(/^(7|8|9|10|11|12)[ab]?$/i);
   });
 
-  const asrama = asramaParts.length > 0 ? asramaParts.join(', ') : (gender === 'Perempuan' ? 'Putri' : 'Putra');
+  const asrama = asramaParts.length > 0 ? asramaParts.join(', ') : null;
 
   return {
     kelas: grade ? `Kelas ${grade} ${gender === 'Perempuan' ? 'PUTRI' : 'PUTRA'}` : null,
@@ -70,32 +72,51 @@ export function parseTagToKelasAndAsrama(
 
 /**
  * Menggabungkan kelas dan asrama menjadi tag format modul pembayaran sesuai pedoman
+ * (mempertahankan seluruh label asrama/program seperti Putri Kidul, Putra, Wetan, Kulon, Alumni 2026, dsb.)
  */
 export function formatKelasAndAsramaToTag(kelas?: string | null, asrama?: string | null, gender?: string | null): string {
   let tagKelas = '';
-  if (kelas) {
-    const m = kelas.match(/(?:kelas\s*)?(7|8|9|10|11|12)\s*([ab])?/i);
+  if (kelas && !isPlaceholderLabel(kelas)) {
+    const trimmedKelas = kelas.trim();
+    const m = trimmedKelas.match(/^(?:kelas\s*)?(7|8|9|10|11|12)(?:\s*([ab])|\s+(putra|putri))?$/i);
     if (m) {
       const gNum = m[1];
       const gSub = (m[2] || '').toUpperCase();
-      const isPutri = gSub === 'B' || gender === 'Perempuan' || (asrama && asrama.toLowerCase().includes('putri'));
+      const explicitGender = (m[3] || '').toUpperCase();
+      const isPutri =
+        explicitGender === 'PUTRI' ||
+        (explicitGender !== 'PUTRA' && (gSub === 'B' || gender === 'Perempuan' || (asrama ? asrama.toLowerCase().includes('putri') : false)));
       tagKelas = `Kelas ${gNum} ${isPutri ? 'PUTRI' : 'PUTRA'}`;
     } else {
-      tagKelas = kelas;
+      const normalized = normalizeKelasLabel(trimmedKelas);
+      if (normalized && isLabelActive(normalized)) {
+        tagKelas = normalized;
+      }
     }
   }
 
-  const parts = [];
-  if (asrama && !asrama.toLowerCase().includes('putra') && !asrama.toLowerCase().includes('putri')) {
-    parts.push(asrama);
-  }
-  if (tagKelas) {
-    parts.push(tagKelas);
-  } else if (asrama) {
-    parts.push(asrama);
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  const pushUnique = (val: string) => {
+    const norm = val.toLowerCase().trim();
+    if (!norm || seen.has(norm)) return;
+    seen.add(norm);
+    parts.push(val);
+  };
+
+  for (const t of parseActiveTags(asrama)) {
+    // Jika tagKelas sudah berupa Kelas 7-12 standar, hindari duplikasi angka kelas mentah di asrama
+    if (tagKelas && /^kelas\s*(7|8|9|10|11|12)\b/i.test(tagKelas) && /^(?:kelas\s*)?(7|8|9|10|11|12)(?:\s*[ab]|\s+putr[ai])?$/i.test(t)) {
+      continue;
+    }
+    pushUnique(t);
   }
 
-  return parts.length > 0 ? parts.join(', ') : 'Santri';
+  if (tagKelas) {
+    pushUnique(tagKelas);
+  }
+
+  return parts.join(', ');
 }
 
 /**
@@ -129,19 +150,28 @@ export async function syncSantriCentral(
   };
 
   try {
-    // 1. Ambil data dari kedua database
+    // 1. Ambil seluruh data dari kedua database dengan paginasi .range() agar tidak terpotong batas 1.000 baris PostgREST
     if (onProgress) onProgress(0, 100, 'Mengambil data Buku Induk & Modul Pembayaran...');
-    
-    const [bukuIndukRes, bayarRes] = await Promise.all([
-      supabase.from('santri').select('*'),
-      bayarSupabase.from('santri').select('*')
+
+    const fetchAllPaged = async (client: typeof supabase, table: string): Promise<any[]> => {
+      const all: any[] = [];
+      const pageSize = 1000;
+      let from = 0;
+      while (true) {
+        const { data, error } = await client.from(table).select('*').range(from, from + pageSize - 1);
+        if (error) throw new Error(`Gagal mengambil tabel ${table}: ${error.message}`);
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      return all;
+    };
+
+    const [mainList, bayarList] = await Promise.all([
+      fetchAllPaged(supabase, 'santri'),
+      fetchAllPaged(bayarSupabase, 'santri')
     ]);
-
-    if (bukuIndukRes.error) throw new Error('Gagal mengambil data Buku Induk: ' + bukuIndukRes.error.message);
-    if (bayarRes.error) throw new Error('Gagal mengambil data santri pembayaran: ' + bayarRes.error.message);
-
-    const mainList = bukuIndukRes.data || [];
-    const bayarList = bayarRes.data || [];
 
     stats.totalBukuInduk = mainList.length;
     stats.totalBayarSource = bayarList.length;
@@ -192,9 +222,12 @@ export async function syncSantriCentral(
         if (extractedGender && (!match.jenis_kelamin || match.jenis_kelamin !== extractedGender)) updates.jenis_kelamin = extractedGender;
         if (!match.no_hp_wali && cleanPhone) updates.no_hp_wali = cleanPhone;
 
-        // Kode unik tunggal: prioritaskan kode_unik yang sudah dimiliki Buku Induk
-        const unifiedKode = match.kode_unik || bs.kode_unik || ('STR-' + Math.random().toString(36).substring(2, 8).toUpperCase());
-        if (!match.kode_unik) {
+        // Kode unik tunggal 8 karakter tanpa awalan STR-: prioritaskan kode baku dari Buku Induk
+        const unifiedKode =
+          (isStandardKodeUnik(match.kode_unik) ? match.kode_unik : null) ||
+          (isStandardKodeUnik(bs.kode_unik) ? bs.kode_unik : null) ||
+          generateKodeUnik();
+        if (match.kode_unik !== unifiedKode) {
           updates.kode_unik = unifiedKode;
         }
 
@@ -216,7 +249,7 @@ export async function syncSantriCentral(
       } else {
         // Santri ada di santri-bayar tapi belum di Buku Induk -> Impor ke Buku Induk
         const standardName = formatSantriName(bs.name);
-        const uniqueCode = bs.kode_unik || ('STR-' + Math.random().toString(36).substring(2, 8).toUpperCase() + Date.now().toString(36).slice(-3));
+        const uniqueCode = isStandardKodeUnik(bs.kode_unik) ? bs.kode_unik : generateKodeUnik();
 
         const newSantriPayload = {
           id: bs.id, // Pertahankan ID agar relasi bills di bayarSupabase tetap valid
@@ -274,10 +307,13 @@ export async function syncSantriCentral(
 
       const targetTag = formatKelasAndAsramaToTag(s.kelas, s.asrama, s.jenis_kelamin);
       const targetPhone = cleanPhoneNumber(s.no_hp_wali || s.no_hp_santri) || '';
-      const targetKodeUnik = s.kode_unik || existingBayar?.kode_unik || ('STR-' + Math.random().toString(36).substring(2, 8).toUpperCase());
+      const targetKodeUnik =
+        (isStandardKodeUnik(s.kode_unik) ? s.kode_unik : null) ||
+        (isStandardKodeUnik(existingBayar?.kode_unik) ? existingBayar.kode_unik : null) ||
+        generateKodeUnik();
 
-      // Pastikan kode_unik di Buku Induk terisi jika belum ada
-      if (!s.kode_unik) {
+      // Pastikan kode_unik di Buku Induk selalu berformat baku 8 karakter
+      if (s.kode_unik !== targetKodeUnik) {
         await supabase.from('santri').update({ kode_unik: targetKodeUnik }).eq('id', s.id);
         s.kode_unik = targetKodeUnik;
       }
@@ -320,11 +356,11 @@ export async function syncSingleSantriToBayar(santri: any): Promise<void> {
   if (!santri || !santri.nama_lengkap) return;
 
   try {
-    const targetTag = formatKelasAndAsramaToTag(santri.kelas, santri.asrama);
+    const targetTag = formatKelasAndAsramaToTag(santri.kelas, santri.asrama, santri.jenis_kelamin);
     const targetPhone = cleanPhoneNumber(santri.no_hp_wali || santri.no_hp_santri) || '';
-    const targetKodeUnik = santri.kode_unik || ('STR-' + Math.random().toString(36).substring(2, 8).toUpperCase());
+    const targetKodeUnik = isStandardKodeUnik(santri.kode_unik) ? santri.kode_unik : generateKodeUnik();
 
-    // Cari apakah sudah ada di santri-bayar berdasarkan id, kode_unik, atau nama
+    // Cari apakah sudah ada di santri-bayar berdasarkan id, kode_unik, atau kandidat nama bertarget (hindari full-table scan)
     let existing: any = null;
     const { data: byId } = await bayarSupabase.from('santri').select('id, kode_unik').eq('id', santri.id).maybeSingle();
     existing = byId;
@@ -335,9 +371,13 @@ export async function syncSingleSantriToBayar(santri: any): Promise<void> {
     }
 
     if (!existing) {
-      const { data: allBayar } = await bayarSupabase.from('santri').select('id, kode_unik, name');
-      if (allBayar) {
-        existing = findBestFuzzyMatch(santri.nama_lengkap, allBayar, 'name');
+      const firstWord = String(santri.nama_lengkap || '').trim().split(/\s+/)[0] || '';
+      const candidateQuery = firstWord.length >= 2
+        ? bayarSupabase.from('santri').select('id, kode_unik, name').ilike('name', `%${firstWord}%`).limit(40)
+        : bayarSupabase.from('santri').select('id, kode_unik, name').limit(100);
+      const { data: candidates } = await candidateQuery;
+      if (candidates && candidates.length > 0) {
+        existing = findBestFuzzyMatch(santri.nama_lengkap, candidates, 'name');
       }
     }
 
@@ -349,7 +389,10 @@ export async function syncSingleSantriToBayar(santri: any): Promise<void> {
       kode_unik: targetKodeUnik
     };
 
-    await bayarSupabase.from('santri').upsert([payload]);
+    const { error: upsertErr } = await bayarSupabase.from('santri').upsert([payload]);
+    if (upsertErr) {
+      console.warn('Gagal upsert syncSingleSantriToBayar:', upsertErr.message);
+    }
   } catch (err) {
     console.warn('Gagal syncSingleSantriToBayar:', err);
   }

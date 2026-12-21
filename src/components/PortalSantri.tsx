@@ -6,18 +6,23 @@ import { db } from '../lib/firebasePerizinan';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { 
   User, CreditCard, Award, FileText, Save, CheckCircle2, 
-  AlertTriangle, ShieldCheck, BookOpen, Edit, Camera, Clock, X,
-  Receipt, MessageCircle, LogOut,
+  AlertTriangle, ShieldCheck, ShieldAlert, BookOpen, Edit, Camera, Clock, X,
+  Receipt, MessageCircle, LogOut, RefreshCw,
   Check, Copy
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
+import { IndoDateInput } from './common/IndoDateInput';
+import { formatDateLongID, formatDateShortID } from '../utils/dateFormat';
 import { parseDualCatatanPayload, sanitizeHtml } from '../utils/catatanFormat';
 import { formatSantriStatus } from '../utils/statusFormat';
 import { formatSantriName, normalizeName, findBestFuzzyMatch } from '../utils/nameFormat';
+import { parseTagToKelasAndAsrama } from '../services/santriSyncService';
+import { quotePostgrestValue, formatFriendlyError } from '../utils/security';
 import { getLocalRecords, type KbmRecord } from '../services/kbmAbsensiService';
 import WaliAttendanceCalendar from './portal/WaliAttendanceCalendar';
+import WaliPengaduanTab from './portal/WaliPengaduanTab';
 
-type PortalTab = 'profil' | 'keuangan' | 'kegiatan' | 'perizinan' | 'prestasi';
+type PortalTab = 'profil' | 'keuangan' | 'kegiatan' | 'perizinan' | 'prestasi' | 'pengaduan';
 
 export default function PortalSantri() {
   const { kode } = useParams<{ kode: string }>();
@@ -25,13 +30,15 @@ export default function PortalSantri() {
 
   const [activeTab, setActiveTab] = useState<PortalTab>(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam && ['profil', 'keuangan', 'kegiatan', 'perizinan', 'prestasi'].includes(tabParam)) {
+    if (tabParam && ['profil', 'keuangan', 'kegiatan', 'perizinan', 'prestasi', 'pengaduan'].includes(tabParam)) {
       return tabParam as PortalTab;
     }
     return 'profil';
   });
 
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [santri, setSantri] = useState<any>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -79,7 +86,7 @@ export default function PortalSantri() {
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
-    if (tabParam && ['profil', 'keuangan', 'kegiatan', 'perizinan', 'prestasi'].includes(tabParam)) {
+    if (tabParam && ['profil', 'keuangan', 'kegiatan', 'perizinan', 'prestasi', 'pengaduan'].includes(tabParam)) {
       setActiveTab(tabParam as PortalTab);
     }
   }, [searchParams]);
@@ -87,75 +94,80 @@ export default function PortalSantri() {
   useEffect(() => {
     if (!kode) { setLoading(false); return; }
 
+    let active = true;
     const fetchPortalData = async () => {
       setLoading(true);
+      setFetchError(null);
       try {
         let sData: any = null;
         const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
         
         // 1. Cari di Buku Induk (Santriva Supabase)
         if (uuidRegex.test(kode)) {
-          const { data } = await supabase.from('santri').select('*').eq('id', kode).maybeSingle();
+          const { data, error } = await supabase.from('santri').select('*').eq('id', kode).maybeSingle();
+          if (error) throw error;
           sData = data;
         }
         if (!sData) {
-          const { data } = await supabase.from('santri').select('*').eq('kode_unik', kode).maybeSingle();
+          const { data, error } = await supabase.from('santri').select('*').ilike('kode_unik', kode.trim()).maybeSingle();
+          if (error) throw error;
           sData = data;
         }
         if (!sData) {
-          const { data } = await supabase.from('santri').select('*').eq('nis', kode).maybeSingle();
+          const { data, error } = await supabase.from('santri').select('*').eq('nis', kode).maybeSingle();
+          if (error) throw error;
           sData = data;
         }
 
-        // 2. Jika belum ditemukan di Buku Induk, cari di bayarSupabase santri (fallback link lama santri-bayar)
+        // 2. Jika belum ditemukan di Buku Induk, cari read-only di bayarSupabase santri (fallback link lama santri-bayar)
         let bayarSantriId: string | null = null;
         if (!sData) {
           const { data: bSantri } = await bayarSupabase.from('santri').select('*').eq('kode_unik', kode).maybeSingle();
           if (bSantri) {
             bayarSantriId = bSantri.id;
-            // Cek apakah santri ini ada di Buku Induk berdasarkan ID atau nama (kueri bertarget hemat & aman)
             let foundInMain: any = null;
             const { data: byId } = await supabase.from('santri').select('*').eq('id', bSantri.id).maybeSingle();
             if (byId) {
               foundInMain = byId;
             } else {
               const firstWord = (bSantri.name || '').trim().split(/\s+/)[0] || '';
-              const { data: candidates } = await supabase
-                .from('santri')
-                .select('*')
-                .ilike('nama_lengkap', `%${firstWord}%`)
-                .limit(25);
-              const norm = normalizeName(bSantri.name);
-              foundInMain = (candidates || []).find(m => normalizeName(m.nama_lengkap) === norm) || 
-                findBestFuzzyMatch(bSantri.name, candidates || [], 'nama_lengkap');
+              if (firstWord.length >= 2) {
+                const { data: candidates } = await supabase
+                  .from('santri')
+                  .select('*')
+                  .ilike('nama_lengkap', `%${firstWord}%`)
+                  .limit(25);
+                const norm = normalizeName(bSantri.name);
+                foundInMain = (candidates || []).find(m => normalizeName(m.nama_lengkap) === norm) || 
+                  findBestFuzzyMatch(bSantri.name, candidates || [], 'nama_lengkap');
+              }
             }
             
             if (foundInMain) {
-              sData = foundInMain;
-              // Samakan kode unik Buku Induk dengan kode unik pembayaran
-              if (foundInMain.kode_unik !== bSantri.kode_unik) {
-                await supabase.from('santri').update({ kode_unik: bSantri.kode_unik }).eq('id', foundInMain.id);
-                sData.kode_unik = bSantri.kode_unik;
-              }
+              // Tampilkan data utama (jangan tulis ke DB dari halaman publik read-only)
+              sData = { ...foundInMain, kode_unik: foundInMain.kode_unik || bSantri.kode_unik };
             } else {
-              // Jika benar-benar santri baru, buatkan data sementara di Buku Induk
-              const newPayload = {
+              const parsedTag = parseTagToKelasAndAsrama(bSantri.tag);
+              sData = {
                 id: bSantri.id,
                 nama_lengkap: formatSantriName(bSantri.name),
-                kelas: bSantri.tag,
+                kelas: parsedTag.kelas,
+                asrama: parsedTag.asrama,
+                jenis_kelamin: parsedTag.jenis_kelamin || 'Laki-laki',
                 no_hp_wali: bSantri.phone,
                 status: 'Aktif',
                 kode_unik: bSantri.kode_unik,
-                status_sinkronisasi: 'Tersinkron',
-                tanggal_masuk: new Date().toISOString()
+                status_sinkronisasi: 'Tersinkron'
               };
-              await supabase.from('santri').upsert([newPayload]);
-              sData = newPayload;
             }
           }
         }
 
-        if (!sData) throw new Error('Data santri tidak ditemukan.');
+        if (!active) return;
+        if (!sData) {
+          setSantri(null);
+          return;
+        }
         
         setSantri(sData);
         initForm(sData);
@@ -172,31 +184,34 @@ export default function PortalSantri() {
         try {
           let matchedBayarSantri: any = null;
 
-          // A. Cari santri di bayarSupabase berdasarkan kode_unik yang sama
-          const { data: bByKode } = await bayarSupabase
-            .from('santri')
-            .select('id, kode_unik, name, tag')
-            .or(`kode_unik.eq.${sData.kode_unik},kode_unik.eq.${kode}`)
-            .maybeSingle();
+          // A. Cari santri di bayarSupabase berdasarkan kode_unik yang sama (quoted aman)
+          const kodeOrParts: string[] = [];
+          if (sData.kode_unik) kodeOrParts.push(`kode_unik.eq.${quotePostgrestValue(sData.kode_unik)}`);
+          if (kode && kode !== sData.kode_unik) kodeOrParts.push(`kode_unik.eq.${quotePostgrestValue(kode)}`);
+
+          const { data: bByKode } = kodeOrParts.length > 0
+            ? await bayarSupabase
+                .from('santri')
+                .select('id, kode_unik, name, tag')
+                .or(kodeOrParts.join(','))
+                .maybeSingle()
+            : { data: null };
 
           if (bByKode) {
             matchedBayarSantri = bByKode;
           } else {
-            // B. Cari santri di bayarSupabase dengan fuzzy matching (menangani variasi ejaan nama)
-            const { data: allBayarList } = await bayarSupabase
-              .from('santri')
-              .select('id, kode_unik, name, tag');
-
-            if (allBayarList && allBayarList.length > 0) {
-              matchedBayarSantri = findBestFuzzyMatch(sData.nama_lengkap, allBayarList, 'name');
-              if (matchedBayarSantri) {
-                // Samakan kode_unik di bayarSupabase agar selanjutnya link selalu instan
-                bayarSupabase
+            // B. Cari kandidat santri di bayarSupabase bertarget (hindari full-table scan + tanpa write publik)
+            const firstWord = String(sData.nama_lengkap || '').trim().split(/\s+/)[0] || '';
+            const { data: candidateBayarList } = firstWord.length >= 2
+              ? await bayarSupabase
                   .from('santri')
-                  .update({ kode_unik: sData.kode_unik })
-                  .eq('id', matchedBayarSantri.id)
-                  .then(() => {});
-              }
+                  .select('id, kode_unik, name, tag')
+                  .ilike('name', `%${firstWord}%`)
+                  .limit(40)
+              : { data: [] };
+
+            if (candidateBayarList && candidateBayarList.length > 0) {
+              matchedBayarSantri = findBestFuzzyMatch(sData.nama_lengkap, candidateBayarList, 'name');
             }
           }
 
@@ -325,15 +340,18 @@ export default function PortalSantri() {
           console.warn("Gagal ambil perizinan logs:", pErr);
         }
 
-      } catch (err: any) {
-        console.error("Gagal memuat portal:", err.message);
+      } catch (err: unknown) {
+        if (!active) return;
+        console.error("Gagal memuat portal:", err);
+        setFetchError(formatFriendlyError(err, 'Gagal terhubung ke server Portal Santri. Periksa koneksi internet Anda lalu coba lagi.'));
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchPortalData();
-  }, [kode]);
+    return () => { active = false; };
+  }, [kode, retryTick]);
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -439,7 +457,7 @@ export default function PortalSantri() {
     }
     pesan += `\nMohon petunjuk informasi rekening dan verifikasi pembayaran. Jazakumullah khair.`;
 
-    window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(pesan)}`, '_blank');
+    window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(pesan)}`, '_blank', 'noopener,noreferrer');
   };
 
   const kategoriOptions = ['Semua', ...Array.from(new Set(bills.map(t => t.title?.split(' ')[0]).filter(Boolean)))];
@@ -453,6 +471,30 @@ export default function PortalSantri() {
         <div className="text-center space-y-4">
           <div className="w-12 h-12 border-[3px] border-emerald-200 border-t-emerald-800 rounded-full animate-spin mx-auto" />
           <p className="text-emerald-950 text-sm font-bold tracking-wide">Menghubungkan ke Portal Santri Terpadu…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (fetchError && !santri) {
+    return (
+      <div className="min-h-screen bg-canvas flex items-center justify-center p-4 font-sans">
+        <div className="bg-white p-8 sm:p-10 rounded-[2rem] shadow-pop max-w-md w-full text-center space-y-4 border border-rose-200/80 animate-in fade-in zoom-in-95 duration-300">
+          <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-8 h-8 text-rose-600" />
+          </div>
+          <h2 className="text-2xl font-black text-slate-900 font-display">Kendala Koneksi Server</h2>
+          <p className="text-slate-600 text-sm leading-relaxed">{fetchError}</p>
+          <div className="flex flex-col items-center gap-2 pt-2">
+            <IconButton
+              onClick={() => setRetryTick(t => t + 1)}
+              icon={<RefreshCw className="w-5 h-5" />}
+              label="Coba Muat Ulang Portal"
+              variant="emerald"
+              size="lg"
+            />
+            <span className="text-xs font-bold text-slate-600">Ketuk untuk mencoba lagi</span>
+          </div>
         </div>
       </div>
     );
@@ -590,12 +632,16 @@ export default function PortalSantri() {
               badge: perizinanLogs.length ? String(perizinanLogs.length) : undefined,
               badgeType: 'neutral'
             },
-            { id: 'prestasi', label: 'Prestasi & Catatan', icon: Award }
+            { id: 'prestasi', label: 'Prestasi & Catatan', icon: Award },
+            { id: 'pengaduan', label: 'Pengaduan', icon: ShieldAlert }
           ].map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
                 onClick={() => setActiveTab(tab.id as PortalTab)}
                 title={tab.label}
                 className={`shrink-0 px-3.5 py-2.5 sm:px-4 sm:py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center transition-all select-none whitespace-nowrap gap-1.5 sm:gap-2 ${
@@ -649,7 +695,7 @@ export default function PortalSantri() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8 text-sm">
                   <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Nama Lengkap</p><p className="font-extrabold text-gray-900 text-base">{formatSantriName(santri.nama_lengkap)}</p></div>
                   <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">NIS / NISN</p><p className="font-bold text-gray-800">{santri.nis || '-'} / {santri.nisn || '-'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Tempat, Tanggal Lahir</p><p className="font-bold text-gray-800">{santri.tempat_lahir || '-'}, {santri.tanggal_lahir ? new Date(santri.tanggal_lahir).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-'}</p></div>
+                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Tempat, Tanggal Lahir</p><p className="font-bold text-gray-800">{santri.tempat_lahir || '-'}, {santri.tanggal_lahir ? formatDateLongID(santri.tanggal_lahir) : '-'}</p></div>
                   <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Jenis Kelamin</p><p className="font-bold text-gray-800">{santri.jenis_kelamin || 'Laki-laki'}</p></div>
                   <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Kelas Binaan</p><p className="font-bold text-emerald-800">{santri.kelas || 'Belum Ditentukan'}</p></div>
                   <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Asrama / Kamar</p><p className="font-bold text-amber-800">{santri.asrama || 'Belum Ditentukan'}</p></div>
@@ -740,7 +786,7 @@ export default function PortalSantri() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Tanggal Lahir</label>
-                    <input type="date" value={editForm.tanggal_lahir} onChange={e => setEditForm({...editForm, tanggal_lahir: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" />
+                    <IndoDateInput value={editForm.tanggal_lahir} onChange={e => setEditForm({...editForm, tanggal_lahir: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Nama Wali Utama</label>
@@ -987,15 +1033,15 @@ export default function PortalSantri() {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1">
                         <div>
                           <p className="text-gray-400 font-bold uppercase text-[10px]">Tanggal Keluar</p>
-                          <p className="font-extrabold text-gray-800">{pLog.startDate ? new Date(pLog.startDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}</p>
+                          <p className="font-extrabold text-gray-800">{pLog.startDate ? formatDateShortID(pLog.startDate) : '-'}</p>
                         </div>
                         <div>
                           <p className="text-gray-400 font-bold uppercase text-[10px]">Rencana Kembali</p>
-                          <p className="font-extrabold text-gray-800">{pLog.endDate ? new Date(pLog.endDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}</p>
+                          <p className="font-extrabold text-gray-800">{pLog.endDate ? formatDateShortID(pLog.endDate) : '-'}</p>
                         </div>
                         <div>
                           <p className="text-gray-400 font-bold uppercase text-[10px]">Realisasi Kembali</p>
-                          <p className="font-extrabold text-emerald-800">{pLog.actualReturnDate ? new Date(pLog.actualReturnDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Masih di Rumah'}</p>
+                          <p className="font-extrabold text-emerald-800">{pLog.actualReturnDate ? formatDateShortID(pLog.actualReturnDate) : 'Masih di Rumah'}</p>
                         </div>
                       </div>
 
@@ -1058,7 +1104,7 @@ export default function PortalSantri() {
                     <div key={c.id} className="p-4 bg-emerald-50/40 rounded-xl border border-emerald-200">
                       <div className="text-xs text-gray-700 leading-relaxed font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.isi) }} />
                       <span className="text-[10px] text-gray-400 block mt-2 font-bold">
-                        {new Date(c.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}
+                        {formatDateLongID(c.created_at)}
                       </span>
                     </div>
                   ))}
@@ -1066,6 +1112,11 @@ export default function PortalSantri() {
               )}
             </div>
           </div>
+        )}
+
+        {/* TAB 6: PENGADUAN WALI SANTRI */}
+        {activeTab === 'pengaduan' && (
+          <WaliPengaduanTab santri={santri} />
         )}
 
       </div>

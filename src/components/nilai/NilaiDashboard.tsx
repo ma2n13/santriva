@@ -9,12 +9,15 @@ import {
   Search,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   GraduationCap,
   Users,
   Award,
   RefreshCw,
   Info,
-  X
+  X,
+  Edit3,
+  UserCheck
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import {
@@ -28,6 +31,9 @@ import {
   getLocalBobotNilai,
   saveLocalBobotNilai
 } from '../../services/nilaiService';
+import { getActiveKkm, saveKkmSettings } from '../../services/academicSettingsService';
+import { computeSubjectAttendancePercentages } from '../../services/kbmAbsensiService';
+import { hasAnyRole } from '../../utils/roleUtils';
 import { getPredikatRaport, scoreToArabicWords } from '../../data/initialRaportData';
 import { formatSantriName } from '../../utils/nameFormat';
 import type { NilaiSiswaItem, BobotNilaiConfig, TeacherMapelAssignment } from '../../types/nilai';
@@ -70,6 +76,21 @@ export default function NilaiDashboard({ userProfile }: Props) {
     index: number;
   } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // KKM & Peringatan Nilai Di Bawah KKM (Items #7 & #8)
+  const [kkmRevision, setKkmRevision] = useState(0);
+  const [isKkmModalOpen, setIsKkmModalOpen] = useState(false);
+  const [kkmEditValue, setKkmEditValue] = useState<number>(70);
+  const [confirmedBelowKkmMap, setConfirmedBelowKkmMap] = useState<Record<string, number>>({});
+  const [belowKkmWarningList, setBelowKkmWarningList] = useState<Array<{ santri_id: string; nama_santri: string; nilai: number }>>([]);
+  const [highlightedBelowKkmIds, setHighlightedBelowKkmIds] = useState<string[]>([]);
+  const [syncingAttendance, setSyncingAttendance] = useState(false);
+  const [attendanceAutoSourceInfo, setAttendanceAutoSourceInfo] = useState<string | null>(null);
+
+  const canManageKkm = useMemo(() => {
+    if (isAdmin) return true;
+    return hasAnyRole(userProfile, ['Super Admin', 'Admin', 'Waka Kurikulum', 'Kurikulum']);
+  }, [isAdmin, userProfile]);
 
   // 1. Inisialisasi Deteksi Profil Pengguna & Guru
   useEffect(() => {
@@ -116,6 +137,11 @@ export default function NilaiDashboard({ userProfile }: Props) {
   const currentAssignment = useMemo(() => {
     return assignments.find(a => a.mapel_id === selectedMapelId) || assignments[0] || null;
   }, [assignments, selectedMapelId]);
+
+  const activeKkm = useMemo(() => {
+    void kkmRevision;
+    return getActiveKkm(currentAssignment?.nama_mapel, tahunAjaran, semester);
+  }, [currentAssignment?.nama_mapel, tahunAjaran, semester, kkmRevision]);
 
   // Daftar kelas yang dapat dipilih untuk mapel ini
   const availableClasses = useMemo(() => {
@@ -170,10 +196,49 @@ export default function NilaiDashboard({ userProfile }: Props) {
         namaGuru: currentAssignment.nama_guru,
         forceRefresh: force
       });
-      setGrades(data);
-      setDirty(false);
+
+      // Otomatis ambil persentase kehadiran dari Absensi KBM pelajaran yang sedang diinput (Item #9)
+      let enrichedData = data;
       try {
-        sessionStorage.setItem(sessionCacheKey, JSON.stringify(data));
+        const attMap = await computeSubjectAttendancePercentages({
+          kelas: selectedKelas,
+          namaMapel: currentAssignment.nama_mapel,
+          tahunAjaran,
+          semester,
+          studentIds: data.map(d => d.santri_id)
+        });
+        const matchedCount = Object.keys(attMap).length;
+        if (matchedCount > 0) {
+          const activeBobot = getLocalBobotNilai(currentAssignment.mapel_id);
+          enrichedData = data.map(g => {
+            const att = attMap[g.santri_id];
+            if (!att) return g;
+            const rataUh = calculateRataUH(g.uh1, g.uh2, g.uh3);
+            const hasScores = g.uh1 !== null || g.uh2 !== null || g.uh3 !== null || g.uas !== null;
+            const raport = hasScores ? calculateNilaiRaport(rataUh, g.uas, att.persen, activeBobot) : g.nilai_raport;
+            const pred = getPredikatRaport(raport);
+            return {
+              ...g,
+              kehadiran: att.persen,
+              nilai_raport: raport,
+              predikat_ar: pred.ar,
+              predikat_id: pred.id,
+              nilai_huruf_ar: scoreToArabicWords(raport)
+            };
+          });
+          setAttendanceAutoSourceInfo(`Persentase kehadiran otomatis disinkronkan dari Absensi KBM (${matchedCount} santri).`);
+        } else {
+          setAttendanceAutoSourceInfo(null);
+        }
+      } catch {
+        setAttendanceAutoSourceInfo(null);
+      }
+
+      setGrades(enrichedData);
+      setDirty(false);
+      setHighlightedBelowKkmIds([]);
+      try {
+        sessionStorage.setItem(sessionCacheKey, JSON.stringify(enrichedData));
       } catch {}
     } catch (err) {
       console.error('Gagal memuat nilai kelas:', err);
@@ -302,8 +367,49 @@ export default function NilaiDashboard({ userProfile }: Props) {
     }
   };
 
-  // 7. Simpan Semua Nilai & Sinkronkan ke Raport Semester
-  const handleSaveAll = async () => {
+  const handleSyncKbmAttendance = async () => {
+    if (!currentAssignment || grades.length === 0) return;
+    setSyncingAttendance(true);
+    try {
+      const attMap = await computeSubjectAttendancePercentages({
+        kelas: selectedKelas,
+        namaMapel: currentAssignment.nama_mapel,
+        tahunAjaran,
+        semester,
+        studentIds: grades.map(g => g.santri_id)
+      });
+      const count = Object.keys(attMap).length;
+      if (count === 0) {
+        setAttendanceAutoSourceInfo('Belum ada catatan Absensi KBM pada semester ini untuk kelas/mapel terpilih.');
+        return;
+      }
+      setDirty(true);
+      const updated = grades.map(g => {
+        const att = attMap[g.santri_id];
+        if (!att) return g;
+        const rataUh = calculateRataUH(g.uh1, g.uh2, g.uh3);
+        const raport = calculateNilaiRaport(rataUh, g.uas, att.persen, bobot);
+        const pred = getPredikatRaport(raport);
+        return {
+          ...g,
+          kehadiran: att.persen,
+          rata_uh: rataUh,
+          nilai_raport: raport,
+          predikat_ar: pred.ar,
+          predikat_id: pred.id,
+          nilai_huruf_ar: scoreToArabicWords(raport),
+          updated_at: new Date().toISOString()
+        };
+      });
+      setGrades(updated);
+      setAttendanceAutoSourceInfo(`Kehadiran ${count} santri berhasil diperbarui otomatis dari Absensi KBM.`);
+    } finally {
+      setSyncingAttendance(false);
+    }
+  };
+
+  // 7. Simpan Semua Nilai & Sinkronkan ke Raport Semester (dengan Peringatan KKM - Item #8)
+  const executeSaveAll = async () => {
     if (!currentAssignment || grades.length === 0) return;
     setSaving(true);
     setSaveSuccessMsg(null);
@@ -319,6 +425,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
       });
 
       setDirty(false);
+      setHighlightedBelowKkmIds([]);
       setSaveSuccessMsg(`Berhasil menyimpan ${grades.length} nilai & tersinkronisasi otomatis dengan ${result.syncedRaportCount} Raport Santri!`);
       setTimeout(() => setSaveSuccessMsg(null), 5000);
     } catch (err: any) {
@@ -326,6 +433,62 @@ export default function NilaiDashboard({ userProfile }: Props) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveAll = async () => {
+    if (!currentAssignment || grades.length === 0) return;
+    const contextPrefix = `${currentAssignment.mapel_id}:${selectedKelas}:${tahunAjaran}:${semester}`;
+    const unconfirmedBelow = grades
+      .filter(g => {
+        const hasAnyInput = g.nilai_raport > 0 || g.uh1 !== null || g.uh2 !== null || g.uh3 !== null || g.uas !== null;
+        if (!hasAnyInput) return false;
+        if (g.nilai_raport >= activeKkm) return false;
+        const ackKey = `${contextPrefix}:${g.santri_id}`;
+        return confirmedBelowKkmMap[ackKey] !== g.nilai_raport;
+      })
+      .map(g => ({
+        santri_id: g.santri_id,
+        nama_santri: formatSantriName(g.nama_santri),
+        nilai: g.nilai_raport
+      }));
+
+    if (unconfirmedBelow.length > 0) {
+      setBelowKkmWarningList(unconfirmedBelow);
+      return;
+    }
+
+    await executeSaveAll();
+  };
+
+  const handleConfirmBelowKkmAlreadyCorrect = async () => {
+    if (!currentAssignment) return;
+    const contextPrefix = `${currentAssignment.mapel_id}:${selectedKelas}:${tahunAjaran}:${semester}`;
+    const nextAck = { ...confirmedBelowKkmMap };
+    belowKkmWarningList.forEach(item => {
+      nextAck[`${contextPrefix}:${item.santri_id}`] = item.nilai;
+    });
+    setConfirmedBelowKkmMap(nextAck);
+    setBelowKkmWarningList([]);
+    await executeSaveAll();
+  };
+
+  const handleRejectBelowKkmToEdit = () => {
+    setHighlightedBelowKkmIds(belowKkmWarningList.map(i => i.santri_id));
+    setBelowKkmWarningList([]);
+  };
+
+  const handleOpenKkmEditor = () => {
+    setKkmEditValue(activeKkm);
+    setIsKkmModalOpen(true);
+  };
+
+  const handleSaveQuickKkm = async () => {
+    const val = Math.min(100, Math.max(0, Math.round(Number(kkmEditValue) || 0)));
+    await saveKkmSettings(val, {}, tahunAjaran, semester);
+    setKkmRevision(r => r + 1);
+    setIsKkmModalOpen(false);
+    setSaveSuccessMsg(`Nilai KKM untuk seluruh mata pelajaran berhasil diperbarui menjadi ${val}!`);
+    setTimeout(() => setSaveSuccessMsg(null), 3500);
   };
 
   // 8. Unduh Template Excel
@@ -530,6 +693,47 @@ export default function NilaiDashboard({ userProfile }: Props) {
               size="sm"
             />
           </div>
+        </div>
+      </div>
+
+      {/* PENGUMUMAN KKM YANG MUDAH DIBACA (ITEM #8 & #7) */}
+      <div className="bg-gradient-to-r from-amber-50 via-amber-50/70 to-emerald-50/60 border-2 border-amber-300/90 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-amber-500 text-white font-black text-base flex items-center justify-center shadow-sm shrink-0">
+            {activeKkm}
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-black text-amber-950 leading-snug">
+              Pengumuman: Nilai Kriteria Ketuntasan Minimal (KKM) adalah <span className="underline decoration-amber-600 decoration-2">{activeKkm}</span>
+            </p>
+            <p className="text-[11px] text-amber-900/80 font-medium mt-0.5">
+              Mata Pelajaran: <strong>{currentAssignment?.nama_mapel || '-'}</strong> &bull; Santri dengan nilai di bawah <strong>{activeKkm}</strong> akan ditandai merah dan diminta konfirmasi saat menyimpan.
+            </p>
+            {attendanceAutoSourceInfo && (
+              <p className="text-[11px] text-emerald-800 font-semibold mt-0.5 flex items-center gap-1">
+                <UserCheck className="w-3.5 h-3.5 shrink-0" /> {attendanceAutoSourceInfo}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <IconButton
+            onClick={handleSyncKbmAttendance}
+            disabled={syncingAttendance}
+            icon={<UserCheck className={`w-4 h-4 ${syncingAttendance ? 'animate-pulse' : ''}`} />}
+            label="Tarik Ulang Persentase Kehadiran Otomatis dari Absensi KBM"
+            variant="sky"
+            size="sm"
+          />
+          {canManageKkm && (
+            <IconButton
+              onClick={handleOpenKkmEditor}
+              icon={<Edit3 className="w-4 h-4" />}
+              label="Atur Nilai KKM (Admin / Waka Kurikulum)"
+              variant="amber"
+              size="sm"
+            />
+          )}
         </div>
       </div>
 
@@ -742,18 +946,24 @@ export default function NilaiDashboard({ userProfile }: Props) {
                   </td>
                 </tr>
               ) : (
-                filteredGrades.map((item, index) => {
-                  const isLowScore = item.nilai_raport < 70;
+                filteredGrades.map((item, displayIdx) => {
+                  const index = grades.findIndex(g => g.santri_id === item.santri_id);
+                  const isLowScore = item.nilai_raport < activeKkm;
                   const isHighScore = item.nilai_raport >= 90;
+                  const isHighlighted = highlightedBelowKkmIds.includes(item.santri_id);
 
                   return (
                     <tr 
                       key={item.santri_id} 
-                      className={`hover:bg-emerald-50/40 transition-colors ${index % 2 === 0 ? 'bg-white' : 'bg-[#FAFCFB]'}`}
+                      className={`hover:bg-emerald-50/40 transition-colors ${
+                        isHighlighted
+                          ? 'bg-rose-50/80 ring-1 ring-inset ring-rose-300'
+                          : displayIdx % 2 === 0 ? 'bg-white' : 'bg-[#FAFCFB]'
+                      }`}
                     >
                       {/* No */}
                       <td className="p-3 text-center text-slate-400 font-semibold text-xs border-r border-slate-100">
-                        {index + 1}
+                        {displayIdx + 1}
                       </td>
 
                       {/* NIS */}
@@ -1106,6 +1316,116 @@ export default function NilaiDashboard({ userProfile }: Props) {
                 label="Simpan Nilai & Catatan"
                 tooltip={true}
                 variant="emerald"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL KONFIRMASI NILAI DI BAWAH KKM (ITEM #8) */}
+      {belowKkmWarningList.length > 0 && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-rose-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="px-5 py-4 bg-rose-600 text-white flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0" />
+                <div>
+                  <h3 className="text-sm font-extrabold">Pemberitahuan: Nilai Di Bawah KKM ({activeKkm})</h3>
+                  <p className="text-[11px] text-rose-100">
+                    Terdapat {belowKkmWarningList.length} santri dengan nilai di bawah KKM.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="p-5 space-y-3 max-h-[55vh] overflow-y-auto">
+              <p className="text-xs text-slate-700 leading-relaxed">
+                Daftar santri berikut memiliki nilai akhir di bawah KKM <strong>({activeKkm})</strong>. Apakah nilai tersebut <strong>memang sudah benar</strong> ataukah <strong>mau diubah</strong> terlebih dahulu?
+              </p>
+              <div className="divide-y divide-slate-100 border border-rose-200 rounded-2xl overflow-hidden bg-rose-50/40">
+                {belowKkmWarningList.map(row => (
+                  <div key={row.santri_id} className="px-3.5 py-2 flex items-center justify-between text-xs">
+                    <span className="font-bold text-slate-900">{row.nama_santri}</span>
+                    <span className="font-black text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full">
+                      Nilai: {row.nilai} (&lt; {activeKkm})
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                • Pilih <strong>Sudah Benar</strong> agar sistem menyimpan nilai dan tidak menanyakan lagi untuk nilai yang sama.<br />
+                • Pilih <strong>Mau Diubah</strong> untuk kembali mengedit (peringatan akan muncul kembali jika belum diubah saat disimpan).
+              </p>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={handleRejectBelowKkmToEdit}
+                className="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-extrabold transition"
+              >
+                Mau Diubah (Edit Dulu)
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBelowKkmAlreadyCorrect}
+                className="px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-extrabold transition shadow-xs"
+              >
+                Memang Sudah Benar (Simpan)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL PENGATURAN KKM CEPAT (ADMIN & WAKA KURIKULUM - ITEM #7) */}
+      {isKkmModalOpen && canManageKkm && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Award className="w-5 h-5 text-amber-300" />
+                <h3 className="text-sm font-extrabold">Atur Nilai KKM ({tahunAjaran} • {semester})</h3>
+              </div>
+              <IconButton
+                onClick={() => setIsKkmModalOpen(false)}
+                icon={<X className="w-4 h-4" />}
+                label="Tutup"
+                variant="ghost"
+                size="sm"
+                className="text-white hover:bg-white/15 hover:text-white"
+              />
+            </div>
+            <div className="p-5 space-y-3">
+              <div>
+                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                  Nilai KKM (0–100) Berlaku untuk Semua Mata Pelajaran
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={kkmEditValue}
+                  onChange={e => setKkmEditValue(Number(e.target.value))}
+                  className="w-full text-center text-2xl font-black py-2.5 rounded-2xl border-2 border-amber-300 bg-amber-50/40 focus:bg-white outline-none text-amber-950"
+                />
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Satu nilai KKM ini berlaku seragam untuk seluruh mata pelajaran pada Semester {semester} ({tahunAjaran}) dan otomatis digunakan pada validasi Input Nilai &amp; Raport PDF.
+              </p>
+            </div>
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+              <IconButton
+                onClick={() => setIsKkmModalOpen(false)}
+                icon={<X className="w-4 h-4" />}
+                label="Batal"
+                variant="gray"
+                size="md"
+              />
+              <IconButton
+                onClick={handleSaveQuickKkm}
+                icon={<Save className="w-4 h-4" />}
+                label="Simpan Nilai KKM"
+                variant="emerald"
+                size="md"
               />
             </div>
           </div>

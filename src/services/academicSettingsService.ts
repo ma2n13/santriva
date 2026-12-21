@@ -1,6 +1,5 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { supabase } from '../lib/supabase';
-import { getGeminiApiKey } from '../lib/gemini';
+import { hasAnyGeminiApiKey, runWithGeminiFailover, GEMINI_DEFAULT_MODEL } from '../lib/gemini';
 import type { SemesterType } from '../types/raport';
 
 export interface SemesterPeriodConfig {
@@ -13,6 +12,8 @@ export interface SemesterPeriodConfig {
   tanggal_raport_hijri: string; // e.g. "جفارا، 23 جمادى الآخرة 1448 هـ"
   kota_id: string;
   kota_ar: string;
+  kkm_default?: number;
+  kkm_per_mapel?: Record<string, number>;
   updated_at?: string;
 }
 
@@ -180,19 +181,19 @@ export async function translateSubjectsWithAI(subjectNames: string[]): Promise<R
     result[name] = getArabicSubjectName(name);
   });
 
-  const apiKey = getGeminiApiKey();
-  if (!apiKey || subjectNames.length === 0) return result;
+  if (!hasAnyGeminiApiKey() || subjectNames.length === 0) return result;
 
   try {
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
     const prompt = `Terjemahkan daftar nama mata pelajaran pesantren & madrasah berikut ke dalam Bahasa Arab baku berharakat lengkap (Fusha klasik pesantren).
 Kembalikan HANYA JSON object {"Nama Indonesia": "الترجمة العربية"} tanpa teks tambahan.
 Daftar:
 ${JSON.stringify(subjectNames)}`;
 
-    const res = await model.generateContent(prompt);
-    const txt = res.response.text();
+    const txt = await runWithGeminiFailover(async (genAI) => {
+      const model = genAI.getGenerativeModel({ model: GEMINI_DEFAULT_MODEL });
+      const res = await model.generateContent(prompt);
+      return res.response.text();
+    });
     const match = txt.match(/\{[\s\S]*\}/);
     if (match) {
       const parsed = JSON.parse(match[0]);
@@ -294,7 +295,9 @@ export function getDefaultSemesterConfig(tahunAjaran: string, semester: Semester
       tanggal_raport_masehi: formatMasehiDateForRaport(raportIso, 'Jepara'),
       tanggal_raport_hijri: formatHijriDateForRaport(raportIso, 'جفارا'),
       kota_id: 'Jepara',
-      kota_ar: 'جفارا'
+      kota_ar: 'جفارا',
+      kkm_default: 70,
+      kkm_per_mapel: {}
     };
   }
 
@@ -308,8 +311,39 @@ export function getDefaultSemesterConfig(tahunAjaran: string, semester: Semester
     tanggal_raport_masehi: formatMasehiDateForRaport(raportIso, 'Jepara'),
     tanggal_raport_hijri: formatHijriDateForRaport(raportIso, 'جفارا'),
     kota_id: 'Jepara',
-    kota_ar: 'جفارا'
+    kota_ar: 'جفارا',
+    kkm_default: 70,
+    kkm_per_mapel: {}
   };
+}
+
+/**
+ * Mengambil SATU nilai KKM tunggal yang berlaku untuk seluruh mata pelajaran
+ * (ditentukan oleh Admin atau Waka Kurikulum).
+ */
+export function getActiveKkm(
+  _mapelName?: string | null,
+  tahunAjaran = '2026/2027',
+  semester: SemesterType = 'Ganjil'
+): number {
+  const cfg = getSemesterPeriodConfig(tahunAjaran, semester);
+  return typeof cfg.kkm_default === 'number' && !isNaN(cfg.kkm_default) ? cfg.kkm_default : 70;
+}
+
+export async function saveKkmSettings(
+  kkmDefault: number,
+  _kkmPerMapel: Record<string, number> = {},
+  tahunAjaran = '2026/2027',
+  semester: SemesterType = 'Ganjil'
+): Promise<SemesterPeriodConfig> {
+  const current = getSemesterPeriodConfig(tahunAjaran, semester);
+  const next: SemesterPeriodConfig = {
+    ...current,
+    kkm_default: Math.min(100, Math.max(0, Math.round(kkmDefault))),
+    kkm_per_mapel: {}
+  };
+  await saveSemesterPeriodConfig(next);
+  return next;
 }
 
 export function getAllSemesterConfigs(): Record<string, SemesterPeriodConfig> {
@@ -818,12 +852,9 @@ export async function generateArabicNamesWithAI(
   });
 
   const unverified = students.filter(s => !existing[s.id]?.verified);
-  const apiKey = getGeminiApiKey();
 
-  if (apiKey && unverified.length > 0) {
+  if (hasAnyGeminiApiKey() && unverified.length > 0) {
     try {
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
       const payload = unverified.map(s => ({
         id: s.id,
         nama: s.nama_lengkap,
@@ -836,8 +867,11 @@ Kembalikan HANYA JSON object {"<id>": "<nama dalam bahasa Arab>"} tanpa teks lai
 Daftar Santri:
 ${JSON.stringify(payload)}`;
 
-      const res = await model.generateContent(prompt);
-      const txt = res.response.text();
+      const txt = await runWithGeminiFailover(async (genAI) => {
+        const model = genAI.getGenerativeModel({ model: GEMINI_DEFAULT_MODEL });
+        const res = await model.generateContent(prompt);
+        return res.response.text();
+      });
       const match = txt.match(/\{[\s\S]*\}/);
       if (match) {
         const parsed = JSON.parse(match[0]);

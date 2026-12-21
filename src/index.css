@@ -129,23 +129,23 @@
     @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-pop hover:border-emerald-200;
   }
 
-  /* Kepala halaman: judul + deskripsi singkat + aksi */
+  /* Kepala halaman: judul + deskripsi singkat + aksi (kompak & rapi) */
   .ui-page-header {
-    @apply flex flex-wrap items-center justify-between gap-3 mb-5;
+    @apply flex flex-wrap items-center justify-between gap-2.5 mb-4;
   }
   .ui-page-title {
-    @apply text-xl sm:text-2xl font-extrabold text-emerald-950 tracking-tight leading-tight;
+    @apply text-lg sm:text-xl font-extrabold text-emerald-950 tracking-tight leading-tight;
   }
   .ui-page-subtitle {
-    @apply text-sm text-slate-500 mt-0.5 leading-relaxed;
+    @apply text-xs sm:text-sm text-slate-500 mt-0.5 leading-snug;
   }
 
-  /* Label & kolom isian formulir */
+  /* Label & kolom isian formulir (lebih kompak) */
   .ui-label {
-    @apply block text-xs font-bold text-slate-600 mb-1.5 tracking-wide;
+    @apply block text-[11px] font-bold text-slate-600 mb-1 tracking-wide;
   }
   .ui-input {
-    @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500;
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500;
   }
 
   /* Lencana status */
@@ -158,18 +158,18 @@
   .ui-badge-sky     { @apply bg-sky-50 text-sky-700 border-sky-200; }
   .ui-badge-slate   { @apply bg-slate-100 text-slate-600 border-slate-200; }
 
-  /* Tabel data modern */
+  /* Tabel data modern kompak */
   .ui-table-wrap {
     @apply overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-card;
   }
   .ui-table {
-    @apply w-full text-sm text-left;
+    @apply w-full text-xs sm:text-sm text-left;
   }
   .ui-table thead th {
-    @apply sticky top-0 bg-slate-50/95 backdrop-blur px-4 py-3 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-200;
+    @apply sticky top-0 bg-slate-50/95 backdrop-blur px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-200;
   }
   .ui-table tbody td {
-    @apply px-4 py-3 border-b border-slate-100 text-slate-700;
+    @apply px-3 py-2.5 border-b border-slate-100 text-slate-700;
   }
   .ui-table tbody tr {
     @apply transition-colors hover:bg-emerald-50/50;
@@ -218,7 +218,7 @@
    ========================================================================= */
 .santriva-toast-host {
   position: fixed;
-  z-index: 100;
+  z-index: 200;
   top: 1rem;
   right: 1rem;
   display: flex;

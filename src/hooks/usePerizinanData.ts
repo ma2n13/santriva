@@ -3,7 +3,7 @@ import { db, auth, googleProvider } from '../lib/firebasePerizinan';
 import { signInWithPopup, signOut, onAuthStateChanged, type User } from 'firebase/auth';
 import {
   collection, addDoc, getDocs, deleteDoc, doc, updateDoc,
-  query, orderBy, setDoc, getDoc, where
+  query, orderBy, setDoc, getDoc, where, onSnapshot
 } from 'firebase/firestore';
 import { differenceInDays, parseISO, startOfDay } from 'date-fns';
 import { formatSantriName } from '../utils/nameFormat';
@@ -84,25 +84,33 @@ export function usePerizinanData(santrivaUserProfile?: any) {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
-  // PERMISSIONS: Berdasarkan akun pengguna di Pengaturan Sistem Santriva
+  // PERMISSIONS: Fail-closed berdasarkan akun pengguna aktif di Pengaturan Sistem Santriva
   const isPengurus = useCallback(() => {
-    if (santrivaUserProfile) {
-      const roleName = santrivaUserProfile?.master_role?.nama_role;
-      const perms = santrivaUserProfile?.master_role?.permissions || [];
-      if (['Super Admin', 'Guru', 'Pentakzir', 'Petugas Absen', 'Wali Kelas'].includes(roleName)) return true;
-      if (perms.includes('akses_induk') || perms.includes('akses_takziran') || perms.includes('input_takziran')) return true;
-      return santrivaUserProfile?.status_akun === 'Aktif';
+    if (!santrivaUserProfile || santrivaUserProfile.status_akun !== 'Aktif') {
+      return false;
     }
-    return true; // Default fallback terbuka untuk pengurus pondok
+    const roleList: string[] = Array.isArray(santrivaUserProfile.roles)
+      ? santrivaUserProfile.roles
+      : String(santrivaUserProfile?.master_role?.nama_role || '').split(/[•,]/).map((s: string) => s.trim());
+    const roleLower = roleList.map(r => r.toLowerCase());
+    const perms = santrivaUserProfile?.master_role?.permissions || [];
+    if (roleLower.some(r => ['super admin', 'admin', 'guru', 'pentakzir', 'petugas absen', 'wali kelas'].includes(r))) {
+      return true;
+    }
+    return perms.includes('akses_induk') || perms.includes('akses_takziran') || perms.includes('input_takziran');
   }, [santrivaUserProfile]);
 
   const isAdmin = useCallback(() => {
-    if (santrivaUserProfile) {
-      if (santrivaUserProfile?.master_role?.nama_role === 'Super Admin') return true;
-      if (PERMANENT_ADMINS.includes(santrivaUserProfile?.email)) return true;
+    if (!santrivaUserProfile || santrivaUserProfile.status_akun !== 'Aktif') {
       return false;
     }
-    return true;
+    const roleList: string[] = Array.isArray(santrivaUserProfile.roles)
+      ? santrivaUserProfile.roles
+      : String(santrivaUserProfile?.master_role?.nama_role || '').split(/[•,]/).map((s: string) => s.trim());
+    if (roleList.some(r => r.toLowerCase().includes('super admin'))) return true;
+    if (PERMANENT_ADMINS.includes(santrivaUserProfile?.email)) return true;
+    if (santrivaUserProfile?.master_role?.permissions?.includes('kelola_pengguna')) return true;
+    return false;
   }, [santrivaUserProfile]);
 
   // Sync Firebase Auth (jika masih digunakan untuk perizinan cloud fallback)
@@ -137,7 +145,7 @@ export function usePerizinanData(santrivaUserProfile?: any) {
                 id: user.uid,
                 email: user.email || '',
                 nickname: user.displayName || user.email?.split('@')[0] || "Pengurus",
-                role: PERMANENT_ADMINS.includes(user.email || '') ? 'admin' : 'manager',
+                role: PERMANENT_ADMINS.includes(user.email || '') ? 'admin' : 'pending',
                 photoURL: user.photoURL,
                 createdAt: new Date().toISOString()
               };
@@ -255,55 +263,53 @@ export function usePerizinanData(santrivaUserProfile?: any) {
       const uniqueStudents = Array.from(uniqueMap.values()).sort((a, b) => a.name.localeCompare(b.name));
       setStudents(uniqueStudents);
 
-      // 2. Ambil data catatan kepulangan (logs)
-      // Cek terlebih dahulu di database Supabase Santriva (tabel perizinan_pulang)
-      let loadedFromSupabase = false;
+      // 2. Ambil data catatan kepulangan (logs) dari SATU SUMBER UTAMA:
+      // Firebase Firestore project 'catatan-kepulangan' (koleksi 'logs'),
+      // sehingga data yang tampil di beranda Santriva selalu sama persis dengan D:\Project\catatan-kepulangan.
+      let loadedFromFirebase = false;
       try {
-        const { data: supaLogs, error: supaErr } = await supabase
-          .from('perizinan_pulang')
-          .select('*')
-          .order('tgl_pulang', { ascending: false });
-
-        if (!supaErr && supaLogs && supaLogs.length > 0) {
-          const mappedLogs: PerizinanLog[] = supaLogs.map((r: any) => ({
-            id: r.id,
-            studentName: formatSantriName(r.santri_nama || ''),
-            startDate: r.tgl_pulang || '',
-            endDate: r.rencana_kembali || '',
-            actualReturnDate: r.realisasi_kembali || '',
-            status: r.status || 'Izin',
-            reason: r.alasan || '',
-            createdBy: r.created_by || '',
-            createdAt: r.created_at || ''
-          }));
-          setLogs(mappedLogs);
-          loadedFromSupabase = true;
-        }
-      } catch (errSupa) {
-        // Table belum dibuat di Supabase, fallback ke Firebase / lokal
+        const logQuery = query(collection(db, "logs"), orderBy("startDate", "desc"));
+        const logSnapshot = await getDocs(logQuery);
+        const loadedLogs = logSnapshot.docs.map((docSnap: any) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+          studentName: formatSantriName(docSnap.data().studentName || '')
+        })) as PerizinanLog[];
+        setLogs(loadedLogs);
+        loadedFromFirebase = true;
+      } catch (errLogs) {
+        console.warn("Gagal load logs dari Firebase catatan-kepulangan, mencoba cadangan Supabase/lokal:", errLogs);
       }
 
-      if (!loadedFromSupabase) {
+      if (!loadedFromFirebase) {
+        // Fallback hanya jika Firebase sedang tidak dapat dijangkau (offline/gangguan jaringan)
+        let loadedFromSupabase = false;
         try {
-          const logQuery = query(collection(db, "logs"), orderBy("startDate", "desc"));
-          const logSnapshot = await getDocs(logQuery);
-          if (!logSnapshot.empty) {
-            const loadedLogs = logSnapshot.docs.map((docSnap: any) => ({
-              id: docSnap.id,
-              ...docSnap.data(),
-              studentName: formatSantriName(docSnap.data().studentName || '')
-            })) as PerizinanLog[];
-            setLogs(loadedLogs);
-          } else {
-            // Fallback ke data lokal 207 logs yang telah di-copy
-            const backupLogs = (defaultLogsJson as any[]).map(l => ({
-              ...l,
-              studentName: formatSantriName(l.studentName || '')
-            })) as PerizinanLog[];
-            setLogs(backupLogs);
+          const { data: supaLogs, error: supaErr } = await supabase
+            .from('perizinan_pulang')
+            .select('*')
+            .order('tgl_pulang', { ascending: false });
+
+          if (!supaErr && supaLogs && supaLogs.length > 0) {
+            const mappedLogs: PerizinanLog[] = supaLogs.map((r: any) => ({
+              id: r.id,
+              studentName: formatSantriName(r.santri_nama || ''),
+              startDate: r.tgl_pulang || '',
+              endDate: r.rencana_kembali || '',
+              actualReturnDate: r.realisasi_kembali || '',
+              status: r.status || 'Izin',
+              reason: r.alasan || '',
+              createdBy: r.created_by || '',
+              createdAt: r.created_at || ''
+            }));
+            setLogs(mappedLogs);
+            loadedFromSupabase = true;
           }
-        } catch (errLogs) {
-          console.warn("Gagal load logs dari Firebase, menggunakan data lokal:", errLogs);
+        } catch {
+          // Abaikan jika Supabase belum tersedia
+        }
+
+        if (!loadedFromSupabase) {
           const backupLogs = (defaultLogsJson as any[]).map(l => ({
             ...l,
             studentName: formatSantriName(l.studentName || '')
@@ -326,6 +332,25 @@ export function usePerizinanData(santrivaUserProfile?: any) {
 
   useEffect(() => {
     fetchData();
+    // Realtime listener ke Firebase Firestore 'catatan-kepulangan' (koleksi 'logs')
+    // agar input dari Santriva maupun D:\Project\catatan-kepulangan langsung sinkron seketika
+    const logQuery = query(collection(db, "logs"), orderBy("startDate", "desc"));
+    const unsubscribe = onSnapshot(
+      logQuery,
+      (snapshot: any) => {
+        const liveLogs = snapshot.docs.map((docSnap: any) => ({
+          id: docSnap.id,
+          ...docSnap.data(),
+          studentName: formatSantriName(docSnap.data().studentName || '')
+        })) as PerizinanLog[];
+        setLogs(liveLogs);
+        setLoading(false);
+      },
+      (err: any) => {
+        console.warn("Realtime listener Firebase catatan-kepulangan gagal:", err);
+      }
+    );
+    return () => unsubscribe();
   }, []);
 
   const fetchUsers = async () => {
@@ -436,35 +461,28 @@ export function usePerizinanData(santrivaUserProfile?: any) {
         addToast("Catatan kepulangan berhasil disimpan!", "success");
       }
 
-      // Sinkronkan juga ke database Supabase Santriva (jika tabel perizinan_pulang sudah dibuat)
+      // Sinkronkan juga ke database Supabase Santriva (periksa error secara eksplisit)
       if (finalId) {
-        try {
-          await supabase.from('perizinan_pulang').upsert([{
-            id: finalId,
-            santri_nama: logData.studentName,
-            tgl_pulang: logData.startDate,
-            rencana_kembali: logData.endDate,
-            realisasi_kembali: logData.actualReturnDate || null,
-            status: logData.status,
-            alasan: logData.reason,
-            created_by: creatorName,
-            created_at: new Date().toISOString()
-          }]);
-        } catch {
-          // Abaikan jika tabel Supabase belum dieksekusi
+        const { error: sbErr } = await supabase.from('perizinan_pulang').upsert([{
+          id: finalId,
+          santri_nama: logData.studentName,
+          tgl_pulang: logData.startDate,
+          rencana_kembali: logData.endDate,
+          realisasi_kembali: logData.actualReturnDate || null,
+          status: logData.status,
+          alasan: logData.reason,
+          created_by: creatorName,
+          created_at: new Date().toISOString()
+        }]);
+        if (sbErr) {
+          console.warn('Sinkronisasi perizinan_pulang ke Supabase gagal:', sbErr.message);
         }
       }
       return true;
     } catch (error: any) {
-      // Jika offline, simpan di state lokal
-      if (editModeId) {
-        setLogs(prev => prev.map(l => l.id === editModeId ? { ...l, ...logData } : l));
-      } else {
-        const fallbackId = 'local-' + Date.now();
-        setLogs(prev => [{ id: fallbackId, ...logData, createdAt: new Date().toISOString(), createdBy: creatorName }, ...prev]);
-      }
-      addToast("Tersimpan di sesi lokal", "info");
-      return true;
+      console.error('Gagal menyimpan catatan kepulangan:', error);
+      addToast('Gagal menyimpan ke server. Periksa koneksi internet lalu coba lagi.', 'error');
+      return false;
     }
   };
 
@@ -474,15 +492,22 @@ export function usePerizinanData(santrivaUserProfile?: any) {
       return;
     }
     if (confirm("Hapus catatan kepulangan ini?")) {
+      let deletedAny = false;
       try {
         await deleteDoc(doc(db, "logs", id));
+        deletedAny = true;
       } catch (err) {
         console.warn("Delete error di Firebase:", err);
       }
-      try {
-        await supabase.from('perizinan_pulang').delete().eq('id', id);
-      } catch {
-        // Abaikan jika tabel Supabase belum ada
+      const { error: sbDelErr } = await supabase.from('perizinan_pulang').delete().eq('id', id);
+      if (!sbDelErr) {
+        deletedAny = true;
+      } else {
+        console.warn("Delete error di Supabase perizinan_pulang:", sbDelErr.message);
+      }
+      if (!deletedAny) {
+        addToast("Gagal menghapus catatan dari server. Periksa koneksi internet.", "error");
+        return;
       }
       setLogs(prev => prev.filter(l => l.id !== id));
       addToast("Catatan berhasil dihapus", "success");
@@ -587,12 +612,8 @@ export function usePerizinanData(santrivaUserProfile?: any) {
           createdAt: new Date().toISOString(),
           createdBy: creatorName
         };
-        try {
-          const docRef = await addDoc(collection(db, "logs"), itemData);
-          newLogs.push({ id: docRef.id, ...itemData });
-        } catch {
-          newLogs.push({ id: 'local-' + Math.random(), ...itemData });
-        }
+        const docRef = await addDoc(collection(db, "logs"), itemData);
+        newLogs.push({ id: docRef.id, ...itemData });
       });
 
       await Promise.all(batchPromises);

@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import { escapeHtml, sanitizeSpreadsheetCell } from './security';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { KBM_HOURS, type KbmRecord } from '../services/kbmAbsensiService';
@@ -52,15 +53,15 @@ export function exportAttendanceToExcel({
   const rows: (string | number)[][] = [];
 
   // Baris Info Santri & Bulan
-  rows.push([`Riwayat Absensi: ${nama}`]);
-  rows.push([`Kelas: ${kelas || '-'} | Asrama: ${asrama || '-'} | Periode: ${monthStr}`]);
+  rows.push([sanitizeSpreadsheetCell(`Riwayat Absensi: ${nama}`)]);
+  rows.push([sanitizeSpreadsheetCell(`Kelas: ${kelas || '-'} | Asrama: ${asrama || '-'} | Periode: ${monthStr}`)]);
   rows.push([]); // Baris kosong pemisah
   rows.push(headers);
 
   let grandTotal = 0;
 
   types.forEach(type => {
-    const row: (string | number)[] = [type.nama];
+    const row: (string | number)[] = [sanitizeSpreadsheetCell(type.nama)];
     let typeTotal = 0;
 
     for (let day = 1; day <= daysInMonth; day++) {
@@ -160,7 +161,7 @@ export function exportAttendanceToPrint({
 
     return `
       <tr>
-        <td style="font-weight: 600; font-size: 11px; padding: 6px 8px; border: 1px solid #cbd5e1;">${type.nama}</td>
+        <td style="font-weight: 600; font-size: 11px; padding: 6px 8px; border: 1px solid #cbd5e1;">${escapeHtml(type.nama)}</td>
         ${cells}
         <td style="font-weight: bold; text-align: center; font-size: 11px; background-color: #f1f5f9; border: 1px solid #cbd5e1;">${typeTotal}</td>
       </tr>
@@ -172,7 +173,7 @@ export function exportAttendanceToPrint({
     <html lang="id">
     <head>
       <meta charset="utf-8">
-      <title>Riwayat Absensi - ${nama}</title>
+      <title>Riwayat Absensi - ${escapeHtml(nama)}</title>
       <style>
         @page { size: landscape; margin: 12mm; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1e293b; margin: 0; padding: 10px; }
@@ -194,7 +195,7 @@ export function exportAttendanceToPrint({
         <div>
           <h1>Lembar Catatan Absensi & Kedisiplinan Santri</h1>
           <div class="meta">
-            <b>Nama:</b> ${nama} &nbsp;|&nbsp; <b>Kelas:</b> ${kelas || '-'} &nbsp;|&nbsp; <b>Asrama:</b> ${asrama || '-'} &nbsp;|&nbsp; <b>Periode:</b> ${monthStr}
+            <b>Nama:</b> ${escapeHtml(nama)} &nbsp;|&nbsp; <b>Kelas:</b> ${escapeHtml(kelas || '-')} &nbsp;|&nbsp; <b>Asrama:</b> ${escapeHtml(asrama || '-')} &nbsp;|&nbsp; <b>Periode:</b> ${escapeHtml(monthStr)}
           </div>
         </div>
         <div class="legend">
@@ -236,14 +237,6 @@ export function exportAttendanceToPrint({
     </html>
   `);
   printWindow.document.close();
-}
-
-function escapeHtml(str: string): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 /**

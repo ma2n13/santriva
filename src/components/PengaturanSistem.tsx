@@ -4,13 +4,16 @@ import {
   ShieldAlert, Users, Plus, Edit3, Trash2, Save, X, CheckSquare, Square, 
   XCircle, RefreshCw, Loader2, ShieldCheck, Database, History,
   Phone, Contact, Copy, Check, AlertTriangle, UserPlus, Clock, Search,
-  Tags, ArrowUp, ArrowDown, ArrowUpDown, GraduationCap, Calendar, Eye
+  Tags, ArrowUp, ArrowDown, ArrowUpDown, GraduationCap, Calendar, Eye, KeyRound
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
 import { WhatsAppIcon } from './common/WhatsAppIcon';
 import LabelManagementModal from './common/LabelManagementModal';
+import PresetCredentialsModal from './common/PresetCredentialsModal';
 import TeacherUserSyncModal from './jadwal/TeacherUserSyncModal';
 import { AcademicSettingsPanel } from './raport/AcademicSettingsPanel';
+import GeminiKeysManager from './common/GeminiKeysManager';
+import MegaBackupManager from './common/MegaBackupManager';
 import { getLocalMasterGuru } from '../services/jadwalPelajaranService';
 import { 
   KNOWN_TEACHER_PHONES 
@@ -24,6 +27,7 @@ import {
   ensureLegacyRolesExist, 
   ROLE_DEFINITIONS 
 } from '../services/userSyncService';
+import { quotePostgrestValue } from '../utils/security';
 import { syncSantriCentral } from '../services/santriSyncService';
 import { UserActivityModal } from './UserActivityModal';
 import UserWhatsAppModal from './UserWhatsAppModal';
@@ -284,7 +288,8 @@ interface PengaturanSistemProps {
 }
 
 export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateUser }: PengaturanSistemProps) {
-  const [activeTab, setActiveTab] = useState<'role' | 'pengguna' | 'akademik'>('pengguna');
+  const [activeTab, setActiveTab] = useState<'role' | 'pengguna' | 'akademik' | 'ai_backup'>('pengguna');
+  const [isPresetCredsModalOpen, setIsPresetCredsModalOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => Date.now());
   const [roles, setRoles] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -1094,10 +1099,17 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
           status: editUserForm.status_akun === 'Aktif' ? 'approved' : 'pending'
         };
 
+        const emailOrParts = [
+          `email.ilike.${quotePostgrestValue(editUserForm.email)}`,
+          editUserForm.originalEmail && editUserForm.originalEmail !== editUserForm.email
+            ? `email.ilike.${quotePostgrestValue(editUserForm.originalEmail)}`
+            : ''
+        ].filter(Boolean);
+
         const { data: exUrList } = await bayarSupabase
           .from('user_roles')
           .select('*')
-          .or(`email.ilike.${editUserForm.email},email.ilike.${editUserForm.originalEmail || editUserForm.email}`)
+          .or(emailOrParts.join(','))
           .limit(1);
 
         if (exUrList && exUrList.length > 0) {
@@ -1563,8 +1575,28 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
             <Calendar className="w-4 h-4 shrink-0" />
             <span>Akademik &amp; Raport</span>
           </button>
+          <button 
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ai_backup'}
+            onClick={() => setActiveTab('ai_backup')} 
+            title="Multi API Key Gemini AI & Backup Cloud Mega.nz"
+            className={`flex items-center justify-center gap-2 px-4 min-h-[38px] rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+              activeTab === 'ai_backup' ? 'bg-emerald-800 text-white shadow-soft' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+            }`}
+          >
+            <Database className="w-4 h-4 shrink-0" />
+            <span>AI &amp; Backup Cloud</span>
+          </button>
         </div>
       </div>
+
+      {activeTab === 'ai_backup' && (
+        <div className="space-y-5 animate-in fade-in duration-200">
+          <GeminiKeysManager />
+          <MegaBackupManager />
+        </div>
+      )}
 
       {activeTab === 'akademik' && (
         <AcademicSettingsPanel />
@@ -1806,6 +1838,15 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
             </div>
 
             <div className="flex flex-row flex-nowrap items-center gap-2 shrink-0">
+              <IconButton
+                onClick={() => setIsPresetCredsModalOpen(true)}
+                icon={<KeyRound className="w-4 h-4" />}
+                label="Preset Username & Password Default"
+                title="Atur Preset Username & Password Default untuk Setiap User"
+                variant="sky"
+                size="sm"
+                iconOnly={true}
+              />
               <IconButton
                 onClick={() => setIsTeacherSyncModalOpen(true)}
                 icon={<GraduationCap className="w-4 h-4 text-white" />}
@@ -2581,6 +2622,14 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
           fetchUsers();
           fetchLabels();
         }}
+      />
+
+      {/* Modal Preset Username & Password Default */}
+      <PresetCredentialsModal
+        isOpen={isPresetCredsModalOpen}
+        onClose={() => setIsPresetCredsModalOpen(false)}
+        users={users}
+        onUpdated={() => fetchUsers()}
       />
     </div>
   );

@@ -1,6 +1,5 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { supabase } from '../lib/supabase';
-import { getGeminiApiKey } from '../lib/gemini';
+import { hasAnyGeminiApiKey, runWithGeminiFailover, GEMINI_DEFAULT_MODEL } from '../lib/gemini';
 import { formatSantriName } from '../utils/nameFormat';
 import type { Santri } from '../types';
 import type {
@@ -395,13 +394,8 @@ export async function generateRaportAiAnalysis({
     ? (nilaiItems.reduce((acc, curr) => acc + curr.nilai_angka, 0) / nilaiItems.length).toFixed(1)
     : '80.0';
 
-  const apiKey = getGeminiApiKey();
-
-  if (apiKey) {
+  if (hasAnyGeminiApiKey()) {
     try {
-      const genAI = new GoogleGenerativeAI(apiKey);
-      const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
-
       const prompt = `Anda adalah Dewan Asatidz dan Pakar Pendidikan Pesantren Salaf Modern di Pondok Pesantren & Madrasah Terpadu Daruttauhid Al-'Alawiyyah Jepara.
 Tugas Anda adalah menyusun Laporan Narasi Evaluasi Semester (Raport Digital) yang bijak, mendalam, mendidik (tarbiyah), santun, dan penuh doa untuk santri berikut:
 
@@ -426,8 +420,11 @@ SUSUNLAH RESPON PERSIS DALAM FORMAT JSON BERIKUT (Gunakan BAHASA INDONESIA yang 
 
 KEMBALIKAN HANYA OBJEK JSON SAJA TANPA TEKS LAIN.`;
 
-      const result = await model.generateContent(prompt);
-      const text = result.response.text();
+      const text = await runWithGeminiFailover(async (genAI) => {
+        const model = genAI.getGenerativeModel({ model: GEMINI_DEFAULT_MODEL });
+        const result = await model.generateContent(prompt);
+        return result.response.text();
+      });
       // Bersihkan codeblock markdown jika ada
       const jsonMatch = text.match(/\{[\s\S]*\}/);
       if (jsonMatch) {
@@ -521,33 +518,28 @@ export async function createRaportRecordForSantri(
 
   // 1. Ambil HANYA mata pelajaran yang ada di jadwal kelas santri tersebut
   const jadwalSubjects = getDistinctSubjectsByClass(kelas, tahunAjaran, semester);
-  let nilai_items: NilaiMapelItem[] = [];
-
-  if (jadwalSubjects.length > 0) {
-    nilai_items = jadwalSubjects.map(j => {
-      const mapelId = `mapel_${j.kode_guru.toLowerCase()}_${j.nama_mapel.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
-      const gradeKey = `nilai_${santri.id}_${mapelId}_${tahunAjaran.replace('/', '_')}_${semester}`;
-      const guruNilai = localNilaiMap[gradeKey]?.nilai_raport;
-      const nilaiAngka = typeof guruNilai === 'number' && !isNaN(guruNilai) ? guruNilai : 75;
-      const pred = getPredikatRaport(nilaiAngka);
-      return {
-        mapel_id: mapelId,
-        nama_ar: getArabicSubjectName(j.nama_mapel, j.nama_ar),
-        nama_id: j.nama_mapel,
-        nilai_angka: nilaiAngka,
-        nilai_huruf_ar: scoreToArabicWords(nilaiAngka),
-        predikat_ar: pred.ar as any,
-        predikat_id: pred.id as any,
-        catatan_ar: ''
-      };
-    });
-  } else {
-    // Fallback hanya jika kelas belum memiliki data jadwal terdaftar
-    nilai_items = createDefaultNilaiItems().map(i => ({
-      ...i,
-      nama_ar: getArabicSubjectName(i.nama_id, i.nama_ar)
-    }));
-  }
+  const nilai_items: NilaiMapelItem[] = jadwalSubjects.length > 0
+    ? jadwalSubjects.map(j => {
+        const mapelId = `mapel_${j.kode_guru.toLowerCase()}_${j.nama_mapel.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
+        const gradeKey = `nilai_${santri.id}_${mapelId}_${tahunAjaran.replace('/', '_')}_${semester}`;
+        const guruNilai = localNilaiMap[gradeKey]?.nilai_raport;
+        const nilaiAngka = typeof guruNilai === 'number' && !isNaN(guruNilai) ? guruNilai : 75;
+        const pred = getPredikatRaport(nilaiAngka);
+        return {
+          mapel_id: mapelId,
+          nama_ar: getArabicSubjectName(j.nama_mapel, j.nama_ar),
+          nama_id: j.nama_mapel,
+          nilai_angka: nilaiAngka,
+          nilai_huruf_ar: scoreToArabicWords(nilaiAngka),
+          predikat_ar: pred.ar as any,
+          predikat_id: pred.id as any,
+          catatan_ar: ''
+        };
+      })
+    : createDefaultNilaiItems().map(i => ({
+        ...i,
+        nama_ar: getArabicSubjectName(i.nama_id, i.nama_ar)
+      }));
 
   const total_nilai = nilai_items.reduce((sum, item) => sum + item.nilai_angka, 0);
   const rata_rata = Number((total_nilai / (nilai_items.length || 1)).toFixed(1));
@@ -670,6 +662,142 @@ export async function getRaportListByClass(
   const localNilaiMap = getLocalNilaiRecords();
   const results: RaportSemesterRecord[] = [];
 
+  // Batch prefetch KBM & Takziran untuk seluruh santri dalam 1 kelas (hilangkan N+1 query!)
+  const batchSantriIds = santriList.map(s => s.id).filter(Boolean);
+  const kbmBySantri = new Map<string, Map<string, { tgl?: string; status?: string }>>();
+  const pondokLogsBySantri = new Map<string, any[]>();
+
+  try {
+    const rawKbm = localStorage.getItem('santriva_kbm_absensi_data');
+    const allLocalKbm: Record<string, { id?: string; tgl?: string; santri_id?: string; status?: string }> = rawKbm
+      ? JSON.parse(rawKbm)
+      : {};
+    Object.entries(allLocalKbm).forEach(([k, r]) => {
+      if (!r.santri_id) return;
+      const recDate = r.tgl || k.split('_')[0];
+      if (recDate && !isDateWithinSemesterPeriod(recDate, tahunAjaran, semester)) return;
+      if (!kbmBySantri.has(r.santri_id)) kbmBySantri.set(r.santri_id, new Map());
+      kbmBySantri.get(r.santri_id)!.set(r.id || k, { tgl: recDate, status: r.status });
+    });
+  } catch {
+    // abaikan error parse localStorage
+  }
+
+  if (batchSantriIds.length > 0) {
+    const [remoteKbmRes, remoteLogsRes] = await Promise.all([
+      (async () => {
+        try {
+          let q = supabase.from('kbm_absensi').select('id, santri_id, tgl, status').in('santri_id', batchSantriIds);
+          if (periodCfg.periode_mulai) q = q.gte('tgl', periodCfg.periode_mulai);
+          if (periodCfg.periode_selesai) q = q.lte('tgl', periodCfg.periode_selesai);
+          return await q;
+        } catch {
+          return { data: null, error: null };
+        }
+      })(),
+      (async () => {
+        try {
+          let q = supabase
+            .from('log_pelanggaran')
+            .select('santri_id, tgl_melanggar, created_at, status_tazir, master_jenis(nama)')
+            .in('santri_id', batchSantriIds);
+          if (periodCfg.periode_mulai) q = q.gte('tgl_melanggar', periodCfg.periode_mulai);
+          if (periodCfg.periode_selesai) q = q.lte('tgl_melanggar', periodCfg.periode_selesai);
+          return await q;
+        } catch {
+          return { data: null, error: null };
+        }
+      })()
+    ]);
+
+    if (!remoteKbmRes.error && remoteKbmRes.data) {
+      remoteKbmRes.data.forEach((r: any) => {
+        if (!r.santri_id) return;
+        if (!kbmBySantri.has(r.santri_id)) kbmBySantri.set(r.santri_id, new Map());
+        kbmBySantri.get(r.santri_id)!.set(r.id, { tgl: r.tgl, status: r.status });
+      });
+    }
+
+    if (!remoteLogsRes.error && remoteLogsRes.data) {
+      remoteLogsRes.data.forEach((l: any) => {
+        const tgl = l.tgl_melanggar || l.created_at;
+        if (tgl && !isDateWithinSemesterPeriod(tgl, tahunAjaran, semester)) return;
+        if (!pondokLogsBySantri.has(l.santri_id)) pondokLogsBySantri.set(l.santri_id, []);
+        pondokLogsBySantri.get(l.santri_id)!.push(l);
+      });
+    }
+  }
+
+  const computeKbmSummary = (sid: string): KehadiranKbmSummary => {
+    const mergedById = kbmBySantri.get(sid);
+    let hadir = 0, sakit = 0, izin = 0, alpha = 0;
+    mergedById?.forEach((rec) => {
+      if (rec.status === 'H') hadir++;
+      else if (rec.status === 'S') sakit++;
+      else if (rec.status === 'I') izin++;
+      else if (rec.status === 'A') alpha++;
+    });
+    const totalWajib = hadir + sakit + izin + alpha;
+    const persentase = totalWajib > 0 ? Math.round((hadir / totalWajib) * 100) : 100;
+    const status_evaluasi: KehadiranKbmSummary['status_evaluasi'] =
+      persentase >= 90 ? 'Sangat Baik' :
+      persentase >= 80 ? 'Baik' :
+      persentase >= 70 ? 'Cukup' :
+      persentase >= 60 ? 'Perhatian' : 'Kritis';
+    return { total_jam_wajib: totalWajib, hadir, sakit, izin, alpha, persentase, status_evaluasi };
+  };
+
+  const computePondokSummary = (sid: string): KedisiplinanPondokSummary => {
+    const logs = pondokLogsBySantri.get(sid) || [];
+    if (logs.length === 0) {
+      return {
+        total_pelanggaran: 0,
+        selesai_tazir: 0,
+        belum_tazir: 0,
+        predikat_disiplin_ar: 'ممتاز',
+        predikat_disiplin_id: 'Istimewa & Disiplin Teladan',
+        catatan_takziran: 'Santri sangat istiqamah, tidak ada catatan pelanggaran tata tertib pesantren pada periode ini.'
+      };
+    }
+    const total = logs.length;
+    const selesai = logs.filter(l => l.status_tazir === 'Sudah').length;
+    const belum = total - selesai;
+    const counts: Record<string, number> = {};
+    logs.forEach(l => {
+      const name = l.master_jenis?.nama || 'Ketertiban';
+      counts[name] = (counts[name] || 0) + 1;
+    });
+    const topCat = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+    const kategori_terbanyak = topCat ? `${topCat[0]} (${topCat[1]}x)` : undefined;
+    let predikat_disiplin_ar: KedisiplinanPondokSummary['predikat_disiplin_ar'];
+    let predikat_disiplin_id: string;
+    if (total <= 2 && belum === 0) {
+      predikat_disiplin_ar = 'جيد جداً';
+      predikat_disiplin_id = 'Sangat Baik (Seluruh Takzir Tuntas)';
+    } else if (total <= 5) {
+      predikat_disiplin_ar = 'جيد';
+      predikat_disiplin_id = 'Baik (Perlu Peningkatan Konsistensi)';
+    } else if (total <= 8) {
+      predikat_disiplin_ar = 'مقبول';
+      predikat_disiplin_id = 'Cukup (Perlu Pembinaan)';
+    } else {
+      predikat_disiplin_ar = 'ضعيف';
+      predikat_disiplin_id = 'Perhatian Khusus';
+    }
+    const catatan_takziran = belum > 0
+      ? `Terdapat ${total} catatan kegiatan/pelanggaran, ${belum} di antaranya masih dalam proses penuntasan takzir pembinaan.`
+      : `Tercatat ${total} catatan kegiatan, seluruhnya telah dituntaskan dengan penuh tanggung jawab.`;
+    return {
+      total_pelanggaran: total,
+      selesai_tazir: selesai,
+      belum_tazir: belum,
+      predikat_disiplin_ar,
+      predikat_disiplin_id,
+      kategori_terbanyak,
+      catatan_takziran
+    };
+  };
+
   for (const s of santriList) {
     const recordId = `raport_${s.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
     const remoteRec = remoteMap[recordId];
@@ -719,13 +847,9 @@ export async function getRaportListByClass(
         rec.nama_arab_verified = arabicEntry.verified;
       }
 
-      // Perbarui summary KBM & Takziran mengikuti periode semester yang diset admin
-      const [freshKbm, freshPondok] = await Promise.all([
-        fetchSantriKbmSummary(s.id, kelas, tahunAjaran, semester),
-        fetchSantriPondokSummary(s.id, tahunAjaran, semester)
-      ]);
-      rec.kbm_summary = freshKbm;
-      rec.pondok_summary = freshPondok;
+      // Perbarui summary KBM & Takziran dari hasil batch prefetch (tanpa N+1 query)
+      rec.kbm_summary = computeKbmSummary(s.id);
+      rec.pondok_summary = computePondokSummary(s.id);
 
       // Pastikan HANYA mata pelajaran yang ada di jadwal kelas yang muncul di raport + terjemahan Arab lengkap
       if (jadwalSubjects.length > 0) {

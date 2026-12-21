@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
 import { fetchUserActivities, type UserActivityRecord } from '../services/activityService';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 interface UserActivityModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
 }) => {
   const [activities, setActivities] = useState<UserActivityRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const { dialogProps } = useModalA11y(isOpen, onClose);
 
   const loadActivities = async () => {
     if (!user) return;
@@ -79,7 +81,7 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
   };
 
   return (
-    <div className="ui-overlay z-[120]">
+    <div {...dialogProps} aria-label="40 Aktivitas Terakhir" className="ui-overlay z-[70]">
       <div className="ui-modal max-w-2xl w-full flex flex-col">
         
         {/* Modal Header */}

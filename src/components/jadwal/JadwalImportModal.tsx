@@ -55,6 +55,12 @@ export default function JadwalImportModal({
   const [step, setStep] = useState<'upload' | 'preview'>('upload');
 
   useEffect(() => {
+    return () => {
+      if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
+    };
+  }, [imagePreviewUrl]);
+
+  useEffect(() => {
     if (!isOpen) {
       setStep('upload');
       setErrors([]);
@@ -62,10 +68,7 @@ export default function JadwalImportModal({
       setParsedSlots([]);
       setPreviewItems([]);
       setFile(null);
-      if (imagePreviewUrl) {
-        URL.revokeObjectURL(imagePreviewUrl);
-        setImagePreviewUrl(null);
-      }
+      setImagePreviewUrl(null);
     }
   }, [isOpen]);
 
@@ -104,7 +107,6 @@ export default function JadwalImportModal({
     setFile(selected);
     setErrors([]);
     setWarnings([]);
-    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
     setImagePreviewUrl(URL.createObjectURL(selected));
   };
 

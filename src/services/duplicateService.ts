@@ -1,6 +1,10 @@
 import { supabase } from '../lib/supabase';
 import { formatSantriName, normalizeName } from '../utils/nameFormat';
-import { parseDualCatatanPayload, serializeDualCatatanPayload } from '../utils/catatanFormat';
+import {
+  parseDualCatatanPayload,
+  serializeDualCatatanPayload,
+  mergeDualCatatanPayloads
+} from '../utils/catatanFormat';
 import type { Santri } from '../types';
 
 export interface DuplicateItem {
@@ -260,20 +264,7 @@ export async function mergeSantri(
     throw new Error('Salah satu data santri tidak ditemukan.');
   }
 
-  // 2. Alihkan seluruh relasi data dari duplicate ke primary
-  const [updLogs, updCatatan, updPrestasi, updTagihan] = await Promise.all([
-    targetClient.from('log_pelanggaran').update({ santri_id: primaryId }).eq('santri_id', duplicateId),
-    targetClient.from('santri_catatan').update({ santri_id: primaryId }).eq('santri_id', duplicateId),
-    targetClient.from('santri_prestasi').update({ santri_id: primaryId }).eq('santri_id', duplicateId),
-    targetClient.from('santri_tagihan').update({ santri_id: primaryId }).eq('santri_id', duplicateId)
-  ]);
-
-  if (updLogs.error) console.warn('Peringatan saat update logs:', updLogs.error.message);
-  if (updCatatan.error) console.warn('Peringatan saat update catatan:', updCatatan.error.message);
-  if (updPrestasi.error) console.warn('Peringatan saat update prestasi:', updPrestasi.error.message);
-  if (updTagihan.error) console.warn('Peringatan saat update tagihan:', updTagihan.error.message);
-
-  // 3. Lengkapi data utama jika ada kolom yang kosong di data utama tetapi ada di duplikat
+  // 2. Siapkan payload penggabungan kolom utama & catatan (aman untuk format JSON dual-catatan v2)
   const updatePrimaryPayload: Record<string, any> = {
     nama_lengkap: formatSantriName(primary.nama_lengkap)
   };
@@ -287,19 +278,63 @@ export async function mergeSantri(
   if (!primary.no_hp_santri && duplicate.no_hp_santri) updatePrimaryPayload.no_hp_santri = duplicate.no_hp_santri;
   if (!primary.alamat_jalan && duplicate.alamat_jalan) updatePrimaryPayload.alamat_jalan = duplicate.alamat_jalan;
 
-  // Jika salah satu aktif, pastikan data utama berstatus Aktif
   if (duplicate.status === 'Aktif' || primary.status === 'Aktif') {
     updatePrimaryPayload.status = 'Aktif';
   }
 
-  // Gabungkan catatan jika ada
   if (duplicate.catatan && duplicate.catatan !== primary.catatan) {
-    updatePrimaryPayload.catatan = [primary.catatan, duplicate.catatan].filter(Boolean).join(' | ');
+    updatePrimaryPayload.catatan = mergeDualCatatanPayloads([primary.catatan, duplicate.catatan]);
   }
 
-  await targetClient.from('santri').update(updatePrimaryPayload).eq('id', primaryId);
+  // 3. Prioritaskan RPC transaksional (ACID) agar raport_semester & nilai_pelajaran tidak ikut terhapus CASCADE
+  const { error: rpcError } = await targetClient.rpc('merge_santri_records_atomic', {
+    p_primary_id: primaryId,
+    p_duplicate_ids: [duplicateId],
+    p_merged_payload: updatePrimaryPayload
+  });
 
-  // 4. Hapus data duplikat yang sudah digabungkan
+  if (!rpcError) {
+    return {
+      success: true,
+      message: `Berhasil menggabungkan data santri "${formatSantriName(primary.nama_lengkap)}". Seluruh riwayat, raport, nilai & tagihan telah dipindahkan ke data utama.`
+    };
+  }
+
+  // Fallback jika RPC belum dipasang di Supabase: pindahkan seluruh relasi secara ketat sebelum DELETE
+  const isMissingRpc = rpcError.message.toLowerCase().includes('merge_santri_records_atomic') || rpcError.code === 'PGRST202';
+  if (!isMissingRpc) {
+    throw new Error('Gagal menggabungkan data santri: ' + rpcError.message);
+  }
+
+  const requiredMigrations = [
+    { name: 'log_pelanggaran', res: await targetClient.from('log_pelanggaran').update({ santri_id: primaryId }).eq('santri_id', duplicateId) },
+    { name: 'santri_catatan', res: await targetClient.from('santri_catatan').update({ santri_id: primaryId }).eq('santri_id', duplicateId) },
+    { name: 'santri_prestasi', res: await targetClient.from('santri_prestasi').update({ santri_id: primaryId }).eq('santri_id', duplicateId) },
+    { name: 'santri_tagihan', res: await targetClient.from('santri_tagihan').update({ santri_id: primaryId }).eq('santri_id', duplicateId) },
+    { name: 'pengajuan_santri', res: await targetClient.from('pengajuan_santri').update({ santri_id: primaryId }).eq('santri_id', duplicateId) },
+    { name: 'raport_semester', res: await targetClient.from('raport_semester').update({ santri_id: primaryId }).eq('santri_id', duplicateId) },
+    { name: 'nilai_pelajaran', res: await targetClient.from('nilai_pelajaran').update({ santri_id: primaryId }).eq('santri_id', duplicateId) }
+  ];
+
+  // Cek tabel opsional (bila ada) tanpa gagal jika tabel belum dibuat
+  for (const optTable of ['perizinan_pulang', 'kbm_absensi']) {
+    const optRes = await targetClient.from(optTable).update({ santri_id: primaryId }).eq('santri_id', duplicateId);
+    if (optRes.error && optRes.error.code !== '42P01' && !optRes.error.message.includes('does not exist')) {
+      throw new Error(`Gagal memindahkan relasi ${optTable} sebelum hapus duplikat: ${optRes.error.message}`);
+    }
+  }
+
+  const failedReq = requiredMigrations.find(m => m.res.error && m.res.error.code !== '42P01' && !m.res.error.message.includes('does not exist'));
+  if (failedReq) {
+    throw new Error(`Pemindahan relasi ${failedReq.name} gagal (${failedReq.res.error?.message}). Penghapusan duplikat dibatalkan demi mencegah kehilangan data.`);
+  }
+
+  const { error: errUpdPrimary } = await targetClient.from('santri').update(updatePrimaryPayload).eq('id', primaryId);
+  if (errUpdPrimary) {
+    throw new Error('Gagal memperbarui data santri utama: ' + errUpdPrimary.message);
+  }
+
+  // 4. Hapus data duplikat hanya setelah seluruh relasi & update utama sukses
   const { error: errDel } = await targetClient.from('santri').delete().eq('id', duplicateId);
   if (errDel) {
     throw new Error('Gagal menghapus rekaman duplikat: ' + errDel.message);
@@ -307,7 +342,7 @@ export async function mergeSantri(
 
   return {
     success: true,
-    message: `Berhasil menggabungkan data santri "${formatSantriName(primary.nama_lengkap)}". Seluruh riwayat & tagihan telah dipindahkan ke data utama.`
+    message: `Berhasil menggabungkan data santri "${formatSantriName(primary.nama_lengkap)}". Seluruh riwayat, raport, nilai & tagihan telah dipindahkan ke data utama.`
   };
 }
 
@@ -391,20 +426,42 @@ export async function batchMergeSantri(
   });
 
   if (shouldBeActive) updatePrimaryPayload.status = 'Aktif';
-  if (notes.length > 0) updatePrimaryPayload.catatan = notes.join(' | ');
+  if (notes.length > 0) updatePrimaryPayload.catatan = mergeDualCatatanPayloads(notes);
 
-  // 3. Pindahkan semua relasi dari duplikat ke primary
-  for (const dupId of filteredDupIds) {
-    await Promise.all([
-      targetClient.from('log_pelanggaran').update({ santri_id: primaryId }).eq('santri_id', dupId),
-      targetClient.from('santri_catatan').update({ santri_id: primaryId }).eq('santri_id', dupId),
-      targetClient.from('santri_prestasi').update({ santri_id: primaryId }).eq('santri_id', dupId),
-      targetClient.from('santri_tagihan').update({ santri_id: primaryId }).eq('santri_id', dupId)
-    ]);
+  // 3. Prioritaskan RPC transaksional (ACID)
+  const { error: rpcError } = await targetClient.rpc('merge_santri_records_atomic', {
+    p_primary_id: primaryId,
+    p_duplicate_ids: filteredDupIds,
+    p_merged_payload: updatePrimaryPayload
+  });
+
+  if (!rpcError) {
+    return {
+      success: true,
+      mergedCount: filteredDupIds.length,
+      message: `Berhasil menggabungkan ${filteredDupIds.length} data duplikat ke dalam data "${formatSantriName(primary.nama_lengkap)}".`
+    };
+  }
+
+  const isMissingRpc = rpcError.message.toLowerCase().includes('merge_santri_records_atomic') || rpcError.code === 'PGRST202';
+  if (!isMissingRpc) {
+    throw new Error('Gagal menggabungkan data duplikat: ' + rpcError.message);
+  }
+
+  // Fallback jika RPC belum terpasang: pindahkan seluruh relasi termasuk raport & nilai, batalkan jika ada gagal
+  const relTables = ['log_pelanggaran', 'santri_catatan', 'santri_prestasi', 'santri_tagihan', 'pengajuan_santri', 'raport_semester', 'nilai_pelajaran', 'perizinan_pulang', 'kbm_absensi'];
+  for (const table of relTables) {
+    const { error: relErr } = await targetClient.from(table).update({ santri_id: primaryId }).in('santri_id', filteredDupIds);
+    if (relErr && relErr.code !== '42P01' && !relErr.message.includes('does not exist')) {
+      throw new Error(`Gagal memindahkan relasi ${table} (${relErr.message}). Penggabungan dibatalkan demi keamanan data.`);
+    }
   }
 
   // 4. Update data utama
-  await targetClient.from('santri').update(updatePrimaryPayload).eq('id', primaryId);
+  const { error: errUpdPrimary } = await targetClient.from('santri').update(updatePrimaryPayload).eq('id', primaryId);
+  if (errUpdPrimary) {
+    throw new Error('Gagal memperbarui data santri utama: ' + errUpdPrimary.message);
+  }
 
   // 5. Hapus semua duplikat
   const { error: errDel } = await targetClient.from('santri').delete().in('id', filteredDupIds);

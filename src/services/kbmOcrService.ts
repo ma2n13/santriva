@@ -1,5 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
-import { getGeminiApiKey } from '../lib/gemini';
+import { getGeminiApiKey, runWithGeminiFailover, GEMINI_DEFAULT_MODEL } from '../lib/gemini';
 import type { Santri } from '../types';
 import type { KbmStatus } from './kbmAbsensiService';
 
@@ -234,30 +233,45 @@ TUGAS ANDA:
   ]
 }`;
 
-  const genAI = new GoogleGenerativeAI(apiKey);
-  const modelsToTry = ['gemini-2.0-flash', 'gemini-1.5-flash'];
+  const modelsToTry = [GEMINI_DEFAULT_MODEL, 'gemini-2.0-flash', 'gemini-1.5-flash'];
   let rawText = '';
   let usedModel = modelsToTry[0];
   let lastError: any = null;
 
-  for (const modelName of modelsToTry) {
-    try {
-      const model = genAI.getGenerativeModel({ model: modelName });
-      const res = await model.generateContent([
-        prompt,
-        {
-          inlineData: {
-            data: base64,
-            mimeType
+  try {
+    const out = await runWithGeminiFailover(
+      async (genAI) => {
+        let innerErr: any = null;
+        for (const modelName of modelsToTry) {
+          try {
+            const model = genAI.getGenerativeModel({ model: modelName });
+            const res = await model.generateContent([
+              prompt,
+              {
+                inlineData: {
+                  data: base64,
+                  mimeType
+                }
+              }
+            ]);
+            const txt = res.response.text();
+            if (txt) return { txt, modelName };
+          } catch (err) {
+            innerErr = err;
+            const msg = String((err as any)?.message || err).toLowerCase();
+            if (msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted')) {
+              throw err;
+            }
           }
         }
-      ]);
-      rawText = res.response.text();
-      usedModel = modelName;
-      if (rawText) break;
-    } catch (err) {
-      lastError = err;
-    }
+        throw innerErr || new Error('Tidak ada respons dari model AI');
+      },
+      { preferredApiKey: apiKey }
+    );
+    rawText = out.txt;
+    usedModel = out.modelName;
+  } catch (err) {
+    lastError = err;
   }
 
   if (!rawText) {

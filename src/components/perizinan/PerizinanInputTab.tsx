@@ -6,6 +6,7 @@ import {
 import { format, differenceInDays, parseISO, startOfDay } from 'date-fns';
 import { formatDateShort } from '../../utils/perizinanDateHelpers';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import { formatSantriName } from '../../utils/nameFormat';
 import { isSantriStatusActive } from '../../utils/statusFormat';
 import { formatSingleTagLabel } from '../../services/labelService';
@@ -390,8 +391,7 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
               <label className="ui-label">
                 Tanggal Pulang
               </label>
-              <input
-                type="date"
+              <IndoDateInput
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
@@ -402,8 +402,7 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
               <label className="ui-label">
                 Rencana Balik Pondok
               </label>
-              <input
-                type="date"
+              <IndoDateInput
                 required
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
@@ -451,8 +450,7 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
                 <label className="block text-xs font-bold text-amber-900 tracking-wide mb-1.5">
                   Realisasi Kembali Pondok
                 </label>
-                <input
-                  type="date"
+                <IndoDateInput
                   value={actualReturnDate}
                   onChange={(e) => setActualReturnDate(e.target.value)}
                   className="ui-input border-amber-300"

@@ -3,24 +3,35 @@ import {
   Calendar, Clock, Check, X, Download, Plus, 
   Edit, Trash2, Users, CheckSquare, Info, Settings, Layers, CalendarX, 
   CalendarCheck, Search, FileSpreadsheet,
-  GraduationCap, RefreshCw, CheckCircle2, BookOpen, Phone, Camera
+  GraduationCap, RefreshCw, CheckCircle2, BookOpen, Phone, Camera,
+  Save, Printer, ChevronLeft, ChevronRight, UserCheck, ArrowUpDown, AlertTriangle
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { formatSantriName } from '../../utils/nameFormat';
 import { formatWhatsAppUrl } from '../../utils/phoneFormat';
+import { formatDateLongID, formatDateTimeShortID } from '../../utils/dateFormat';
+import { hasAnyRole } from '../../utils/roleUtils';
+import { printKbmDailyPdf, printKbmMonthlyRecapPdf } from '../../utils/printKbmPdf';
 import { useDraggableModal } from '../../hooks/useDraggableModal';
+import { sanitizeSpreadsheetCell } from '../../utils/security';
+import { IndoDateInput } from '../common/IndoDateInput';
 import { useActiveLabels, isLabelActive, sortLabels } from '../../services/labelService';
 import type { Santri, Pengguna } from '../../types';
 import { 
   KBM_HOURS, 
+  KBM_STATUS_LIST,
   STATUS_META, 
   type KbmStatus, 
   type KbmRecord, 
   type KbmDayAgenda, 
   type KbmStudentSplit,
   type KbmMonthlyStudentRecap,
+  type KbmDailyTrendPoint,
+  type KbmStatusDetailItem,
+  hasValidKelasTag7To12,
+  extractKelasSortRank,
   getIndonesianDayName,
   formatDateString,
   fetchDayAgenda,
@@ -37,6 +48,7 @@ import {
 import { IconButton } from '../common/IconButton';
 import { getLocalJadwalSlots } from '../../services/jadwalPelajaranService';
 import { KbmOcrModal } from './KbmOcrModal';
+import KbmMonthlyTrendChart from './KbmMonthlyTrendChart';
 
 interface Props {
   currentUser?: Pengguna | null;
@@ -61,6 +73,11 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
   const [isSavedInDb, setIsSavedInDb] = useState<boolean>(false);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState<boolean>(false);
   const [isOcrModalOpen, setIsOcrModalOpen] = useState<boolean>(false);
+  const [dailySearch, setDailySearch] = useState<string>('');
+  const [dailyPage, setDailyPage] = useState<number>(1);
+  const [modifiedHours, setModifiedHours] = useState<number[]>([]);
+  const [isSaveScopeModalOpen, setIsSaveScopeModalOpen] = useState<boolean>(false);
+  const [isInputterInfoOpen, setIsInputterInfoOpen] = useState<boolean>(false);
 
   // Hook label aktif tersinkronisasi terpusat dengan Manajemen Label & Kelas
   const { labels: activeLabels } = useActiveLabels();
@@ -75,14 +92,26 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
     totalEffectiveHours: number;
     totalActiveDays: number;
     holidaysCount: number;
+    dailyTrends: KbmDailyTrendPoint[];
   }>({
     studentRecaps: [],
     totalEffectiveHours: 0,
     totalActiveDays: 0,
-    holidaysCount: 0
+    holidaysCount: 0,
+    dailyTrends: []
   });
   const [loadingRecap, setLoadingRecap] = useState(false);
   const [searchRecap, setSearchRecap] = useState('');
+  const [rekapSortBy, setRekapSortBy] = useState<'kelas_nama' | 'nama_asc' | 'nama_desc' | 'pct_desc' | 'pct_asc'>('kelas_nama');
+  const [rekapPage, setRekapPage] = useState<number>(1);
+  const [statusDetailModal, setStatusDetailModal] = useState<{
+    studentName: string;
+    kelas: string;
+    status: KbmStatus;
+    items: KbmStatusDetailItem[];
+  } | null>(null);
+
+  const PAGE_SIZE = 100;
 
   // Tab 1: Detail & Edit Kelas Santri Modal State (Poin 3)
   const [selectedStudentForDetail, setSelectedStudentForDetail] = useState<Santri | null>(null);
@@ -109,9 +138,9 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
   const [agendasMonthMap, setAgendasMonthMap] = useState<Record<string, KbmDayAgenda>>({});
 
   // Draggable modals hooks untuk seluruh jendela pop-up KBM
-  const { handleProps: detailDragHandle, modalStyle: detailModalStyle } = useDraggableModal(Boolean(selectedStudentForDetail));
-  const { handleProps: agendaDragHandle, modalStyle: agendaModalStyle } = useDraggableModal(isAgendaModalOpen);
-  const { handleProps: splitDragHandle, modalStyle: splitModalStyle } = useDraggableModal(isSplitModalOpen);
+  const { handleProps: detailDragHandle, modalStyle: detailModalStyle } = useDraggableModal(Boolean(selectedStudentForDetail), () => setSelectedStudentForDetail(null));
+  const { handleProps: agendaDragHandle, modalStyle: agendaModalStyle } = useDraggableModal(isAgendaModalOpen, () => setIsAgendaModalOpen(false));
+  const { handleProps: splitDragHandle, modalStyle: splitModalStyle } = useDraggableModal(isSplitModalOpen, () => setIsSplitModalOpen(false));
 
   // Helper untuk menentukan apakah santri berstatus aktif (bukan alumni/keluar)
   const isSantriActive = (s: Santri) => {
@@ -252,54 +281,197 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
         const hasSaved = Object.values(records).some(r => r.tgl === selectedDate);
         setIsSavedInDb(hasSaved);
         setHasUnsavedChanges(false);
+        setModifiedHours([]);
       }
     }
     loadDayData();
     return () => { isMounted = false; };
   }, [selectedDate]);
 
-  // List Semua Kelas yang Ada di Data Santri (Sinkron Terpusat dengan Label Aktif & Tag)
+  // Reset halaman ke 1 saat filter/pencarian berubah
+  useEffect(() => {
+    setDailyPage(1);
+  }, [selectedKelas, dailySearch, selectedDate]);
+
+  useEffect(() => {
+    setRekapPage(1);
+  }, [rekapKelas, searchRecap, rekapSortBy, rekapMonth, rekapYear]);
+
+  // Deteksi Hak Akses Penuh (Admin, Petugas Absen, Waka BK, Wali Kelas) vs Guru Mapel Mengajar Hari Ini (Item #24)
+  const currentDateObj = new Date(selectedDate + 'T00:00:00');
+  const indonesianDay = getIndonesianDayName(currentDateObj);
+  const isFriday = currentDateObj.getDay() === 5;
+
+  const isFullAccessKbm = useMemo(() => {
+    if (!currentUser) return true;
+    const perms: string[] = currentUser?.master_role?.permissions || [];
+    if (perms.includes('kelola_pengguna') || perms.includes('akses_induk')) return true;
+    return hasAnyRole(currentUser, [
+      'Super Admin', 'Admin', 'Petugas Absen', 'Waka BK', 'Guru BK', 'BK',
+      'Waka Kurikulum', 'Kepala Madrasah', 'Wali Kelas'
+    ]);
+  }, [currentUser]);
+
+  const teacherTodaySlots = useMemo(() => {
+    if (!currentUser?.nama_lengkap) return [];
+    const norm = (str: string) =>
+      str
+        .toLowerCase()
+        .replace(/\b(ustadz|ustadzah|ust|kh|k\.?h\.?|h\.?|hj\.?|dr\.?|drs\.?|s\.?pd\.?i?|s\.?ag|s\.?s|s\.?e|m\.?pd|m\.?ag)\b/g, '')
+        .replace(/[^a-z\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const userTokens = norm(currentUser.nama_lengkap).split(' ').filter(t => t.length >= 3);
+    if (userTokens.length === 0) return [];
+    try {
+      const slots = getLocalJadwalSlots().filter(s => s.hari === (indonesianDay as any));
+      return slots.filter(s => {
+        const gNorm = norm(s.nama_guru || '');
+        return userTokens.some(tok => gNorm.includes(tok));
+      });
+    } catch {
+      return [];
+    }
+  }, [currentUser, indonesianDay]);
+
+  const teacherAllowedClassesToday = useMemo(() => {
+    return Array.from(new Set(teacherTodaySlots.map(s => s.kelas).filter(Boolean)));
+  }, [teacherTodaySlots]);
+
+  const teacherHoursForSelectedClass = useMemo(() => {
+    if (selectedKelas === 'all') {
+      return Array.from(new Set(teacherTodaySlots.map(s => s.jam_ke))).sort((a, b) => a - b);
+    }
+    return Array.from(
+      new Set(
+        teacherTodaySlots
+          .filter(s => matchClass(selectedKelas, s.kelas))
+          .map(s => s.jam_ke)
+      )
+    ).sort((a, b) => a - b);
+  }, [teacherTodaySlots, selectedKelas]);
+
+  // List Semua Kelas 7 s.d. 12 yang Ada di Data Santri (Item #14)
   const classList = useMemo(() => {
+    const isGrade7To12Label = (lbl: string) => /\b(?:kelas\s*)?(7|8|9|10|11|12|VII|VIII|IX|X|XI|XII)\b/i.test(lbl);
     const set = new Set<string>();
     
-    // 1. Label aktif sistem
     activeLabels.forEach(lbl => {
-      if (lbl && isLabelActive(lbl)) set.add(lbl.trim());
+      if (lbl && isLabelActive(lbl) && isGrade7To12Label(lbl)) set.add(lbl.trim());
     });
 
-    // 2. Kelas & Tag Santri
     santriList.forEach(s => {
-      if (s.kelas && s.kelas.trim() && isLabelActive(s.kelas)) {
+      if (s.kelas && s.kelas.trim() && isLabelActive(s.kelas) && isGrade7To12Label(s.kelas)) {
         set.add(s.kelas.trim());
       }
       const sTag = (s as any).tag;
       if (sTag) {
         String(sTag).split(',').forEach(t => {
           const trimmed = t.trim();
-          if (trimmed && isLabelActive(trimmed)) {
+          if (trimmed && isLabelActive(trimmed) && isGrade7To12Label(trimmed)) {
             set.add(trimmed);
           }
         });
       }
     });
 
-    // 3. Kelas dari split lintas jam
     Object.values(studentSplits).forEach(sp => {
-      if (sp.kelas_jam_1_4 && isLabelActive(sp.kelas_jam_1_4)) set.add(sp.kelas_jam_1_4.trim());
-      if (sp.kelas_jam_5_7 && isLabelActive(sp.kelas_jam_5_7)) set.add(sp.kelas_jam_5_7.trim());
+      if (sp.kelas_jam_1_4 && isLabelActive(sp.kelas_jam_1_4) && isGrade7To12Label(sp.kelas_jam_1_4)) set.add(sp.kelas_jam_1_4.trim());
+      if (sp.kelas_jam_5_7 && isLabelActive(sp.kelas_jam_5_7) && isGrade7To12Label(sp.kelas_jam_5_7)) set.add(sp.kelas_jam_5_7.trim());
     });
 
-    return sortLabels(Array.from(set));
-  }, [santriList, studentSplits, activeLabels]);
+    const sortedAll = sortLabels(Array.from(set)).sort(
+      (a, b) => extractKelasSortRank(a) - extractKelasSortRank(b) || a.localeCompare(b, 'id')
+    );
 
-  // Siswa yang Relevan untuk Kelas yang Dipilih pada Hari Ini (Poin 3)
+    if (!isFullAccessKbm && teacherAllowedClassesToday.length > 0) {
+      return sortedAll.filter(cls => teacherAllowedClassesToday.some(tc => matchClass(cls, tc)));
+    }
+    return sortedAll;
+  }, [santriList, studentSplits, activeLabels, isFullAccessKbm, teacherAllowedClassesToday]);
+
+  // Siswa yang Relevan untuk Kelas yang Dipilih pada Hari Ini (Hanya tag kelas 7-12, urut Kelas lalu Abjad, mendukung pencarian - Items #14, #16, #17)
   const displayedStudents = useMemo(() => {
-    return santriList.filter(s => {
-      // Hanya santri aktif
-      if (!isSantriActive(s)) return false;
-      return doesStudentMatchClassOrLabel(s, selectedKelas);
+    const q = dailySearch.trim().toLowerCase();
+    return santriList
+      .filter(s => {
+        if (!isSantriActive(s)) return false;
+        if (!hasValidKelasTag7To12(s)) return false;
+        if (!isFullAccessKbm && teacherAllowedClassesToday.length > 0) {
+          const inAllowed = teacherAllowedClassesToday.some(tc => doesStudentMatchClassOrLabel(s, tc));
+          if (!inAllowed) return false;
+        }
+        if (!doesStudentMatchClassOrLabel(s, selectedKelas)) return false;
+        if (q) {
+          const nama = formatSantriName(s.nama_lengkap).toLowerCase();
+          const kls = (s.kelas || '').toLowerCase();
+          const nis = (s.nis || '').toLowerCase();
+          if (!nama.includes(q) && !kls.includes(q) && !nis.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const rankDiff = extractKelasSortRank(a.kelas) - extractKelasSortRank(b.kelas);
+        if (rankDiff !== 0) return rankDiff;
+        return formatSantriName(a.nama_lengkap).localeCompare(formatSantriName(b.nama_lengkap), 'id');
+      });
+  }, [santriList, selectedKelas, studentSplits, dailySearch, isFullAccessKbm, teacherAllowedClassesToday]);
+
+  const totalDailyPages = Math.max(1, Math.ceil(displayedStudents.length / PAGE_SIZE));
+  const paginatedDailyStudents = useMemo(() => {
+    const start = (dailyPage - 1) * PAGE_SIZE;
+    return displayedStudents.slice(start, start + PAGE_SIZE);
+  }, [displayedStudents, dailyPage]);
+
+  // Ringkasan siapa saja yang menginput absensi hari ini (Item #26)
+  const todayInputtersByHour = useMemo(() => {
+    const map: Record<number, { by: Set<string>; lastAt?: string; count: number }> = {};
+    Object.values(attendanceRecords)
+      .filter(r => r.tgl === selectedDate)
+      .forEach(r => {
+        if (!map[r.jam_ke]) map[r.jam_ke] = { by: new Set(), count: 0 };
+        map[r.jam_ke].count++;
+        if (r.recorded_by) map[r.jam_ke].by.add(r.recorded_by);
+        if (r.updated_at && (!map[r.jam_ke].lastAt || r.updated_at > map[r.jam_ke].lastAt!)) {
+          map[r.jam_ke].lastAt = r.updated_at;
+        }
+      });
+    return map;
+  }, [attendanceRecords, selectedDate]);
+
+  const todayUniqueInputters = useMemo(() => {
+    const set = new Set<string>();
+    Object.values(todayInputtersByHour).forEach(v => v.by.forEach(n => set.add(n)));
+    return Array.from(set);
+  }, [todayInputtersByHour]);
+
+  // Data Rekap Bulanan terfilter, terurut & terpaginasi (Items #16, #17, #20)
+  const sortedFilteredRecaps = useMemo(() => {
+    const q = searchRecap.trim().toLowerCase();
+    const list = monthlyRecap.studentRecaps.filter(s => {
+      if (!q) return true;
+      return (
+        s.nama_lengkap.toLowerCase().includes(q) ||
+        (s.nis && s.nis.toLowerCase().includes(q)) ||
+        s.kelas_utama.toLowerCase().includes(q)
+      );
     });
-  }, [santriList, selectedKelas, studentSplits]);
+    return [...list].sort((a, b) => {
+      if (rekapSortBy === 'nama_asc') return a.nama_lengkap.localeCompare(b.nama_lengkap, 'id');
+      if (rekapSortBy === 'nama_desc') return b.nama_lengkap.localeCompare(a.nama_lengkap, 'id');
+      if (rekapSortBy === 'pct_desc') return b.persentase_kehadiran - a.persentase_kehadiran || a.nama_lengkap.localeCompare(b.nama_lengkap, 'id');
+      if (rekapSortBy === 'pct_asc') return a.persentase_kehadiran - b.persentase_kehadiran || a.nama_lengkap.localeCompare(b.nama_lengkap, 'id');
+      const rankDiff = extractKelasSortRank(a.kelas_utama) - extractKelasSortRank(b.kelas_utama);
+      if (rankDiff !== 0) return rankDiff;
+      return a.nama_lengkap.localeCompare(b.nama_lengkap, 'id');
+    });
+  }, [monthlyRecap.studentRecaps, searchRecap, rekapSortBy]);
+
+  const totalRekapPages = Math.max(1, Math.ceil(sortedFilteredRecaps.length / PAGE_SIZE));
+  const paginatedRecaps = useMemo(() => {
+    const start = (rekapPage - 1) * PAGE_SIZE;
+    return sortedFilteredRecaps.slice(start, start + PAGE_SIZE);
+  }, [sortedFilteredRecaps, rekapPage]);
 
   // Santri dengan status aktif saja (Poin 4)
   const activeSantriList = useMemo(() => {
@@ -327,7 +499,8 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
 
     let nextStatus: KbmStatus = forceStatus || 'H';
     if (!forceStatus) {
-      if (current === 'H') nextStatus = 'S';
+      if (current === 'H') nextStatus = 'T';
+      else if (current === 'T') nextStatus = 'S';
       else if (current === 'S') nextStatus = 'I';
       else if (current === 'I') nextStatus = 'A';
       else nextStatus = 'H';
@@ -343,13 +516,15 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
       nama_santri: formatSantriName(student.nama_lengkap),
       kelas: currentClass,
       status: nextStatus,
-      recorded_by: currentUser?.nama_lengkap || 'Guru/Staff'
+      recorded_by: currentUser?.nama_lengkap || currentUser?.email || 'Guru/Staff',
+      updated_at: new Date().toISOString()
     };
 
     setAttendanceRecords(prev => ({
       ...prev,
       [recordId]: newRecord
     }));
+    setModifiedHours(prev => (prev.includes(jamKe) ? prev : [...prev, jamKe].sort((a, b) => a - b)));
     setHasUnsavedChanges(true);
   };
 
@@ -375,12 +550,13 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
         nama_santri: formatSantriName(student.nama_lengkap),
         kelas: currentClass,
         status: status,
-        recorded_by: currentUser?.nama_lengkap || 'Guru/Staff',
+        recorded_by: currentUser?.nama_lengkap || currentUser?.email || 'Guru/Staff',
         updated_at: new Date().toISOString()
       };
     });
 
     setAttendanceRecords(updated);
+    setModifiedHours(activeHours);
     setHasUnsavedChanges(true);
   };
 
@@ -472,28 +648,80 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
     });
 
     setAttendanceRecords(updated);
+    setModifiedHours(activeHours);
     setHasUnsavedChanges(true);
-    setSaveSuccessMsg('Semua santri berhasil ditandai Hadir (H). Klik "Simpan Presensi" untuk menyimpan ke server.');
+    setSaveSuccessMsg('Semua santri berhasil ditandai Hadir (H). Klik ikon Simpan untuk menyimpan ke server.');
     setTimeout(() => setSaveSuccessMsg(null), 5000);
   };
 
-  // Simpan Presensi Hari Ini
-  const handleSaveAttendance = async () => {
+  // Simpan Presensi Hari Ini — Opsi Simpan Hanya Jam Diinput vs Semua Jam 1 Hari (Item #24 & #26)
+  const executeSaveAttendance = async (scope: 'hours_only' | 'full_day', targetHours?: number[]) => {
     setSavingAttendance(true);
     setSaveSuccessMsg(null);
+    setIsSaveScopeModalOpen(false);
     try {
-      // Kumpulkan semua records untuk hari ini
-      const recordsToSave = Object.values(attendanceRecords).filter(r => r.tgl === selectedDate);
+      const activeHours = dayAgenda?.jam_aktif && dayAgenda.jam_aktif.length > 0
+        ? dayAgenda.jam_aktif
+        : [1, 2, 3, 4, 5, 6, 7];
+
+      const hoursToSave =
+        scope === 'hours_only'
+          ? (targetHours && targetHours.length > 0
+              ? targetHours
+              : modifiedHours.length > 0
+              ? modifiedHours
+              : teacherHoursForSelectedClass.length > 0
+              ? teacherHoursForSelectedClass
+              : activeHours)
+          : activeHours;
+
+      const recorderName = currentUser?.nama_lengkap || currentUser?.email || 'Guru/Staff';
+      const nowIso = new Date().toISOString();
+      const recordsToSave: KbmRecord[] = [];
+      const updatedMap: Record<string, KbmRecord> = { ...attendanceRecords };
+
+      displayedStudents.forEach(student => {
+        hoursToSave.forEach(jam => {
+          if (!activeHours.includes(jam)) return;
+          const recordId = `${selectedDate}_${student.id}_${jam}`;
+          const existing = updatedMap[recordId];
+          const currentClass = getStudentClassForHour(student, studentSplits[student.id], jam);
+          const rec: KbmRecord = {
+            id: recordId,
+            tgl: selectedDate,
+            jam_ke: jam,
+            santri_id: student.id,
+            nama_santri: formatSantriName(student.nama_lengkap),
+            kelas: currentClass,
+            status: existing?.status || 'H',
+            recorded_by: existing?.recorded_by || recorderName,
+            updated_at: nowIso
+          };
+          updatedMap[recordId] = rec;
+          recordsToSave.push(rec);
+        });
+      });
+
       await saveAttendanceRecords(recordsToSave);
+      setAttendanceRecords(updatedMap);
       setIsSavedInDb(true);
       setHasUnsavedChanges(false);
-      setSaveSuccessMsg('Data presensi KBM berhasil disimpan dan disinkronkan!');
-      setTimeout(() => setSaveSuccessMsg(null), 4000);
+      setModifiedHours([]);
+      setSaveSuccessMsg(
+        scope === 'hours_only'
+          ? `Presensi Jam ke-${hoursToSave.join(', ')} (${recordsToSave.length} entri) berhasil disimpan oleh ${recorderName}!`
+          : `Presensi 1 hari penuh (${hoursToSave.length} jam pelajaran, ${recordsToSave.length} entri) berhasil disimpan oleh ${recorderName}!`
+      );
+      setTimeout(() => setSaveSuccessMsg(null), 5000);
     } catch (err: any) {
       alert('Gagal menyimpan presensi: ' + err.message);
     } finally {
       setSavingAttendance(false);
     }
+  };
+
+  const handleSaveAttendance = () => {
+    setIsSaveScopeModalOpen(true);
   };
 
   // Load Rekap Bulanan saat tab rekap aktif atau filternya berubah
@@ -529,18 +757,19 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
     ];
     const monthName = monthNames[rekapMonth - 1];
 
-    const dataToExport = monthlyRecap.studentRecaps.map((item, idx) => ({
+    const dataToExport = sortedFilteredRecaps.map((item, idx) => ({
       'No': idx + 1,
-      'Nama Santri': item.nama_lengkap,
-      'NIS': item.nis || '-',
-      'Kelas': item.kelas_utama,
+      'Nama Santri': sanitizeSpreadsheetCell(item.nama_lengkap),
+      'NIS': sanitizeSpreadsheetCell(item.nis || '-'),
+      'Kelas': sanitizeSpreadsheetCell(item.kelas_utama),
       'Total Jam Wajib': item.total_jam_wajib,
-      'Jam Hadir (H)': item.hadir,
+      'Jam Hadir Tepat Waktu (H)': item.hadir,
+      'Jam Terlambat (T)': item.terlambat || 0,
       'Jam Sakit (S)': item.sakit,
       'Jam Izin (I)': item.izin,
       'Jam Alpha (A)': item.alpha,
       'Persentase Kehadiran (%)': `${item.persentase_kehadiran}%`,
-      'Status Evaluasi': item.status_evaluasi
+      'Status Evaluasi': sanitizeSpreadsheetCell(item.status_evaluasi)
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(dataToExport);
@@ -619,10 +848,6 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
     setSplitSearchText('');
     setIsSplitModalOpen(true);
   };
-
-  const currentDateObj = new Date(selectedDate + 'T00:00:00');
-  const indonesianDay = getIndonesianDayName(currentDateObj);
-  const isFriday = currentDateObj.getDay() === 5;
 
   // Sinkronisasi Jadwal Pelajaran Aktif untuk Hari & Kelas ini
   const todayClassSchedule = useMemo(() => {
@@ -741,133 +966,188 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
       {activeTab === 'presensi' && (
         <div className="space-y-3.5 animate-in fade-in duration-150">
           
-          {/* BAR FILTER & STATUS HARI KOMPAK */}
-          <div className="bg-gradient-to-r from-emerald-50/80 via-teal-50/40 to-white p-3 sm:p-3.5 rounded-2xl border border-emerald-100 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-            
-            {/* Pemilih Tanggal & Kelas */}
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-gray-200 shadow-xs">
-                <Calendar className="w-4 h-4 text-emerald-800" />
-                <span className="text-xs font-bold text-gray-500">{indonesianDay},</span>
-                <input 
-                  type="date" 
+          {/* BAR FILTER, STATUS & AKSI 1 BARIS RINGKAS (ITEMS #17, #21, #22, #26) */}
+          <div className="bg-gradient-to-r from-emerald-50/80 via-teal-50/40 to-white px-2.5 py-2 rounded-2xl border border-emerald-100 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none">
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Hari & Tanggal */}
+              <div className="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-gray-200 shadow-2xs shrink-0">
+                <Calendar className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
+                <span className="text-[11px] font-bold text-gray-500">{indonesianDay},</span>
+                <IndoDateInput
                   value={selectedDate}
                   onChange={e => setSelectedDate(e.target.value)}
-                  className="text-xs sm:text-sm font-bold text-gray-800 outline-none cursor-pointer bg-transparent"
+                  className="text-xs font-extrabold text-gray-800 outline-none cursor-pointer bg-transparent w-[84px]"
                 />
               </div>
 
-              <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-gray-200 shadow-xs">
-                <Users className="w-4 h-4 text-emerald-800" />
-                <span className="text-xs font-bold text-gray-500">Kelas:</span>
+              {/* Kelas (7–12) */}
+              <div className="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-gray-200 shadow-2xs shrink-0">
+                <Users className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
                 <select
                   value={selectedKelas}
                   onChange={e => setSelectedKelas(e.target.value)}
-                  className="text-xs sm:text-sm font-bold text-gray-800 outline-none cursor-pointer bg-transparent"
+                  aria-label="Filter Kelas 7 sampai 12"
+                  className="text-xs font-extrabold text-gray-800 outline-none cursor-pointer bg-transparent max-w-[140px]"
                 >
-                  <option value="all">Semua Kelas ({displayedStudents.length} Santri)</option>
+                  <option value="all">Semua Kelas ({displayedStudents.length})</option>
                   {classList.map(k => (
-                    <option key={k} value={k}>Kelas {k}</option>
+                    <option key={k} value={k}>{k.startsWith('Kelas') ? k : `Kelas ${k}`}</option>
                   ))}
                 </select>
               </div>
 
-              {/* Status Hari Ini Banner */}
-              <div className="flex items-center gap-2">
-                {dayAgenda?.status === 'libur' ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">
-                    <CalendarX className="w-3.5 h-3.5" />
-                    Libur ({dayAgenda.keterangan || 'Tidak Ada KBM'})
-                  </span>
-                ) : dayAgenda?.status === 'khusus' ? (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">
-                    <Clock className="w-3.5 h-3.5" />
-                    Jam Khusus: {dayAgenda.jam_aktif.join(', ')} ({dayAgenda.keterangan})
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    KBM Normal: 7 Jam Pelajaran Penuh
-                  </span>
-                )}
-
-                <IconButton 
-                  onClick={() => {
-                    setAgendaFormDate(selectedDate);
-                    setAgendaFormStatus(dayAgenda?.status || 'normal');
-                    setAgendaFormHours(dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7]);
-                    setAgendaFormDesc(dayAgenda?.keterangan || '');
-                    setIsAgendaModalOpen(true);
-                  }}
-                  icon={<Settings className="w-3.5 h-3.5 text-gray-600" />}
-                  label="Ubah Status / Jam Hari Ini"
-                  title="Ubah Agenda / Jam Khusus Hari Ini"
-                  variant="gray"
-                  size="sm"
-                  tooltip={true}
+              {/* Field Cari Santri (Item #17) */}
+              <div className="relative shrink-0 w-36 sm:w-44">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={dailySearch}
+                  onChange={e => setDailySearch(e.target.value)}
+                  placeholder="Cari santri..."
+                  aria-label="Cari nama santri di presensi harian"
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-gray-200 bg-white text-xs font-semibold text-gray-800 outline-none focus:border-emerald-600"
                 />
               </div>
             </div>
 
-            {/* Status Simpan Presensi & Tombol Aksi Cepat */}
-            <div className="flex flex-wrap items-center gap-2.5 justify-end">
-              {/* Badge Indikator Status Simpan Presensi */}
-              {hasUnsavedChanges ? (
-                <span 
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-900 border border-amber-300 text-xs font-black animate-pulse shadow-xs" 
-                  title="Ada santri yang status presensinya baru diubah dan belum disimpan ke database"
-                >
-                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping"></span>
-                  ⚠️ Belum Disimpan (Ada Perubahan)
-                </span>
-              ) : isSavedInDb ? (
-                <span 
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-800 border border-emerald-300 text-xs font-black shadow-xs" 
-                  title="Data presensi tanggal ini telah tersimpan aman di database Santriva"
-                >
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  ✓ Tersimpan di Database
-                </span>
-              ) : (
-                <span 
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gray-100 text-gray-500 border border-gray-200 text-xs font-medium" 
-                  title="Belum ada data presensi yang disimpan untuk tanggal ini"
-                >
-                  <Clock className="w-3.5 h-3.5 text-gray-400" />
-                  ⏳ Belum Ada Presensi Tersimpan
-                </span>
-              )}
+            {/* Keterangan Ringkas (Icon Badge) + Tombol Aksi 1 Baris */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Status KBM Hari Ini (Ringkas Icon Pill) */}
+              <span
+                title={
+                  dayAgenda?.status === 'libur'
+                    ? `Libur: ${dayAgenda.keterangan || 'Tidak Ada KBM'}`
+                    : dayAgenda?.status === 'khusus'
+                    ? `Jam Khusus: ${dayAgenda.jam_aktif.join(', ')} (${dayAgenda.keterangan})`
+                    : 'KBM Normal: 7 Jam Pelajaran Penuh'
+                }
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl border text-[11px] font-extrabold shrink-0 select-none ${
+                  dayAgenda?.status === 'libur'
+                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                    : dayAgenda?.status === 'khusus'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                }`}
+              >
+                {dayAgenda?.status === 'libur' ? (
+                  <><CalendarX className="w-3.5 h-3.5" /> Libur</>
+                ) : dayAgenda?.status === 'khusus' ? (
+                  <><Clock className="w-3.5 h-3.5" /> {dayAgenda.jam_aktif.length} Jam</>
+                ) : (
+                  <><CheckCircle2 className="w-3.5 h-3.5" /> 7 Jam</>
+                )}
+              </span>
 
-              <IconButton 
-                onClick={() => setIsOcrModalOpen(true)}
-                icon={<Camera className="w-4 h-4" />}
-                label="Isi Absen via Foto OCR AI"
-                title="Scan Foto Lembar Absensi (OCR AI)"
-                variant="gradient-amber"
-                tooltip={true}
+              {/* Status Simpan Presensi (Ringkas Icon Pill) */}
+              <span
+                title={
+                  hasUnsavedChanges
+                    ? 'Ada perubahan presensi yang belum disimpan ke database'
+                    : isSavedInDb
+                    ? `Tersimpan di Database${todayUniqueInputters.length ? ` • Oleh: ${todayUniqueInputters.join(', ')}` : ''}`
+                    : 'Belum Ada Presensi Tersimpan untuk tanggal ini'
+                }
+                className={`inline-flex items-center justify-center w-8 h-8 rounded-xl border shrink-0 ${
+                  hasUnsavedChanges
+                    ? 'bg-amber-100 text-amber-800 border-amber-300 animate-pulse'
+                    : isSavedInDb
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                }`}
+              >
+                {hasUnsavedChanges ? (
+                  <AlertTriangle className="w-4 h-4" />
+                ) : isSavedInDb ? (
+                  <CheckCircle2 className="w-4 h-4" />
+                ) : (
+                  <Clock className="w-4 h-4" />
+                )}
+              </span>
+
+              {/* Info Siapa Penginput Absensi (Item #26) */}
+              <IconButton
+                onClick={() => setIsInputterInfoOpen(true)}
+                icon={<UserCheck className="w-3.5 h-3.5" />}
+                label={todayUniqueInputters.length > 0 ? `Diinput oleh: ${todayUniqueInputters.join(', ')} (Klik untuk rincian per jam)` : 'Lihat Info Penginput Absensi'}
+                variant={todayUniqueInputters.length > 0 ? 'sky' : 'gray'}
+                size="sm"
               />
 
-              <IconButton 
+              {/* Scan Foto OCR */}
+              <IconButton
+                onClick={() => setIsOcrModalOpen(true)}
+                icon={<Camera className="w-3.5 h-3.5" />}
+                label="Scan Foto Lembar Absensi (OCR AI)"
+                variant="gradient-amber"
+                size="sm"
+              />
+
+              {/* Pengaturan Agenda Hari */}
+              <IconButton
+                onClick={() => {
+                  setAgendaFormDate(selectedDate);
+                  setAgendaFormStatus(dayAgenda?.status || 'normal');
+                  setAgendaFormHours(dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7]);
+                  setAgendaFormDesc(dayAgenda?.keterangan || '');
+                  setIsAgendaModalOpen(true);
+                }}
+                icon={<Settings className="w-3.5 h-3.5" />}
+                label="Pengaturan Agenda / Jam Khusus Hari Ini"
+                variant="gray"
+                size="sm"
+              />
+
+              {/* Tandai Semua Santri Hadir */}
+              <IconButton
                 onClick={handleMarkAllPresent}
-                icon={<CheckSquare className="w-4 h-4" />}
-                label="Setel Semua Hadir"
-                title="Tandai semua santri hadir di semua jam aktif hari ini"
+                icon={<CheckSquare className="w-3.5 h-3.5" />}
+                label="Tandai Semua Santri Hadir (H)"
                 variant="sky"
-                tooltip={true}
+                size="sm"
                 disabled={dayAgenda?.status === 'libur'}
               />
 
-              <IconButton 
+              {/* Cetak PDF Presensi Harian (Item #18) */}
+              <IconButton
+                onClick={() =>
+                  printKbmDailyPdf({
+                    selectedDate,
+                    selectedKelas,
+                    students: displayedStudents,
+                    attendanceRecords,
+                    activeHours: dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7],
+                    inputterSummary: todayUniqueInputters.join(', ') || currentUser?.nama_lengkap || '-'
+                  })
+                }
+                icon={<Printer className="w-3.5 h-3.5" />}
+                label="Cetak Presensi Harian ke PDF"
+                variant="gray"
+                size="sm"
+              />
+
+              {/* Tombol Simpan dengan Ikon Save (Floppy) yang Jelas (Item #22) */}
+              <IconButton
                 onClick={handleSaveAttendance}
                 disabled={savingAttendance}
-                icon={savingAttendance ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                label={savingAttendance ? 'Menyimpan...' : 'Simpan Presensi'}
-                title="Simpan seluruh data absensi hari ini ke server"
+                icon={savingAttendance ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                label={savingAttendance ? 'Menyimpan...' : 'Simpan Presensi (Pilih Jam Pelajaran atau 1 Hari Penuh)'}
                 variant="emerald"
-
+                size="sm"
               />
             </div>
           </div>
+
+          {/* Info Akses Guru Mapel Hari Ini (Item #24) */}
+          {!isFullAccessKbm && teacherTodaySlots.length > 0 && (
+            <div className="px-3.5 py-2 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-900 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold">
+                Mode Guru Mapel ({indonesianDay}): Anda mengajar di {teacherAllowedClassesToday.join(', ')} (Jam ke-{Array.from(new Set(teacherTodaySlots.map(s => s.jam_ke))).sort((a, b) => a - b).join(', ')}).
+              </span>
+              <span className="text-[11px] text-sky-700 font-semibold">
+                Saat menyimpan, pilih simpan hanya jam Anda atau 1 hari penuh.
+              </span>
+            </div>
+          )}
 
           {/* Alert Peringatan Hari Jumat / Libur */}
           {isFriday && dayAgenda?.status === 'libur' && (
@@ -985,17 +1265,19 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                       </td>
                     </tr>
                   ) : (
-                    displayedStudents.map((santri, idx) => {
+                    paginatedDailyStudents.map((santri, idx) => {
                       const split = studentSplits[santri.id];
+                      const rowNum = (dailyPage - 1) * PAGE_SIZE + idx + 1;
 
-                      // Hitung total status siswa hari ini
-                      let countH = 0, countS = 0, countI = 0, countA = 0;
+                      // Hitung total 5 status siswa hari ini (H, T, S, I, A)
+                      let countH = 0, countT = 0, countS = 0, countI = 0, countA = 0;
                       KBM_HOURS.forEach(j => {
                         const rec = attendanceRecords[`${selectedDate}_${santri.id}_${j}`];
                         const isHourActive = dayAgenda ? (dayAgenda.jam_aktif?.includes(j) ?? true) : true;
                         if (isHourActive && dayAgenda?.status !== 'libur') {
                           const st = rec?.status || 'H';
                           if (st === 'H') countH++;
+                          else if (st === 'T') countT++;
                           else if (st === 'S') countS++;
                           else if (st === 'I') countI++;
                           else if (st === 'A') countA++;
@@ -1004,7 +1286,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
 
                       return (
                         <tr key={santri.id} className="hover:bg-emerald-50/20 transition-colors">
-                          <td className="py-2.5 px-2 text-center text-gray-400 font-semibold">{idx + 1}</td>
+                          <td className="py-2.5 px-2 text-center text-gray-400 font-semibold">{rowNum}</td>
                           <td className="py-2.5 px-4 font-bold text-gray-900">
                             {/* Poin 3: Teks nama santri bisa diklik, tanpa NIS */}
                             <button
@@ -1036,7 +1318,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                           <td className="py-2.5 px-2 text-center border-l border-gray-100 bg-emerald-50/15">
                             <div className="flex items-center justify-center">
                               <div className="inline-flex rounded-xl p-0.5 bg-gray-100 border border-gray-200 gap-0.5 shadow-2xs">
-                                {(['H', 'S', 'I', 'A'] as KbmStatus[]).map(st => {
+                                {KBM_STATUS_LIST.map(st => {
                                   const fullStatus = getStudentFullDayStatus(santri.id);
                                   const isSelected = fullStatus === st;
                                   const meta = STATUS_META[st];
@@ -1102,15 +1384,18 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                                     className={`w-7 h-7 sm:w-8 sm:h-8 text-xs font-black rounded-xl text-center cursor-pointer transition-all border shadow-xs outline-none focus:ring-2 focus:ring-emerald-500 ${
                                       currentStatus === 'H' 
                                         ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700' 
+                                        : currentStatus === 'T'
+                                        ? 'bg-violet-600 text-white border-violet-700 hover:bg-violet-700'
                                         : currentStatus === 'S' 
                                         ? 'bg-amber-500 text-white border-amber-600 hover:bg-amber-600' 
                                         : currentStatus === 'I' 
                                         ? 'bg-sky-500 text-white border-sky-600 hover:bg-sky-600' 
                                         : 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700'
                                     }`}
-                                    title={`Jam ${jam}: ${STATUS_META[currentStatus].label} (Klik untuk ubah)`}
+                                    title={`Jam ${jam}: ${STATUS_META[currentStatus].label}${record?.recorded_by ? ` • Diinput oleh: ${record.recorded_by}` : ''}`}
                                   >
                                     <option value="H" className="bg-white text-emerald-800 font-bold">H</option>
+                                    <option value="T" className="bg-white text-violet-800 font-bold">T</option>
                                     <option value="S" className="bg-white text-amber-800 font-bold">S</option>
                                     <option value="I" className="bg-white text-sky-800 font-bold">I</option>
                                     <option value="A" className="bg-white text-rose-800 font-bold">A</option>
@@ -1122,8 +1407,9 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
 
                           {/* Rangkuman Hari Ini */}
                           <td className="py-2.5 px-2 text-center border-l border-gray-100">
-                            <div className="flex items-center justify-center gap-1 font-bold text-[10px]">
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800" title="Hadir">{countH}H</span>
+                            <div className="flex items-center justify-center flex-wrap gap-1 font-bold text-[10px]">
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800" title="Hadir Tepat Waktu">{countH}H</span>
+                              {countT > 0 && <span className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800" title="Terlambat">{countT}T</span>}
                               {countS > 0 && <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800" title="Sakit">{countS}S</span>}
                               {countI > 0 && <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800" title="Izin">{countI}I</span>}
                               {countA > 0 && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-black animate-pulse" title="Alpha">{countA}A</span>}
@@ -1137,12 +1423,15 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
               </table>
             </div>
 
-            {/* KETERANGAN STATUS & PANDUAN PENGGUNAAN */}
-            <div className="bg-gray-50/80 p-4 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-3">
+            {/* PAGINASI 100 SANTRI / HALAMAN & KETERANGAN 5 STATUS (ITEMS #15 & #16) */}
+            <div className="bg-gray-50/80 p-3.5 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className="font-bold text-gray-700">Keterangan:</span>
                 <span className="inline-flex items-center gap-1 font-bold text-emerald-700">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> H = Hadir
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> H = Hadir Tepat Waktu
+                </span>
+                <span className="inline-flex items-center gap-1 font-bold text-violet-700">
+                  <span className="w-2.5 h-2.5 rounded-full bg-violet-500"></span> T = Terlambat
                 </span>
                 <span className="inline-flex items-center gap-1 font-bold text-amber-700">
                   <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span> S = Sakit
@@ -1154,9 +1443,34 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-600"></span> A = Alpha
                 </span>
               </div>
-              <p className="text-gray-400 font-medium">
-                Tip: Tekan tombol H, S, I, atau A langsung pada jam pelajaran untuk mengganti status santri.
-              </p>
+
+              {displayedStudents.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {(dailyPage - 1) * PAGE_SIZE + 1}–{Math.min(dailyPage * PAGE_SIZE, displayedStudents.length)} dari {displayedStudents.length} santri (Hal {dailyPage}/{totalDailyPages})
+                  </span>
+                  {totalDailyPages > 1 && (
+                    <div className="flex items-center gap-1">
+                      <IconButton
+                        onClick={() => setDailyPage(p => Math.max(1, p - 1))}
+                        disabled={dailyPage <= 1}
+                        icon={<ChevronLeft className="w-3.5 h-3.5" />}
+                        label="Halaman Sebelumnya"
+                        variant="gray"
+                        size="sm"
+                      />
+                      <IconButton
+                        onClick={() => setDailyPage(p => Math.min(totalDailyPages, p + 1))}
+                        disabled={dailyPage >= totalDailyPages}
+                        icon={<ChevronRight className="w-3.5 h-3.5" />}
+                        label="Halaman Berikutnya"
+                        variant="gray"
+                        size="sm"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1241,15 +1555,44 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
               </label>
 
               <IconButton 
+                onClick={() => {
+                  const monthNames = [
+                    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+                    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+                  ];
+                  printKbmMonthlyRecapPdf({
+                    monthName: monthNames[rekapMonth - 1],
+                    year: rekapYear,
+                    selectedKelas: rekapKelas,
+                    recaps: sortedFilteredRecaps,
+                    totalActiveDays: monthlyRecap.totalActiveDays,
+                    totalEffectiveHours: monthlyRecap.totalEffectiveHours,
+                    holidaysCount: monthlyRecap.holidaysCount,
+                    includeSickAndPermitAsAbsent
+                  });
+                }}
+                icon={<Printer className="w-4 h-4" />}
+                label="Cetak Rekap Bulanan PDF (Modern & Elegan)"
+                variant="sky"
+                size="md"
+              />
+
+              <IconButton 
                 onClick={handleExportExcel}
                 icon={<Download className="w-4 h-4" />}
-                label="Export Excel"
+                label="Export Excel (.xlsx)"
                 title="Download laporan rekap bulanan format Excel (.xlsx)"
                 variant="emerald"
                 tooltip={true}
               />
             </div>
           </div>
+
+          {/* GRAFIK TREND KEHADIRAN BULANAN (ITEM #23) */}
+          <KbmMonthlyTrendChart
+            dailyTrends={monthlyRecap.dailyTrends || []}
+            monthLabel={`${['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][rekapMonth - 1]} ${rekapYear}`}
+          />
 
           {/* STATS KARTU REKAP BULANAN */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -1286,24 +1629,43 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
             </div>
           </div>
 
-          {/* SEARCH BAR REKAP */}
-          <div className="flex items-center justify-between gap-3">
-            <div className="relative w-full sm:w-72">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-              <input 
-                type="text"
-                placeholder="Cari santri di rekap..."
-                value={searchRecap}
-                onChange={e => setSearchRecap(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-emerald-500 outline-none"
-              />
+          {/* SEARCH & SORT BAR REKAP (ITEMS #17 & #20) */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1">
+              <div className="relative w-full sm:w-64">
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
+                <input 
+                  type="text"
+                  placeholder="Cari nama santri / NIS..."
+                  value={searchRecap}
+                  onChange={e => setSearchRecap(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-emerald-500 outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-gray-200 text-xs">
+                <ArrowUpDown className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span className="font-bold text-slate-500">Urutkan:</span>
+                <select
+                  value={rekapSortBy}
+                  onChange={e => setRekapSortBy(e.target.value as any)}
+                  aria-label="Urutkan Rekap Bulanan"
+                  className="font-extrabold text-slate-800 bg-transparent outline-none cursor-pointer"
+                >
+                  <option value="kelas_nama">Kelas lalu Abjad</option>
+                  <option value="nama_asc">Nama (A – Z)</option>
+                  <option value="nama_desc">Nama (Z – A)</option>
+                  <option value="pct_desc">Persentase Tertinggi</option>
+                  <option value="pct_asc">Persentase Terendah</option>
+                </select>
+              </div>
             </div>
-            <div className="text-xs text-gray-500 font-semibold">
-              Rumus: <span className="text-emerald-800 font-bold">{includeSickAndPermitAsAbsent ? '(H / Total Jam) x 100%' : '((H + S + I) / Total Jam) x 100%'}</span>
+            <div className="text-[11px] text-gray-500 font-semibold">
+              Tip: Klik angka <strong>H / T / S / I / A</strong> untuk melihat rincian tanggal &amp; jam.
             </div>
           </div>
 
-          {/* TABEL REKAP BULANAN */}
+          {/* TABEL REKAP BULANAN (5 STATUS KLIKABLE + PAGINASI 100 - ITEMS #15, #16, #19) */}
           <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
@@ -1312,10 +1674,11 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                     <th className="py-3.5 px-3 w-12 text-center">No</th>
                     <th className="py-3.5 px-4 min-w-[200px]">Nama Santri</th>
                     <th className="py-3.5 px-3">Kelas</th>
-                    <th className="py-3.5 px-3 text-center">Jam Hadir (H)</th>
-                    <th className="py-3.5 px-3 text-center">Jam Sakit (S)</th>
-                    <th className="py-3.5 px-3 text-center">Jam Izin (I)</th>
-                    <th className="py-3.5 px-3 text-center">Jam Alpha (A)</th>
+                    <th className="py-3.5 px-2.5 text-center text-emerald-800" title="Hadir Tepat Waktu">H</th>
+                    <th className="py-3.5 px-2.5 text-center text-violet-800" title="Terlambat">T</th>
+                    <th className="py-3.5 px-2.5 text-center text-amber-800" title="Sakit">S</th>
+                    <th className="py-3.5 px-2.5 text-center text-sky-800" title="Izin">I</th>
+                    <th className="py-3.5 px-2.5 text-center text-rose-800" title="Alpha">A</th>
                     <th className="py-3.5 px-4 text-center min-w-[140px]">Persentase Kehadiran</th>
                     <th className="py-3.5 px-3 text-center">Evaluasi</th>
                   </tr>
@@ -1323,69 +1686,144 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                 <tbody className="divide-y divide-gray-100">
                   {loadingRecap ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-gray-500">
+                      <td colSpan={10} className="py-12 text-center text-gray-500">
                         <div className="flex items-center justify-center gap-2">
                           <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
                           <span>Menghitung rekap bulanan...</span>
                         </div>
                       </td>
                     </tr>
-                  ) : monthlyRecap.studentRecaps.length === 0 ? (
+                  ) : paginatedRecaps.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-12 text-center text-gray-400">
+                      <td colSpan={10} className="py-12 text-center text-gray-400">
                         Tidak ada data rekap untuk bulan terpilih.
                       </td>
                     </tr>
                   ) : (
-                    monthlyRecap.studentRecaps
-                      .filter(s => s.nama_lengkap.toLowerCase().includes(searchRecap.toLowerCase()) || (s.nis && s.nis.includes(searchRecap)))
-                      .map((item, idx) => {
-                        const pct = item.persentase_kehadiran;
-                        const barColor = pct >= 85 ? 'bg-emerald-500' : pct >= 75 ? 'bg-amber-500' : 'bg-rose-500';
-                        const badgeColor = pct >= 85 ? 'bg-emerald-100 text-emerald-800' : pct >= 75 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800';
+                    paginatedRecaps.map((item, idx) => {
+                      const pct = item.persentase_kehadiran;
+                      const barColor = pct >= 85 ? 'bg-emerald-500' : pct >= 75 ? 'bg-amber-500' : 'bg-rose-500';
+                      const badgeColor = pct >= 85 ? 'bg-emerald-100 text-emerald-800' : pct >= 75 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800';
+                      const rowNum = (rekapPage - 1) * PAGE_SIZE + idx + 1;
 
-                        return (
-                          <tr key={item.santri_id} className="hover:bg-emerald-50/20 transition-colors">
-                            <td className="py-3 px-3 text-center text-gray-400 font-semibold">{idx + 1}</td>
-                            <td className="py-3 px-4 font-bold text-gray-900">
-                              <span className="text-xs sm:text-sm font-extrabold text-gray-900 block">
-                                {formatSantriName(item.nama_lengkap)}
-                              </span>
-                              {item.nis && <span className="text-[10px] text-gray-400 font-semibold">NIS: {item.nis}</span>}
-                            </td>
-                            <td className="py-3 px-3 text-gray-700 font-bold">{item.kelas_utama}</td>
-                            <td className="py-3 px-3 text-center font-bold text-emerald-700 bg-emerald-50/30">
+                      const openDetail = (st: KbmStatus) => {
+                        setStatusDetailModal({
+                          studentName: formatSantriName(item.nama_lengkap),
+                          kelas: item.kelas_utama,
+                          status: st,
+                          items: item.details_by_status?.[st] || []
+                        });
+                      };
+
+                      return (
+                        <tr key={item.santri_id} className="hover:bg-emerald-50/20 transition-colors">
+                          <td className="py-3 px-3 text-center text-gray-400 font-semibold">{rowNum}</td>
+                          <td className="py-3 px-4 font-bold text-gray-900">
+                            <span className="text-xs sm:text-sm font-extrabold text-gray-900 block">
+                              {formatSantriName(item.nama_lengkap)}
+                            </span>
+                            {item.nis && <span className="text-[10px] text-gray-400 font-semibold">NIS: {item.nis}</span>}
+                          </td>
+                          <td className="py-3 px-3 text-gray-700 font-bold">{item.kelas_utama}</td>
+                          <td className="py-2.5 px-2 text-center bg-emerald-50/30">
+                            <button
+                              type="button"
+                              onClick={() => openDetail('H')}
+                              title="Klik untuk melihat kapan saja Hadir Tepat Waktu (H)"
+                              className="px-2 py-1 rounded-lg font-black text-emerald-700 hover:bg-emerald-100 underline decoration-dotted cursor-pointer transition"
+                            >
                               {item.hadir}
-                            </td>
-                            <td className="py-3 px-3 text-center font-bold text-amber-700">
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-2 text-center bg-violet-50/20">
+                            <button
+                              type="button"
+                              onClick={() => openDetail('T')}
+                              title="Klik untuk melihat kapan saja Terlambat (T)"
+                              className="px-2 py-1 rounded-lg font-black text-violet-700 hover:bg-violet-100 underline decoration-dotted cursor-pointer transition"
+                            >
+                              {item.terlambat || 0}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => openDetail('S')}
+                              title="Klik untuk melihat kapan saja Sakit (S)"
+                              className="px-2 py-1 rounded-lg font-black text-amber-700 hover:bg-amber-100 underline decoration-dotted cursor-pointer transition"
+                            >
                               {item.sakit}
-                            </td>
-                            <td className="py-3 px-3 text-center font-bold text-sky-700">
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-2 text-center">
+                            <button
+                              type="button"
+                              onClick={() => openDetail('I')}
+                              title="Klik untuk melihat kapan saja Izin (I)"
+                              className="px-2 py-1 rounded-lg font-black text-sky-700 hover:bg-sky-100 underline decoration-dotted cursor-pointer transition"
+                            >
                               {item.izin}
-                            </td>
-                            <td className="py-3 px-3 text-center font-black text-rose-600 bg-rose-50/30">
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-2 text-center bg-rose-50/30">
+                            <button
+                              type="button"
+                              onClick={() => openDetail('A')}
+                              title="Klik untuk melihat kapan saja Alpha (A)"
+                              className="px-2 py-1 rounded-lg font-black text-rose-600 hover:bg-rose-100 underline decoration-dotted cursor-pointer transition"
+                            >
                               {item.alpha}
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <div className="flex flex-col items-center gap-1">
-                                <span className="text-xs font-black text-gray-900">{pct}%</span>
-                                <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
-                                  <div className={`${barColor} h-full rounded-full transition-all`} style={{ width: `${pct}%` }} />
-                                </div>
+                            </button>
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <div className="flex flex-col items-center gap-1">
+                              <span className="text-xs font-black text-gray-900">{pct}%</span>
+                              <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
+                                <div className={`${barColor} h-full rounded-full transition-all`} style={{ width: `${pct}%` }} />
                               </div>
-                            </td>
-                            <td className="py-3 px-3 text-center">
-                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badgeColor}`}>
-                                {item.status_evaluasi}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })
+                            </div>
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badgeColor}`}>
+                              {item.status_evaluasi}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
             </div>
+
+            {/* Paginasi Rekap Bulanan 100/halaman */}
+            {sortedFilteredRecaps.length > 0 && (
+              <div className="bg-gray-50/80 px-4 py-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600 font-semibold">
+                  Menampilkan {(rekapPage - 1) * PAGE_SIZE + 1}–{Math.min(rekapPage * PAGE_SIZE, sortedFilteredRecaps.length)} dari {sortedFilteredRecaps.length} santri (Hal {rekapPage}/{totalRekapPages})
+                </span>
+                {totalRekapPages > 1 && (
+                  <div className="flex items-center gap-1">
+                    <IconButton
+                      onClick={() => setRekapPage(p => Math.max(1, p - 1))}
+                      disabled={rekapPage <= 1}
+                      icon={<ChevronLeft className="w-3.5 h-3.5" />}
+                      label="Halaman Sebelumnya"
+                      variant="gray"
+                      size="sm"
+                    />
+                    <IconButton
+                      onClick={() => setRekapPage(p => Math.min(totalRekapPages, p + 1))}
+                      disabled={rekapPage >= totalRekapPages}
+                      icon={<ChevronRight className="w-3.5 h-3.5" />}
+                      label="Halaman Berikutnya"
+                      variant="gray"
+                      size="sm"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1641,14 +2079,14 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
       {/* MODAL 1: ATUR AGENDA HARI / JAM KHUSUS     */}
       {/* ========================================== */}
       {isAgendaModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" aria-label="Atur Status Jam KBM" className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div 
             style={agendaModalStyle}
-            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95"
+            className="bg-white rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95"
           >
             <div 
               {...agendaDragHandle}
-              className="flex items-center justify-between pb-4 border-b border-gray-100 cursor-move select-none"
+              className="flex items-center justify-between p-6 pb-4 border-b border-gray-100 cursor-move select-none shrink-0"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
@@ -1659,16 +2097,15 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                   <p className="text-[11px] text-gray-500">Antisipasi hari libur atau rapat guru</p>
                 </div>
               </div>
-              <button onClick={() => setIsAgendaModalOpen(false)} className="text-gray-400 hover:text-gray-700 p-1">
+              <button type="button" onClick={() => setIsAgendaModalOpen(false)} title="Tutup" aria-label="Tutup modal status jam KBM" className="text-slate-500 hover:text-slate-800 p-2 rounded-xl hover:bg-slate-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveAgendaModal} className="mt-4 space-y-4">
+            <form onSubmit={handleSaveAgendaModal} className="p-6 pt-4 space-y-4 overflow-y-auto flex-1">
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Tanggal</label>
-                <input 
-                  type="date"
+                <IndoDateInput
                   required
                   value={agendaFormDate}
                   onChange={e => setAgendaFormDate(e.target.value)}
@@ -1798,14 +2235,14 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
       {/* MODAL 2: ATUR KELAS KHUSUS (JAM 1-4 vs 5-7)*/}
       {/* ========================================== */}
       {isSplitModalOpen && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div role="dialog" aria-modal="true" aria-label="Atur Santri Lintas Jam" className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div 
             style={splitModalStyle}
-            className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95"
+            className="bg-white rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95"
           >
             <div 
               {...splitDragHandle}
-              className="flex items-center justify-between pb-4 border-b border-gray-100 cursor-move select-none"
+              className="flex items-center justify-between p-6 pb-4 border-b border-gray-100 cursor-move select-none shrink-0"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
@@ -1818,12 +2255,12 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                   <p className="text-[11px] text-gray-500">Kelas jam 1-4 berbeda dengan jam 5-7</p>
                 </div>
               </div>
-              <button onClick={() => setIsSplitModalOpen(false)} className="text-gray-400 hover:text-gray-700 p-1">
+              <button type="button" onClick={() => setIsSplitModalOpen(false)} title="Tutup" aria-label="Tutup modal santri lintas jam" className="text-slate-500 hover:text-slate-800 p-2 rounded-xl hover:bg-slate-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSplitModal} className="mt-4 space-y-4">
+            <form onSubmit={handleSaveSplitModal} className="p-6 pt-4 space-y-4 overflow-y-auto flex-1">
               {/* Poin 4: Pilih Santri dengan Search Field & Auto-Suggest Langsung */}
               <div>
                 <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
@@ -2015,8 +2452,11 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                 </div>
               </div>
               <button 
+                type="button"
                 onClick={() => setSelectedStudentForDetail(null)} 
-                className="text-gray-400 hover:text-gray-700 p-1.5 rounded-xl hover:bg-gray-100 transition-colors"
+                title="Tutup detail santri"
+                aria-label="Tutup detail santri"
+                className="text-slate-500 hover:text-slate-800 p-2 rounded-xl hover:bg-gray-100 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2155,6 +2595,150 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                 />
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL OPSI SCOPE SIMPAN: HANYA JAM DIINPUT VS 1 HARI PENUH (ITEM #24) */}
+      {isSaveScopeModalOpen && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Save className="w-5 h-5 text-amber-300" />
+                <h3 className="text-sm font-extrabold">Pilih Cakupan Simpan Presensi</h3>
+              </div>
+              <IconButton
+                onClick={() => setIsSaveScopeModalOpen(false)}
+                icon={<X className="w-4 h-4" />}
+                label="Tutup"
+                variant="ghost"
+                size="sm"
+                className="text-white hover:bg-white/15 hover:text-white"
+              />
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <p className="text-slate-600 leading-relaxed">
+                Tanggal <strong>{formatDateLongID(selectedDate, { withWeekday: true })}</strong> • Kelas <strong>{selectedKelas === 'all' ? 'Semua Kelas' : selectedKelas}</strong> ({displayedStudents.length} santri).
+              </p>
+              <button
+                type="button"
+                onClick={() => executeSaveAttendance('hours_only')}
+                className="w-full p-3.5 rounded-2xl border-2 border-sky-200 bg-sky-50/70 hover:bg-sky-100/80 text-left transition space-y-0.5"
+              >
+                <span className="font-extrabold text-sky-950 block text-xs sm:text-sm">
+                  1. Simpan Hanya Jam Pelajaran yang Diinput
+                </span>
+                <span className="text-[11px] text-sky-800 block">
+                  Jam target: <strong>Jam ke-{(modifiedHours.length > 0 ? modifiedHours : teacherHoursForSelectedClass.length > 0 ? teacherHoursForSelectedClass : (dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7])).join(', ')}</strong> (tidak menimpa jam guru lain).
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => executeSaveAttendance('full_day')}
+                className="w-full p-3.5 rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/80 text-left transition space-y-0.5"
+              >
+                <span className="font-extrabold text-emerald-950 block text-xs sm:text-sm">
+                  2. Simpan Semua Jam Pelajaran (1 Hari Penuh)
+                </span>
+                <span className="text-[11px] text-emerald-800 block">
+                  Menyimpan seluruh jam aktif hari ini ({(dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7]).join(', ')}) sekaligus.
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL INFO PENGINPUT ABSENSI PER JAM (ITEM #26) */}
+      {isInputterInfoOpen && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+            <div className="px-5 py-4 bg-sky-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-5 h-5 text-sky-300" />
+                <h3 className="text-sm font-extrabold">Info Penginput Presensi ({formatDateLongID(selectedDate)})</h3>
+              </div>
+              <IconButton
+                onClick={() => setIsInputterInfoOpen(false)}
+                icon={<X className="w-4 h-4" />}
+                label="Tutup"
+                variant="ghost"
+                size="sm"
+                className="text-white hover:bg-white/15 hover:text-white"
+              />
+            </div>
+            <div className="p-4 space-y-2 max-h-[65vh] overflow-y-auto text-xs">
+              {KBM_HOURS.map(jam => {
+                const info = todayInputtersByHour[jam];
+                const names = info ? Array.from(info.by) : [];
+                return (
+                  <div key={jam} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-extrabold text-slate-900">Jam Pelajaran ke-{jam}</span>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        {names.length > 0 ? `Diinput oleh: ${names.join(', ')}` : 'Belum ada data tersimpan'}
+                      </p>
+                    </div>
+                    <div className="text-right text-[10px] text-slate-500 font-semibold shrink-0">
+                      {info?.count ? `${info.count} santri` : '-'}
+                      {info?.lastAt && <div className="font-mono">{formatDateTimeShortID(info.lastAt)}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL RINCIAN TANGGAL & JAM STATUS H/T/S/I/A REKAP BULANAN (ITEM #19) */}
+      {statusDetailModal && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-sm font-extrabold truncate">
+                  Riwayat {STATUS_META[statusDetailModal.status].label} ({statusDetailModal.status})
+                </h3>
+                <p className="text-[11px] text-emerald-100 truncate">
+                  {statusDetailModal.studentName} • {statusDetailModal.kelas} • Total {statusDetailModal.items.length} jam pelajaran
+                </p>
+              </div>
+              <IconButton
+                onClick={() => setStatusDetailModal(null)}
+                icon={<X className="w-4 h-4" />}
+                label="Tutup Rincian Status"
+                variant="ghost"
+                size="sm"
+                className="text-white hover:bg-white/15 hover:text-white"
+              />
+            </div>
+            <div className="p-4 max-h-[60vh] overflow-y-auto">
+              {statusDetailModal.items.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+                  Tidak ada catatan {STATUS_META[statusDetailModal.status].label} pada bulan ini.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden text-xs">
+                  {statusDetailModal.items.map((row, idx) => (
+                    <div key={`${row.tgl}_${row.jam_ke}_${idx}`} className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50">
+                      <div>
+                        <span className="font-extrabold text-slate-900 block">
+                          {formatDateLongID(row.tgl, { withWeekday: true })}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          Jam ke-{row.jam_ke}{row.kelas ? ` • ${row.kelas}` : ''}{row.recorded_by ? ` • Penginput: ${row.recorded_by}` : ''}
+                        </span>
+                      </div>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${STATUS_META[statusDetailModal.status].badge}`}>
+                        {statusDetailModal.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

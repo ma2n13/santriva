@@ -7,6 +7,24 @@ export const STORAGE_KEYS = {
   CUSTOM_LABELS: 'santriva_custom_labels'
 };
 
+/**
+ * Nilai placeholder/default lama yang BUKAN merupakan label/kelas nyata santri
+ * (mis. fallback sinkronisasi 'Santri' atau penanda kosong 'Tanpa Label').
+ */
+export const NON_LABEL_PLACEHOLDERS = new Set([
+  '',
+  '-',
+  'tanpa label',
+  'santri',
+  'none',
+  'null'
+]);
+
+export function isPlaceholderLabel(label?: string | null): boolean {
+  if (!label) return true;
+  return NON_LABEL_PLACEHOLDERS.has(label.toLowerCase().trim());
+}
+
 export const CUSTOM_CLASS_ORDER = [
   "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
   "Kelas 8", "Kelas 8 PUTRA", "Kelas 8 PUTRI",
@@ -40,7 +58,29 @@ export function isLabelDeleted(label?: string | null): boolean {
 
 export function isLabelActive(label?: string | null): boolean {
   if (!label) return false;
+  if (isPlaceholderLabel(label)) return false;
   return !isLabelDeleted(label);
+}
+
+/**
+ * Mengembalikan label dari daftar blacklist jika admin sengaja membuat ulang label tersebut
+ */
+export function unmarkLabelDeleted(label: string) {
+  if (!label) return;
+  try {
+    const norm = label.toLowerCase().trim();
+    const compact = norm.replace(/\s+/g, '');
+    const current = getDeletedLabels();
+    const filtered = current.filter(d => {
+      const dNorm = d.toLowerCase().trim();
+      return dNorm !== norm && dNorm.replace(/\s+/g, '') !== compact;
+    });
+    if (filtered.length !== current.length) {
+      localStorage.setItem(STORAGE_KEYS.DELETED_LABELS, JSON.stringify(filtered));
+    }
+  } catch {
+    // ignore storage errors
+  }
 }
 
 /**
@@ -71,7 +111,9 @@ export function markLabelDeleted(label: string) {
     const custom: string[] = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_LABELS) || '[]');
     const filteredCustom = custom.filter(c => c.toLowerCase().trim() !== norm);
     localStorage.setItem(STORAGE_KEYS.CUSTOM_LABELS, JSON.stringify(filteredCustom));
-  } catch {}
+  } catch {
+    // ignore storage errors
+  }
 
   dispatchLabelsUpdated();
 }
@@ -109,7 +151,9 @@ export function saveStoredCustomLabels(labels: string[]) {
     );
     localStorage.setItem(STORAGE_KEYS.CUSTOM_LABELS, JSON.stringify(cleaned));
     dispatchLabelsUpdated();
-  } catch {}
+  } catch {
+    // ignore storage errors
+  }
 }
 
 /**
@@ -148,20 +192,73 @@ export function formatSingleTagLabel(rawTag: string): string {
     if (!rest) return 'Kelas';
     return 'Kelas ' + rest.toUpperCase();
   }
-  const formatted = s.replace(/(?:^|[\s\-/()\[\]])(['`’]?[a-z])/gi, match => match.toUpperCase());
+  const formatted = s.replace(/(?:^|[\s\-/()[\]])(['`’]?[a-z])/gi, match => match.toUpperCase());
   return formatted.replace(/\(banat pusat\)/gi, '(Banat Pusat)');
 }
 
 /**
- * Parsing tag santri menjadi array tag aktif
+ * Normalisasi nilai kolom `kelas` dari Buku Induk menjadi label aktif.
+ * Hanya memberi awalan "Kelas " jika nilainya berupa angka tingkat kelas (7–12),
+ * sehingga nilai seperti "Alumni 2026" tetap dipertahankan utuh.
+ */
+export function normalizeKelasLabel(rawKelas?: string | null): string {
+  if (!rawKelas) return '';
+  const s = String(rawKelas).trim();
+  if (!s || isPlaceholderLabel(s)) return '';
+  if (/^(7|8|9|10|11|12)(\s*[ab]|\s+putr[ai])?$/i.test(s)) {
+    return formatSingleTagLabel(`Kelas ${s}`);
+  }
+  return formatSingleTagLabel(s);
+}
+
+/**
+ * Menggabungkan beberapa sumber tag/label (mis. asrama, kelas, tag pembayaran)
+ * menjadi daftar label aktif yang terdeduplikasi (case-insensitive).
+ */
+export function mergeActiveTags(...sources: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const src of sources) {
+    for (const tag of parseActiveTags(src)) {
+      const norm = tag.toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        result.push(tag);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Parsing tag santri menjadi array tag aktif (menghilangkan duplikat, tag terhapus, & placeholder non-label)
  */
 export function parseActiveTags(tagString?: string | null): string[] {
   if (!tagString) return [];
-  return tagString
+  const active = tagString
     .split(',')
     .map(t => formatSingleTagLabel(t))
     .filter(Boolean)
     .filter(isLabelActive);
+  return Array.from(new Set(active));
+}
+
+/**
+ * Cek apakah santri memiliki minimal satu label/kelas aktif nyata
+ */
+export function hasActiveRealLabel(tagString?: string | null): boolean {
+  return parseActiveTags(tagString).length > 0;
+}
+
+/**
+ * Aturan visibilitas modul Pembayaran & Keuangan Santri:
+ * Hanya tampilkan santri yang mempunyai label aktif, ATAU tidak punya label tapi masih punya tunggakan (> 0).
+ */
+export function isSantriEligibleForPembayaran(
+  tagString?: string | null,
+  unpaidAmount: number = 0
+): boolean {
+  return hasActiveRealLabel(tagString) || Number(unpaidAmount || 0) > 0;
 }
 
 /**
@@ -180,34 +277,55 @@ export async function fetchAllActiveSystemLabels(): Promise<string[]> {
     if (isLabelActive(l)) set.add(l);
   });
 
-  // 3. Ambil label dari Supabase santri
+  const pageSize = 1000;
+
+  // 3. Ambil label dari Supabase santri (berpaginasi agar tidak terpotong batas 1.000 baris PostgREST)
   try {
-    const { data } = await supabase.from('santri').select('asrama, kelas');
-    if (data) {
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('santri')
+        .select('asrama, kelas')
+        .range(from, from + pageSize - 1);
+      if (error || !data || data.length === 0) break;
       data.forEach(s => {
         if (s.asrama) {
           parseActiveTags(s.asrama).forEach(t => set.add(t));
         }
-        if (s.kelas && isLabelActive(`Kelas ${s.kelas}`)) {
-          set.add(`Kelas ${s.kelas}`);
+        if (s.kelas) {
+          const formattedKelas = normalizeKelasLabel(s.kelas);
+          if (formattedKelas && isLabelActive(formattedKelas)) {
+            set.add(formattedKelas);
+          }
         }
       });
+      if (data.length < pageSize) break;
+      from += pageSize;
     }
   } catch (err) {
     console.warn('Gagal fetch santri labels supabase:', err);
   }
 
-  // 4. Ambil label dari bayarSupabase santri (jika ada)
+  // 4. Ambil label dari bayarSupabase santri (berpaginasi)
   try {
-    const { data: bData } = await bayarSupabase.from('santri').select('tag');
-    if (bData) {
+    let from = 0;
+    while (true) {
+      const { data: bData, error } = await bayarSupabase
+        .from('santri')
+        .select('tag')
+        .range(from, from + pageSize - 1);
+      if (error || !bData || bData.length === 0) break;
       bData.forEach(s => {
         if (s.tag) {
           parseActiveTags(s.tag).forEach(t => set.add(t));
         }
       });
+      if (bData.length < pageSize) break;
+      from += pageSize;
     }
-  } catch {}
+  } catch {
+    // ignore optional bayarSupabase failure
+  }
 
   const activeArray = Array.from(set).filter(isLabelActive);
   return sortLabels(activeArray);

@@ -1,11 +1,11 @@
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, Navigate, useParams } from 'react-router-dom';
 import { supabase } from './lib/supabase';
 import { 
   Users, ClipboardList, CheckSquare, UserPlus, Menu, X,
   ShieldAlert, LogOut, XCircle, Send, Clock, PanelLeftClose, PanelLeft,
   Calendar, Bell, Banknote, GraduationCap, UserCheck, LayoutDashboard, Award,
-  BookOpen, Eye, Tags
+  BookOpen, Eye, Tags, RefreshCw, UserCog
 } from 'lucide-react';
 
 // Import Halaman secara Lazy Loading untuk Performa Cepat & Code Splitting
@@ -28,10 +28,13 @@ const PublicRaportPdfPage = lazy(() => import('./components/raport/PublicRaportP
 const BulkTaggingPage = lazy(() => import('./components/BulkTaggingPage'));
 import { IconButton } from './components/common/IconButton';
 import { UserSimulationModal } from './components/common/UserSimulationModal';
+import UserProfileModal from './components/common/UserProfileModal';
 import { srcSupabase } from './services/legacySyncService';
 import { bayarSupabase } from './lib/bayarSupabase';
-import { ensureLegacyRolesExist, syncUsersFromLegacy, syncUsersFromSantriBayar } from './services/userSyncService';
-import { parseUserRoles, getCombinedPermissions } from './utils/roleUtils';
+import { ensureLegacyRolesExist, syncUsersFromLegacy, syncUsersFromSantriBayar, ROLE_DEFINITIONS } from './services/userSyncService';
+import { parseUserRoles, getCombinedPermissions, hasAnyRole } from './utils/roleUtils';
+import { useModalA11y } from './hooks/useModalA11y';
+import { formatFriendlyError } from './utils/security';
 
 function PageLoadingFallback() {
   return (
@@ -132,10 +135,20 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
   const [usulanRole, setUsulanRole] = useState('');
   const [roles, setRoles] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [roleLoadError, setRoleLoadError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     supabase.from('master_role').select('nama_role').neq('nama_role', 'Super Admin')
-      .then(({ data }) => setRoles(data || []));
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setRoleLoadError('Gagal memuat daftar role. Muat ulang halaman.');
+        } else {
+          setRoles(data || []);
+        }
+      });
+    return () => { active = false; };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -144,13 +157,13 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
     const { error } = await supabase.from('pengguna').upsert([{
       id: user.id, 
       email: user.email, 
-      nama_lengkap: nama, 
+      nama_lengkap: nama.trim(), 
       usulan_role: usulanRole,
       status_akun: 'Menunggu'
     }]);
     setLoading(false);
     
-    if (error) alert('Gagal mendaftar: ' + error.message);
+    if (error) alert(formatFriendlyError(error, 'Gagal mengirim pengajuan akun. Silakan coba lagi.'));
     else onRegistered();
   };
 
@@ -173,41 +186,46 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
         </div>
         
         <form onSubmit={handleSubmit} className="space-y-4">
+          {roleLoadError && (
+            <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5">{roleLoadError}</p>
+          )}
           <div>
-            <label className="ui-label">Email Google</label>
-            <input type="text" disabled value={user.email} className="ui-input" />
+            <label htmlFor="reg-email" className="ui-label">Email Google</label>
+            <input id="reg-email" type="text" disabled value={user.email} className="ui-input" />
           </div>
           <div>
-            <label className="ui-label">Nama Lengkap Anda</label>
-            <input required type="text" value={nama} onChange={e => setNama(e.target.value)} className="ui-input" />
+            <label htmlFor="reg-nama" className="ui-label">Nama Lengkap Anda</label>
+            <input id="reg-nama" required type="text" value={nama} onChange={e => setNama(e.target.value)} className="ui-input" />
           </div>
           <div>
-            <label className="ui-label">Posisi / Role yang Diajukan</label>
-            <select required value={usulanRole} onChange={e => setUsulanRole(e.target.value)} className="ui-input cursor-pointer">
+            <label htmlFor="reg-role" className="ui-label">Posisi / Role yang Diajukan</label>
+            <select id="reg-role" required value={usulanRole} onChange={e => setUsulanRole(e.target.value)} className="ui-input cursor-pointer">
               <option value="" disabled>-- Pilih Posisi Anda --</option>
               {roles.map(r => <option key={r.nama_role} value={r.nama_role}>{r.nama_role}</option>)}
             </select>
           </div>
-          <div className="flex justify-center mt-4">
+          <div className="flex flex-col items-center gap-1.5 mt-4">
             <IconButton 
               disabled={loading} 
               type="submit" 
-              icon={loading ? <span className="animate-spin text-lg">↻</span> : <Send className="w-4 h-4" />}
+              icon={loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               label={loading ? 'Mengirim...' : 'Kirim Pengajuan Akses'}
-              solid={true}
               variant="dark"
               size="lg"
             />
+            <span className="text-xs font-bold text-slate-600">
+              {loading ? 'Mengirim pengajuan…' : 'Kirim Pengajuan Akses'}
+            </span>
           </div>
         </form>
-        <div className="flex justify-center mt-3">
+        <div className="flex flex-col items-center gap-1 mt-4 pt-3 border-t border-slate-100">
           <IconButton 
             onClick={() => supabase.auth.signOut()} 
             icon={<LogOut className="w-4 h-4" />}
             label="Batalkan & Keluar"
-            solid={true}
             variant="rose"
           />
+          <span className="text-[11px] font-semibold text-slate-500">Batalkan &amp; Keluar</span>
         </div>
       </div>
     </div>
@@ -290,7 +308,8 @@ function AdminLayout({
   isRealSuperAdmin,
   simulatedUser,
   onOpenSimulationModal,
-  onStopSimulation
+  onStopSimulation,
+  onOpenProfileModal
 }: {
   children: React.ReactNode;
   userProfile: any;
@@ -299,11 +318,13 @@ function AdminLayout({
   simulatedUser: any | null;
   onOpenSimulationModal: () => void;
   onStopSimulation: () => void;
+  onOpenProfileModal: () => void;
 }) {
   const location = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [hoveredMenu, setHoveredMenu] = useState<{ label: string; badge?: number; top: number; active?: boolean } | null>(null);
+  const { dialogProps: mobileDrawerDialogProps } = useModalA11y(isMobileMenuOpen, () => setIsMobileMenuOpen(false));
 
   // State sidebar collapsed: default TRUE agar layar terasa lapang & tidak sempit
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -319,11 +340,21 @@ function AdminLayout({
     });
   };
 
-  const hasPerm = (perm: string) => userProfile?.master_role?.permissions?.includes(perm) || false;
+  const hasPerm = useCallback(
+    (perm: string) => userProfile?.master_role?.permissions?.includes(perm) || false,
+    [userProfile]
+  );
   const isActiveSuperAdmin = Boolean(
     (!simulatedUser && isRealSuperAdmin) ||
-    (userProfile?.roles || []).some((r: string) => r.toLowerCase().includes('super admin')) ||
-    String(userProfile?.master_role?.nama_role || '').toLowerCase().includes('super admin')
+    hasAnyRole(userProfile, ['Super Admin', 'Admin'])
+  );
+  const canAccessWaliKelas = Boolean(
+    isActiveSuperAdmin ||
+    hasPerm('akses_induk') ||
+    hasPerm('akses_kbm') ||
+    hasPerm('akses_jadwal') ||
+    hasPerm('akses_raport') ||
+    hasAnyRole(userProfile, ['Wali Kelas', 'Guru', 'Guru BK'])
   );
 
   useEffect(() => {
@@ -333,7 +364,7 @@ function AdminLayout({
         .eq('status_pengajuan', 'Menunggu')
         .then(({ count }) => setPendingReviewCount(count || 0));
     }
-  }, [userProfile, location.pathname]);
+  }, [hasPerm, location.pathname]);
 
   const menuItems = [
     { 
@@ -382,7 +413,7 @@ function AdminLayout({
       shortLabel: 'KBM',
       group: 'Akademik',
       icon: <GraduationCap className="w-5 h-5 shrink-0" />, 
-      show: hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm')
+      show: hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal') || hasAnyRole(userProfile, ['Guru', 'Guru Mapel', 'Waka BK', 'Guru BK', 'BK', 'Wali Kelas'])
     },
     { 
       path: '/jadwal', 
@@ -414,7 +445,7 @@ function AdminLayout({
       shortLabel: 'Wali Kelas',
       group: 'Akademik',
       icon: <Award className="w-5 h-5 shrink-0" />, 
-      show: true
+      show: canAccessWaliKelas
     },
     { 
       path: '/review', 
@@ -734,8 +765,8 @@ function AdminLayout({
               </Link>
             ) : null}
 
-            {/* User Capsule */}
-            <div className="flex items-center gap-2.5 pl-3 border-l border-gray-200">
+            {/* User Capsule + Edit Profil */}
+            <div className="flex items-center gap-2 pl-3 border-l border-gray-200">
               <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-800 to-amber-600 flex items-center justify-center text-white font-black text-xs shadow-sm">
                 {userProfile?.nama_lengkap ? userProfile.nama_lengkap.charAt(0).toUpperCase() : 'U'}
               </div>
@@ -747,6 +778,13 @@ function AdminLayout({
                   {userProfile?.master_role?.nama_role || 'Staff'}
                 </p>
               </div>
+              <IconButton
+                onClick={onOpenProfileModal}
+                icon={<UserCog className="w-4 h-4" />}
+                label="Edit Profil & Tautan Akun (Google / No. HP / Password)"
+                variant="gray"
+                size="sm"
+              />
             </div>
 
             {/* Tombol Simulasi Pengguna (Khusus Super Admin - Task 21) */}
@@ -778,6 +816,13 @@ function AdminLayout({
           <InstitutionTextHeader mobile />
           
           <div className="flex items-center gap-2">
+            <IconButton
+              onClick={onOpenProfileModal}
+              icon={<UserCog className="w-4 h-4" />}
+              label="Edit Profil & Tautan Akun"
+              variant="gray"
+              size="sm"
+            />
             {isRealSuperAdmin && (
               <IconButton
                 onClick={onOpenSimulationModal}
@@ -802,9 +847,11 @@ function AdminLayout({
             ) : null}
 
             <button 
+              type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 
               className="p-2.5 text-emerald-950 bg-emerald-50 hover:bg-emerald-100 rounded-xl border border-emerald-200/80 transition-colors"
-              aria-label="Toggle Navigation Menu"
+              title={isMobileMenuOpen ? 'Tutup Menu Navigasi' : 'Buka Menu Navigasi'}
+              aria-label={isMobileMenuOpen ? 'Tutup Menu Navigasi' : 'Buka Menu Navigasi'}
             >
               {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -815,7 +862,7 @@ function AdminLayout({
         {/* MOBILE DRAWER (Menu Geser Samping Lengkap & Scrollable) */}
         {/* ========================================== */}
         {isMobileMenuOpen && (
-          <div className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex">
+          <div {...mobileDrawerDialogProps} aria-label="Menu Navigasi Mobile" className="md:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex">
             <div className="w-[84%] max-w-xs bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white p-4 flex flex-col justify-between shadow-2xl h-full max-h-screen overflow-hidden animate-in slide-in-from-left duration-200">
               {/* Header Drawer Mobile */}
               <div className="flex items-center justify-between pb-4 border-b border-emerald-800/80 shrink-0">
@@ -827,9 +874,11 @@ function AdminLayout({
                   </div>
                 </div>
                 <button 
+                  type="button"
                   onClick={() => setIsMobileMenuOpen(false)} 
+                  title="Tutup Menu"
                   aria-label="Tutup Menu"
-                  className="text-gray-400 hover:text-white p-2 rounded-xl bg-white/5"
+                  className="text-slate-300 hover:text-white p-2 rounded-xl bg-white/10"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -896,9 +945,9 @@ function AdminLayout({
 
         {/* ========================================== */}
         {/* AREA KONTEN UTAMA (Lapang, Bersih & Modern) */}
-        {/* Note: pb-24 pada layar HP mencegah tertutup bottom nav */}
+        {/* Padding horizontal & vertikal dipisah agar sm: tidak menimpa pt/pb di 640-767px */}
         {/* ========================================== */}
-        <main className={`flex-1 overflow-y-auto overflow-x-hidden ${isRealSuperAdmin && simulatedUser ? 'pt-2.5 md:pt-0' : 'pt-14 md:pt-0'} pb-20 md:pb-4 p-2 sm:p-3.5 lg:p-4 bg-canvas print:p-0 print:pt-0 print:pb-0 print:overflow-visible print:bg-white`}>
+        <main className={`flex-1 overflow-y-auto overflow-x-hidden px-2 sm:px-3.5 lg:px-4 ${isRealSuperAdmin && simulatedUser ? 'pt-3 md:pt-4' : 'pt-[72px] md:pt-4'} pb-24 md:pb-4 bg-canvas print:p-0 print:pt-0 print:pb-0 print:overflow-visible print:bg-white`}>
           <div key={location.pathname} className="w-full max-w-full mx-auto page-enter">
             {children}
           </div>
@@ -984,6 +1033,8 @@ export default function App() {
   const [session, setSession] = useState<any>(null);
   const [userProfile, setUserProfile] = useState<any>(null);
   const [loadingAuth, setLoadingAuth] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const lastFetchedUidRef = useRef<string | null>(null);
   const [simulatedUser, setSimulatedUser] = useState<any | null>(() => {
     try {
       const raw = sessionStorage.getItem('santriva_simulated_user_v1');
@@ -993,6 +1044,7 @@ export default function App() {
     }
   });
   const [isSimulationModalOpen, setIsSimulationModalOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
   const handleStartSimulation = (targetProfile: any) => {
     setSimulatedUser(targetProfile);
@@ -1012,30 +1064,50 @@ export default function App() {
     }
   };
 
-  const fetchUserProfile = async (user: any) => {
+  const fetchUserProfile = useCallback(async (user: any, force = false) => {
+    if (!user?.id) {
+      setLoadingAuth(false);
+      return;
+    }
+    if (!force && lastFetchedUidRef.current === user.id) {
+      return;
+    }
+    lastFetchedUidRef.current = user.id;
+    setAuthError(null);
+
     try {
       // 1. Cek berdasarkan UUID user
-      let { data } = await supabase
+      const { data: initialData, error: fetchErr } = await supabase
         .from('pengguna')
         .select('*, master_role(nama_role, permissions)')
         .eq('id', user.id)
         .maybeSingle();
+      let data = initialData;
+
+      if (fetchErr) throw fetchErr;
 
       // 2. Jika belum ditemukan berdasarkan ID, cari berdasarkan Email (migrasi dari santri-app)
       if (!data && user.email) {
-        const { data: byEmail } = await supabase
+        const { data: byEmail, error: byEmailErr } = await supabase
           .from('pengguna')
           .select('*, master_role(nama_role, permissions)')
           .ilike('email', user.email)
           .maybeSingle();
 
+        if (byEmailErr) throw byEmailErr;
+
         if (byEmail) {
-          // Hubungkan ID pengguna migrasi dengan UUID login auth ini
+          // Pertahankan status_akun asli (jangan pernah auto-aktifkan akun Menunggu/Ditolak!)
           if (byEmail.id !== user.id) {
-            await supabase.from('pengguna').update({ id: user.id, status_akun: 'Aktif' }).eq('id', byEmail.id);
-            await supabase.from('manage_users').update({ id: user.id }).ilike('email', user.email);
+            const { error: linkErr } = await supabase
+              .from('pengguna')
+              .update({ id: user.id })
+              .eq('id', byEmail.id);
+            if (!linkErr) {
+              await supabase.from('manage_users').update({ id: user.id }).ilike('email', user.email);
+            }
           }
-          data = { ...byEmail, id: user.id, status_akun: 'Aktif' };
+          data = { ...byEmail, id: user.id };
         } else {
           // 3. Jika belum ada di pengguna lokal, periksa manage_users di santri-app (srcSupabase) atau lokal
           let mu: any = null;
@@ -1061,7 +1133,7 @@ export default function App() {
             mu = localMu;
           }
 
-          // Cek juga dari user_roles santri-bayar (Bendahara / Pengurus Keuangan)
+          // Cek juga dari user_roles santri-bayar (hanya yang sudah disetujui / approved!)
           if (!mu) {
             try {
               const { data: bayarUser } = await bayarSupabase
@@ -1069,10 +1141,10 @@ export default function App() {
                 .select('*')
                 .ilike('email', user.email)
                 .maybeSingle();
-              if (bayarUser) {
+              if (bayarUser && (!bayarUser.status || bayarUser.status === 'approved')) {
                 mu = {
                   email: bayarUser.email,
-                  nickname: bayarUser.email?.split('@')[0],
+                  nickname: bayarUser.name || bayarUser.email?.split('@')[0],
                   role: bayarUser.role || 'bendahara'
                 };
               }
@@ -1094,11 +1166,15 @@ export default function App() {
             // Pastikan seluruh role legacy & bendahara tersedia di master_role target
             const roleNameToId = await ensureLegacyRolesExist(supabase);
 
-            const roleName = mu.role === 'admin' ? 'Super Admin'
-              : mu.role === 'bendahara' ? 'Bendahara'
-              : mu.role === 'pentakzir' ? 'Pentakzir'
-              : mu.role === 'wali_kelas' ? 'Wali Kelas'
-              : 'Petugas Absen';
+            const roleKey = String(mu.role || '').toLowerCase().trim();
+            const roleName = ROLE_DEFINITIONS[roleKey]?.roleName
+              || (roleKey === 'admin' ? 'Super Admin'
+              : roleKey === 'bendahara' ? 'Bendahara'
+              : roleKey === 'pentakzir' ? 'Pentakzir'
+              : roleKey === 'wali_kelas' ? 'Wali Kelas'
+              : roleKey === 'guru_bk' || roleKey === 'bk' ? 'Guru BK'
+              : roleKey === 'petugas_absen' ? 'Petugas Absen'
+              : 'Guru');
 
             const roleId = roleNameToId.get(roleName) || null;
 
@@ -1117,11 +1193,16 @@ export default function App() {
               usulan_role: roleName
             };
 
-            await supabase.from('pengguna').upsert([newPayload]);
-            data = { ...newPayload, master_role: roleRow };
+            const { error: upsertErr } = await supabase.from('pengguna').upsert([newPayload]);
+            if (upsertErr) {
+              // Jika RLS ketat menolak self-activate, baca ulang atau biarkan mendaftar secara resmi
+              console.warn('Upsert migrasi pengguna ditolak:', upsertErr.message);
+            } else {
+              data = { ...newPayload, master_role: roleRow };
+            }
 
             // Jika user adalah Super Admin, otomatis sinkronkan seluruh pengguna di background
-            if (mu.role === 'admin') {
+            if (!upsertErr && roleKey === 'admin') {
               syncUsersFromLegacy(undefined, supabase).catch(console.error);
               syncUsersFromSantriBayar(undefined, supabase).catch(console.error);
             }
@@ -1155,45 +1236,103 @@ export default function App() {
       setUserProfile(data);
     } catch (e) {
       console.error('Error fetching user profile:', e);
+      lastFetchedUidRef.current = null;
+      setAuthError(formatFriendlyError(e, 'Gagal memuat profil pengguna dari server.'));
     } finally {
       setLoadingAuth(false);
     }
-  };
-
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session);
-      if (session) fetchUserProfile(session.user);
-      else setLoadingAuth(false);
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      if (session) fetchUserProfile(session.user);
-      else { setUserProfile(null); setLoadingAuth(false); }
-    });
-    
-    return () => subscription.unsubscribe();
   }, []);
 
-  if (loadingAuth) return (
-    <div className="h-screen flex flex-col items-center justify-center gap-5 bg-canvas" role="status" aria-live="polite">
-      <PondokLogoEmblem size="xl" className="animate-pulse" />
-      <div className="flex flex-col items-center gap-2">
-        <div className="w-40 h-1.5 rounded-full bg-emerald-100 overflow-hidden">
-          <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-emerald-600 to-amber-400 animate-[pulse_1.2s_ease-in-out_infinite]" />
-        </div>
-        <span className="text-sm font-semibold text-emerald-900/80">Menghubungkan ke server…</span>
-      </div>
-    </div>
-  );
+  useEffect(() => {
+    let active = true;
+    let initialResolved = false;
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return;
+      initialResolved = true;
+      setSession(nextSession);
+      if (nextSession) {
+        fetchUserProfile(nextSession.user, event === 'SIGNED_IN');
+      } else {
+        lastFetchedUidRef.current = null;
+        setUserProfile(null);
+        setAuthError(null);
+        handleStopSimulation();
+        setLoadingAuth(false);
+      }
+    });
+
+    supabase.auth.getSession()
+      .then(({ data: { session: currentSession } }) => {
+        if (!active || initialResolved) return;
+        setSession(currentSession);
+        if (currentSession) fetchUserProfile(currentSession.user);
+        else setLoadingAuth(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error('Auth init error:', err);
+        setAuthError(formatFriendlyError(err, 'Gagal menghubungkan layanan autentikasi.'));
+        setLoadingAuth(false);
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [fetchUserProfile]);
 
   const renderProtectedRoutes = () => {
+    if (loadingAuth) {
+      return (
+        <div className="h-screen flex flex-col items-center justify-center gap-5 bg-canvas" role="status" aria-live="polite">
+          <PondokLogoEmblem size="xl" className="animate-pulse" />
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-40 h-1.5 rounded-full bg-emerald-100 overflow-hidden">
+              <div className="h-full w-1/2 rounded-full bg-gradient-to-r from-emerald-600 to-amber-400 animate-[pulse_1.2s_ease-in-out_infinite]" />
+            </div>
+            <span className="text-sm font-semibold text-emerald-900/80">Menghubungkan ke server…</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (authError && session) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center bg-canvas p-6 text-center font-sans">
+          <div className="bg-white max-w-md w-full p-8 rounded-[2rem] shadow-pop border border-rose-200 space-y-4">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+              <ShieldAlert className="w-7 h-7" />
+            </div>
+            <h2 className="text-xl font-black text-slate-900">Koneksi Server Terganggu</h2>
+            <p className="text-sm text-slate-600 leading-relaxed">{authError}</p>
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <IconButton
+                onClick={() => { setLoadingAuth(true); fetchUserProfile(session.user, true); }}
+                icon={<RefreshCw className="w-4 h-4" />}
+                label="Coba Muat Ulang Profil"
+                variant="emerald"
+                size="lg"
+              />
+              <IconButton
+                onClick={() => supabase.auth.signOut()}
+                icon={<LogOut className="w-4 h-4" />}
+                label="Keluar Akun"
+                variant="rose"
+                size="lg"
+              />
+            </div>
+            <p className="text-xs text-slate-500">Tekan tombol hijau untuk mencoba lagi atau tombol merah untuk keluar.</p>
+          </div>
+        </div>
+      );
+    }
+
     if (!session) return <LoginPage />;
     
     // Tampilkan Form Jika data belum ada, ATAU data lama tapi belum punya usulan_role & belum disetujui
     if (!userProfile || (!userProfile.usulan_role && !userProfile.role_id)) {
-      return <FormPendaftaranAkun user={session.user} onRegistered={() => fetchUserProfile(session.user)} />;
+      return <FormPendaftaranAkun user={session.user} onRegistered={() => fetchUserProfile(session.user, true)} />;
     }
 
     // Blokir jika ditolak
@@ -1229,6 +1368,7 @@ export default function App() {
           simulatedUser={isRealSuperAdmin ? simulatedUser : null}
           onOpenSimulationModal={() => setIsSimulationModalOpen(true)}
           onStopSimulation={handleStopSimulation}
+          onOpenProfileModal={() => setIsProfileModalOpen(true)}
         >
           <Suspense fallback={<PageLoadingFallback />}>
             <Routes>
@@ -1242,7 +1382,7 @@ export default function App() {
               {hasPerm('akses_keuangan') && <Route path="/pembayaran" element={<PembayaranDashboard userProfile={activeProfile} />} />}
               {(hasPerm('akses_induk') || hasPerm('akses_takziran')) && <Route path="/perizinan" element={<PerizinanDashboard userProfile={activeProfile} />} />}
               {hasPerm('akses_takziran') && <Route path="/takziran" element={<TakziranDashboard canInput={hasPerm('input_takziran')} currentUser={activeProfile} />} />}
-              {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm')) && (
+              {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal') || hasAnyRole(activeProfile, ['Guru', 'Guru Mapel', 'Waka BK', 'Guru BK', 'BK', 'Wali Kelas'])) && (
                 <Route path="/absensi" element={<KbmAbsensiDashboard currentUser={activeProfile} />} />
               )}
               {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')) && (
@@ -1257,9 +1397,13 @@ export default function App() {
                   <Route path="/nilai" element={<Navigate to="/guru-mapel?tab=nilai" replace />} />
                 </>
               )}
-              <Route path="/wali-kelas" element={<WaliKelasDashboard userProfile={activeProfile} />} />
-              <Route path="/raport" element={<Navigate to="/wali-kelas" replace />} />
-              {hasPerm('validasi_pengajuan') && <Route path="/review" element={<AdminReview />} />}
+              {(isActiveSuperAdmin || hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal') || hasPerm('akses_raport') || hasAnyRole(activeProfile, ['Wali Kelas', 'Guru', 'Guru BK'])) && (
+                <>
+                  <Route path="/wali-kelas" element={<WaliKelasDashboard userProfile={activeProfile} />} />
+                  <Route path="/raport" element={<Navigate to="/wali-kelas" replace />} />
+                </>
+              )}
+              {hasPerm('validasi_pengajuan') && <Route path="/review" element={<AdminReview currentUser={activeProfile} />} />}
               {isActiveSuperAdmin && (
                 <Route path="/tagging-massal" element={<BulkTaggingPage isSuperAdmin={isActiveSuperAdmin} />} />
               )}
@@ -1295,6 +1439,13 @@ export default function App() {
             onStopSimulation={handleStopSimulation}
           />
         )}
+
+        <UserProfileModal
+          isOpen={isProfileModalOpen}
+          onClose={() => setIsProfileModalOpen(false)}
+          userProfile={userProfile}
+          onProfileUpdated={(updated) => setUserProfile(updated)}
+        />
       </>
     );
   };

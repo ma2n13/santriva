@@ -1,6 +1,7 @@
 import { useState, useMemo, memo } from 'react';
 import { Calendar, BarChart3, Users, ListFilter, Crown, ChevronDown } from 'lucide-react';
 import { formatSantriName } from '../../utils/nameFormat';
+import { IndoDateInput } from '../common/IndoDateInput';
 
 interface GrafikAnalyticsProps {
   logs: any[];
@@ -130,8 +131,7 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="text-xs font-bold text-gray-500 block mb-1">Dari Tanggal</label>
-            <input
-              type="date"
+            <IndoDateInput
               value={startDate}
               onChange={e => setStartDate(e.target.value)}
               className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-semibold outline-none focus:border-emerald-600 focus:bg-white transition-all"
@@ -139,8 +139,7 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
           </div>
           <div>
             <label className="text-xs font-bold text-gray-500 block mb-1">Sampai Tanggal</label>
-            <input
-              type="date"
+            <IndoDateInput
               value={endDate}
               onChange={e => setEndDate(e.target.value)}
               className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-semibold outline-none focus:border-emerald-600 focus:bg-white transition-all"

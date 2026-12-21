@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   User,
   GraduationCap,
@@ -7,8 +7,14 @@ import {
   FileText,
   Globe2,
   Lock,
-  Tags
+  Tags,
+  Copy,
+  Check,
+  ExternalLink,
+  QrCode
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
+import { IconButton } from './common/IconButton';
 import type { Santri } from '../types';
 import { formatSantriName } from '../utils/nameFormat';
 import { parseDualCatatanPayload, sanitizeHtml } from '../utils/catatanFormat';
@@ -32,21 +38,9 @@ const isFilled = (val: unknown): boolean => {
   return trimmed !== '' && trimmed !== '-';
 };
 
-const formatDateDisplay = (val: string | null | undefined): string => {
-  if (!val) return '';
-  if (val.includes('T')) {
-    const [datePart, timePart] = val.split('T');
-    const [y, m, d] = datePart.split('-');
-    if (y && m && d) return `${d}/${m}/${y} ${timePart.substring(0, 5)}`;
-  }
-  if (val.includes('-')) {
-    const parts = val.split('-');
-    if (parts.length === 3 && parts[0].length === 4) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-  }
-  return val;
-};
+import { formatDateDisplayID } from '../utils/dateFormat';
+
+const formatDateDisplay = (val: string | null | undefined): string => formatDateDisplayID(val, '');
 
 const parseTags = (tagStr?: string | null): string[] => {
   if (!tagStr) return [];
@@ -58,6 +52,23 @@ const parseTags = (tagStr?: string | null): string[] => {
 };
 
 export default function SantriDetailView({ santri }: SantriDetailViewProps) {
+  const [copiedPortalUrl, setCopiedPortalUrl] = useState(false);
+
+  const portalUrl = isFilled(santri.kode_unik)
+    ? `${typeof window !== 'undefined' ? window.location.origin : ''}/s/${santri.kode_unik}`
+    : '';
+
+  const handleCopyPortalUrl = async () => {
+    if (!portalUrl) return;
+    try {
+      await navigator.clipboard.writeText(portalUrl);
+      setCopiedPortalUrl(true);
+      setTimeout(() => setCopiedPortalUrl(false), 2000);
+    } catch {
+      // Fallback
+    }
+  };
+
   const cardStyle =
     'bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-card space-y-4';
   const cardHeaderStyle =
@@ -93,8 +104,47 @@ export default function SantriDetailView({ santri }: SantriDetailViewProps) {
   }
   if (isFilled(santri.kode_unik)) {
     identityFields.push({
-      label: 'Kode Unik Portal',
-      value: <span className="font-mono">{santri.kode_unik}</span>
+      label: 'URL Santri (Untuk Orang Tua/Wali)',
+      fullWidth: true,
+      value: (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+          <div className="min-w-0 flex-1 space-y-2">
+            <a
+              href={portalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-mono text-xs sm:text-sm text-emerald-800 hover:text-emerald-950 underline decoration-emerald-300 underline-offset-2 break-all inline-block"
+            >
+              {portalUrl}
+            </a>
+            <div className="flex items-center gap-1.5">
+              <IconButton
+                onClick={handleCopyPortalUrl}
+                icon={copiedPortalUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                label={copiedPortalUrl ? 'URL Tersalin' : 'Salin URL Portal Wali Santri'}
+                variant={copiedPortalUrl ? 'emerald' : 'gray'}
+                size="sm"
+              />
+              <a
+                href={portalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Buka Portal Wali Santri"
+                aria-label="Buka Portal Wali Santri"
+                className="inline-flex items-center justify-center p-2 sm:p-1.5 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg bg-sky-500 hover:bg-sky-600 text-white shadow-xs transition"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <span className="text-[11px] font-medium text-slate-500 inline-flex items-center gap-1 ml-1">
+                <QrCode className="w-3.5 h-3.5 text-emerald-700" /> Pindai QR untuk buka portal wali
+              </span>
+            </div>
+          </div>
+          <div className="p-2 bg-white rounded-xl border border-slate-200 shadow-xs shrink-0 self-start sm:self-center">
+            <QRCodeSVG value={portalUrl} size={96} level="M" includeMargin={false} />
+          </div>
+        </div>
+      )
     });
   }
   if (isFilled(santri.jenis_kelamin)) {

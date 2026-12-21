@@ -4,7 +4,7 @@ import {
   RotateCcw, Eraser, Globe2, Eye, Lock
 } from 'lucide-react';
 
-import { type NoteVisibility } from '../../utils/catatanFormat';
+import { sanitizeHtml, type NoteVisibility } from '../../utils/catatanFormat';
 
 export interface SimpleRichTextEditorProps {
   value: string;
@@ -41,15 +41,16 @@ export const SimpleRichTextEditor: React.FC<SimpleRichTextEditorProps> = ({
   // Sinkronkan isi editor dengan value dari luar (hanya saat editor tidak sedang difokuskan untuk mencegah kursor lompat)
   useEffect(() => {
     if (editorRef.current && document.activeElement !== editorRef.current) {
-      if (editorRef.current.innerHTML !== (value || '')) {
-        editorRef.current.innerHTML = value || '';
+      const safeHtml = sanitizeHtml(value || '');
+      if (editorRef.current.innerHTML !== safeHtml) {
+        editorRef.current.innerHTML = safeHtml;
       }
     }
   }, [value]);
 
   const handleInput = useCallback(() => {
     if (editorRef.current) {
-      onChange(editorRef.current.innerHTML);
+      onChange(sanitizeHtml(editorRef.current.innerHTML));
     }
   }, [onChange]);
 

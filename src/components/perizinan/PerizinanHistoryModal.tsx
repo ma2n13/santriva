@@ -6,6 +6,7 @@ import {
 import { formatDateShort, getReturnStatusInfo } from '../../utils/perizinanDateHelpers';
 import { IconButton } from '../common/IconButton';
 import type { PerizinanLog } from '../../hooks/usePerizinanData';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 interface HistoryModalProps {
   historyModal: { open: boolean; studentName: string | null };
@@ -26,13 +27,20 @@ export const PerizinanHistoryModal: React.FC<HistoryModalProps> = ({
   handleEditLog,
   handleDeleteLog
 }) => {
+  const { dialogProps } = useModalA11y(
+    Boolean(historyModal.open && historyModal.studentName),
+    () => setHistoryModal({ open: false, studentName: null })
+  );
+
   if (!historyModal.open || !historyModal.studentName) return null;
 
   const historyLogs = getStudentHistoryTimeline(historyModal.studentName);
 
   return (
     <div
-      className="ui-overlay !z-[120] !items-end md:!items-center !p-0 md:!p-4"
+      {...dialogProps}
+      aria-label={`Riwayat Izin Pulang ${historyModal.studentName}`}
+      className="ui-overlay !z-[70] !items-end md:!items-center !p-0 md:!p-4"
       onClick={() => setHistoryModal({ open: false, studentName: null })}
     >
       <div

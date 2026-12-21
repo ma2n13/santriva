@@ -6,26 +6,37 @@ import type { Santri } from '../types';
 import Papa from 'papaparse';
 import * as XLSX from 'xlsx';
 import { 
-  Search, Users, User, Plus, UserPlus, X, Save, Upload, FileText,
+  Search, Users, User, Plus, UserPlus, X, Save, Upload, FileText, FileSpreadsheet, Download, RotateCcw,
   ChevronUp, ChevronDown, CheckCircle, AlertCircle, RefreshCw, AlertTriangle,
   Trash2, Edit, CheckSquare, Clock, Link as LinkIcon, Bell, CopyCheck,
   ChevronLeft, ChevronRight, Globe2, Lock, MessageCircle, Tags,
   GraduationCap, MapPin, Check, Sparkles, GitMerge, History
 } from 'lucide-react';
 import { formatSantriName } from '../utils/nameFormat';
+import { generateKodeUnik } from '../utils/kodeUnik';
 import DuplicateReviewModal from './DuplicateReviewModal';
 import SantriDetailView from './SantriDetailView';
 import SantriMergeModal from './SantriMergeModal';
 import { IconButton, IconButtonLink } from './common/IconButton';
+import { IndoDateInput, IndoDateTimeInput } from './common/IndoDateInput';
 import LabelManagementModal from './common/LabelManagementModal';
 import { SimpleRichTextEditor } from './common/SimpleRichTextEditor';
 import { parseDualCatatanPayload, serializeDualCatatanPayload } from '../utils/catatanFormat';
+import { formatDateDisplayID } from '../utils/dateFormat';
 import { formatSantriStatus, isSantriStatusActive } from '../utils/statusFormat';
 import { syncSingleSantriToBayar, parseTagToKelasAndAsrama } from '../services/santriSyncService';
 import { formatSingleTagLabel } from '../services/labelService';
 import SantriWhatsAppModal from './SantriWhatsAppModal';
 import { SantriRaportArchiveModal } from './raport/SantriRaportArchiveModal';
 import { formatPhoneNumber } from '../utils/phoneFormat';
+import { formatFriendlyError } from '../utils/security';
+import { useModalA11y } from '../hooks/useModalA11y';
+import {
+  buildBukuIndukExportRecommendation,
+  exportBukuIndukToExcel,
+  normalizeExportFilename,
+  type BukuIndukExportFormat
+} from '../utils/exportBukuInduk';
 import {
   getAllSantriArabicNames,
   saveSantriArabicName,
@@ -64,21 +75,7 @@ const getSafeDatetimeLocal = (val: string | undefined | null) => {
   return val;
 };
 
-const formatDateDisplay = (val: string | null | undefined) => {
-  if (!val) return '-';
-  if (val.includes('T')) {
-    const [datePart, timePart] = val.split('T');
-    const [y, m, d] = datePart.split('-');
-    if (y && m && d) return `${d}/${m}/${y} ${timePart.substring(0, 5)}`;
-  }
-  if (val.includes('-')) {
-    const parts = val.split('-');
-    if (parts.length === 3 && parts[0].length === 4) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
-  }
-  return val; 
-};
+const formatDateDisplay = (val: string | null | undefined) => formatDateDisplayID(val, '-');
 
 const parseDateForSort = (dateStr: any) => {
   if (!dateStr) return '';
@@ -338,7 +335,9 @@ const FormFields = ({
         stored.push(finalTag);
         localStorage.setItem('santriva_custom_labels', JSON.stringify(stored));
       }
-    } catch {}
+    } catch {
+      // abaikan error penyimpanan localStorage
+    }
 
     handleToggleTag(finalTag);
     setNewCustomTagInput('');
@@ -440,7 +439,7 @@ const FormFields = ({
 
           <div className="lg:col-span-4">
             <label className={labelStyle}>Tanggal Lahir</label>
-            <input type="date" name="tanggal_lahir" value={dataTarget.tanggal_lahir || ''} onChange={onChange} className={inputStyle} />
+            <IndoDateInput name="tanggal_lahir" value={dataTarget.tanggal_lahir || ''} onChange={onChange} className={inputStyle} />
           </div>
 
           <div className="lg:col-span-4">
@@ -474,7 +473,7 @@ const FormFields = ({
                 <Clock className="w-3 h-3" /> Sekarang
               </button>
             </label>
-            <input type="datetime-local" name="tanggal_masuk" value={getSafeDatetimeLocal(dataTarget.tanggal_masuk)} onChange={onChange} className={inputStyle} />
+            <IndoDateTimeInput name="tanggal_masuk" value={getSafeDatetimeLocal(dataTarget.tanggal_masuk)} onChange={onChange} className={inputStyle} />
           </div>
 
           <div>
@@ -1117,6 +1116,18 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
+  const { dialogProps: bulkEditDialogProps } = useModalA11y(isBulkEditModalOpen, () => {
+    if (!isBulkSubmitting) setIsBulkEditModalOpen(false);
+  });
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [exportFilename, setExportFilename] = useState('');
+  const [exportFormat, setExportFormat] = useState<BukuIndukExportFormat>('xls');
+  const [includeInternalNotes, setIncludeInternalNotes] = useState(canEdit);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const { dialogProps: exportDialogProps } = useModalA11y(isExportModalOpen, () => {
+    if (!isExportingExcel) setIsExportModalOpen(false);
+  });
   const [bulkEditField, setBulkEditField] = useState('kelas');
   const [bulkEditValue, setBulkEditValue] = useState('');
 
@@ -1341,6 +1352,100 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
   const totalPages = Math.ceil(sortedData.length / itemsPerPage);
   const paginatedData = sortedData.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
 
+  // Hitung data ekspor langsung berdasarkan query live (lintas seluruh halaman, tanpa jeda debounce)
+  const exportTargetRows = useMemo(() => {
+    const liveTrimmed = searchQuery.trim();
+    if (liveTrimmed === debouncedSearchQuery.trim()) {
+      return sortedData;
+    }
+    const lowerQuery = liveTrimmed.toLowerCase();
+    const filteredLive = data.filter((item) => {
+      if (statusFilter !== 'all') {
+        const normalizedStatus = formatSantriStatus(item.status);
+        if (statusFilter.toLowerCase() === 'aktif') {
+          if (!isSantriStatusActive(item.status)) return false;
+        } else if (normalizedStatus.toLowerCase() !== formatSantriStatus(statusFilter).toLowerCase()) {
+          return false;
+        }
+      }
+      if (!lowerQuery) return true;
+      if (searchColumn === 'all') {
+        return Object.values(item).some((val) => String(val || '').toLowerCase().includes(lowerQuery))
+          || formatSantriStatus(item.status).toLowerCase().includes(lowerQuery);
+      }
+      if (searchColumn === 'status') {
+        return formatSantriStatus(item.status).toLowerCase().includes(lowerQuery);
+      }
+      return String((item as any)[searchColumn] || '').toLowerCase().includes(lowerQuery);
+    });
+
+    if (!sortConfig) return filteredLive;
+    return [...filteredLive].sort((a: any, b: any) => {
+      let aVal = a[sortConfig.key] || '';
+      let bVal = b[sortConfig.key] || '';
+      if (['tanggal_masuk', 'tanggal_lahir', 'tahun_masuk', 'tahun_keluar'].includes(sortConfig.key)) {
+        aVal = parseDateForSort(aVal);
+        bVal = parseDateForSort(bVal);
+      } else {
+        aVal = String(aVal).toLowerCase();
+        bVal = String(bVal).toLowerCase();
+      }
+      if (aVal < bVal) return sortConfig.direction === 'asc' ? -1 : 1;
+      if (aVal > bVal) return sortConfig.direction === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }, [data, sortedData, searchQuery, debouncedSearchQuery, searchColumn, statusFilter, sortConfig]);
+
+  const exportRecommendation = useMemo(() => {
+    return buildBukuIndukExportRecommendation({
+      statusFilter,
+      searchColumn,
+      searchQuery,
+      totalRows: exportTargetRows.length,
+      totalPages: Math.max(1, Math.ceil(exportTargetRows.length / itemsPerPage)),
+    });
+  }, [statusFilter, searchColumn, searchQuery, exportTargetRows.length, itemsPerPage]);
+
+  const handleOpenExportModal = () => {
+    if (exportTargetRows.length === 0) {
+      showMessage('info', 'Tidak ada data santri yang cocok untuk diekspor.');
+      return;
+    }
+    setExportFilename(exportRecommendation.baseName);
+    setIncludeInternalNotes(canEdit);
+    setIsExportModalOpen(true);
+  };
+
+  const handleExecuteExport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isExportingExcel || exportTargetRows.length === 0) return;
+    setIsExportingExcel(true);
+    try {
+      const finalFileName = normalizeExportFilename(
+        exportFilename,
+        exportRecommendation.baseName,
+        exportFormat
+      );
+      await exportBukuIndukToExcel({
+        rows: exportTargetRows,
+        fileName: finalFileName,
+        format: exportFormat,
+        scopeSummary: exportRecommendation.scopeSummary,
+        includeInternalNotes: canEdit && includeInternalNotes,
+      });
+      setIsExportModalOpen(false);
+      showMessage(
+        'success',
+        `Berhasil mengekspor ${exportTargetRows.length} santri ke "${finalFileName}".`,
+        6000
+      );
+    } catch (err) {
+      showMessage('error', formatFriendlyError(err, 'Gagal mengekspor data Buku Induk ke Excel.'));
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
+
   const handleSort = (key: string) => {
     let direction: 'asc' | 'desc' = 'asc';
     if (sortConfig && sortConfig.key === key && sortConfig.direction === 'asc') direction = 'desc';
@@ -1406,18 +1511,43 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
   }, [showMessage]);
 
   const handleBulkDelete = async () => {
+    if (isBulkSubmitting) return;
     if (!window.confirm(`Yakin ingin menghapus ${selectedIds.length} santri secara permanen?`)) return;
-    const { error } = await supabase.from('santri').delete().in('id', selectedIds);
-    if (!error) { showMessage('success', `${selectedIds.length} data berhasil dihapus.`); setSelectedIds([]); fetchData(); }
+    setIsBulkSubmitting(true);
+    try {
+      const { error } = await supabase.from('santri').delete().in('id', selectedIds);
+      if (error) {
+        showMessage('error', formatFriendlyError(error, 'Gagal menghapus data santri terpilih.'));
+      } else {
+        showMessage('success', `${selectedIds.length} data berhasil dihapus.`);
+        setSelectedIds([]);
+        fetchData();
+      }
+    } finally {
+      setIsBulkSubmitting(false);
+    }
   };
 
   const handleBulkEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBulkSubmitting) return;
     if (!window.confirm(`Yakin mengubah kolom [${bulkEditField}] menjadi "${bulkEditValue}" untuk ${selectedIds.length} santri?`)) return;
-    const payload = { [bulkEditField]: bulkEditValue, status_sinkronisasi: 'Dimodifikasi Manual' };
-    const { error } = await supabase.from('santri').update(payload).in('id', selectedIds);
-    if (!error) { showMessage('success', `${selectedIds.length} data diseragamkan.`); setIsBulkEditModalOpen(false); setBulkEditValue(''); setSelectedIds([]); fetchData(); } 
-    else { showMessage('error', 'Gagal update massal: ' + error.message); }
+    setIsBulkSubmitting(true);
+    try {
+      const payload = { [bulkEditField]: bulkEditValue, status_sinkronisasi: 'Dimodifikasi Manual' };
+      const { error } = await supabase.from('santri').update(payload).in('id', selectedIds);
+      if (!error) {
+        showMessage('success', `${selectedIds.length} data diseragamkan.`);
+        setIsBulkEditModalOpen(false);
+        setBulkEditValue('');
+        setSelectedIds([]);
+        fetchData();
+      } else {
+        showMessage('error', formatFriendlyError(error, 'Gagal memperbarui data massal.'));
+      }
+    } finally {
+      setIsBulkSubmitting(false);
+    }
   };
 
   const handleParsedData = (headers: string[], rawRows: any[]) => {
@@ -1581,7 +1711,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
   const executeImport = async () => {
     setIsImporting(true); let successCount = 0; const fails: {payload: any, error: string}[] = [];
     for (const santri of importReady) {
-      const payload: any = sanitizePayload({ ...santri, kode_unik: 'STR-' + Math.random().toString(36).substring(2, 8).toUpperCase() + Date.now().toString(36).slice(-3) });
+      const payload: any = sanitizePayload({ ...santri, kode_unik: generateKodeUnik() });
       const { error } = await supabase.from('santri').insert([payload]);
       if (!error) successCount++; else fails.push({ payload, error: error.message });
     }
@@ -1591,7 +1721,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
         const { error } = await supabase.from('santri').update(payload).eq('id', conflict.existingData.id);
         if (!error) successCount++; else fails.push({ payload, error: error.message });
       } else if (conflict.action === 'keep_both') {
-        const payload: any = sanitizePayload({ ...conflict.importedData, kode_unik: 'STR-' + Math.random().toString(36).substring(2, 8).toUpperCase() + Date.now().toString(36).slice(-3) });
+        const payload: any = sanitizePayload({ ...conflict.importedData, kode_unik: generateKodeUnik() });
         const { error } = await supabase.from('santri').insert([payload]);
         if (!error) successCount++; else fails.push({ payload, error: error.message });
       }
@@ -1629,7 +1759,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
     const payload = sanitizePayload({
       ...formData,
       status: formatSantriStatus(formData.status),
-      kode_unik: 'STR-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+      kode_unik: generateKodeUnik(),
       status_sinkronisasi: 'Belum Sinkron'
     });
     let { data: inserted, error } = await supabase.from('santri').insert([payload]).select();
@@ -1727,16 +1857,16 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
   return (
     <div className="w-full ui-card rounded-2xl sm:rounded-3xl p-3 sm:p-4 min-h-[calc(100vh-5rem)]">
       
-      {/* HEADER & TOMBOL AKSI KOMPAK */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-3.5 gap-3 border-b border-slate-100 pb-3.5">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-700 to-emerald-900 text-white flex items-center justify-center shadow-soft">
+      {/* HEADER & TOMBOL AKSI KOMPAK (BEBAS OFFSIDE DI SEMUA UKURAN LAYAR) */}
+      <div className="flex flex-wrap items-center justify-between mb-3.5 gap-2.5 border-b border-slate-100 pb-3.5">
+        <div className="flex items-center gap-2 min-w-0 shrink-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-700 to-emerald-900 text-white flex items-center justify-center shadow-soft shrink-0">
             <Users className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight font-display">Buku Induk Santri</h2>
-              <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight font-display whitespace-nowrap">Buku Induk Santri</h2>
+              <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full whitespace-nowrap">
                 {filteredData.length} Santri
               </span>
               <select
@@ -1766,13 +1896,13 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
           </div>
         </div>
 
-        {/* SEARCH BAR MODERN DENGAN FILTER KOLOM (Panjang & Fleksibel) */}
-        <div className="flex flex-1 w-full max-w-xl lg:max-w-2xl lg:ml-6 lg:mr-4 shadow-xs rounded-xl">
+        {/* SEARCH BAR MODERN DENGAN FILTER KOLOM (Fleksibel & Tidak Mendorong Tombol Keluar) */}
+        <div className="flex flex-1 min-w-[210px] max-w-md shadow-xs rounded-xl">
           <select
             value={searchColumn}
             onChange={(e) => {setSearchColumn(e.target.value); setCurrentPage(1);}}
             aria-label="Kolom Pencarian"
-            className="border border-slate-200 rounded-l-xl bg-slate-50 text-xs sm:text-sm font-semibold px-3 py-2.5 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 outline-none cursor-pointer border-r-0 text-slate-700"
+            className="border border-slate-200 rounded-l-xl bg-slate-50 text-xs font-semibold px-2.5 py-2 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 outline-none cursor-pointer border-r-0 text-slate-700 shrink-0"
           >
             <option value="all">Semua Kolom</option>
             <option value="nama_lengkap">Nama</option>
@@ -1783,26 +1913,42 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
             <option value="alamat_jalan">Alamat</option>
             <option value="status">Status</option>
           </select>
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input 
               type="text" 
               placeholder="Cari nama, NIS, kelas, desa..." 
               aria-label="Cari santri"
               value={searchQuery} 
               onChange={(e) => {setSearchQuery(e.target.value); setCurrentPage(1);}} 
-              className="pl-9 pr-4 py-2.5 w-full border border-slate-200 rounded-r-xl text-xs sm:text-sm font-medium focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 outline-none bg-white transition-colors" 
+              className="pl-8 pr-3 py-2 w-full min-w-0 border border-slate-200 rounded-r-xl text-xs font-medium focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 outline-none bg-white transition-colors" 
             />
           </div>
         </div>
 
-        {/* TOMBOL AKSI: Hanya icon, muncul tooltip mengambang tanpa menggeser tombol sebelahnya */}
-        <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+        {/* TOMBOL AKSI: Pure Icon-Only, Ukuran Seragam & Rapi di Dalam Kartu */}
+        <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+          <IconButton
+            onClick={handleOpenExportModal}
+            disabled={loading || exportTargetRows.length === 0}
+            label={
+              exportRecommendation.isFiltered
+                ? `Ekspor Excel Hasil Filter (${exportTargetRows.length} Santri - Semua Halaman)`
+                : `Ekspor Excel Semua Buku Induk (${exportTargetRows.length} Santri - Semua Halaman)`
+            }
+            icon={<FileSpreadsheet className="w-4 h-4" />}
+            variant="emerald"
+            size="sm"
+            badge={exportRecommendation.isFiltered && exportTargetRows.length > 0 ? exportTargetRows.length : null}
+            badgeColor="bg-amber-600"
+          />
+
           <IconButtonLink 
             to="/review" 
             label="Review Pengajuan Wali"
-            icon={<Bell className="w-5 h-5" />}
+            icon={<Bell className="w-4 h-4" />}
             variant="amber"
+            size="sm"
             tooltip={true}
             badge={pendingReviewCount > 0 ? pendingReviewCount : null}
           />
@@ -1814,6 +1960,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 label="Review Duplikat"
                 icon={<CopyCheck className="w-4 h-4" />}
                 variant="amber"
+                size="sm"
                 tooltip={true}
               />
 
@@ -1823,6 +1970,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 title="Manajemen Label & Kelas Santri"
                 icon={<Tags className="w-4 h-4" />}
                 variant="dark"
+                size="sm"
                 tooltip={true}
               />
 
@@ -1832,6 +1980,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 label="Import Excel"
                 icon={<Upload className="w-4 h-4" />}
                 variant="sky"
+                size="sm"
                 tooltip={true}
               />
 
@@ -1840,6 +1989,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 label="Tambah Santri"
                 icon={<Plus className="w-4 h-4" />}
                 variant="emerald"
+                size="sm"
                 tooltip={true}
               />
             </>
@@ -1980,7 +2130,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
 
       {/* MODAL UBAH MASSAL */}
       {isBulkEditModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div {...bulkEditDialogProps} aria-label="Edit Massal Santri" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-md flex flex-col rounded-2xl shadow-2xl overflow-hidden">
             <div className="px-6 py-4 border-b flex justify-between items-center bg-amber-50">
               <h3 className="text-lg font-bold text-amber-800 flex items-center gap-2"><Edit className="w-5 h-5"/> Ubah {selectedIds.length} Data Massal</h3>
@@ -2024,7 +2174,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 ) : bulkEditField === 'tanggal_masuk' ? (
                    <input required type="datetime-local" value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500" />
                 ) : bulkEditField === 'tanggal_lahir' ? (
-                   <input required type="date" value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500" />
+                   <IndoDateInput required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500" />
                 ) : bulkEditField === 'catatan' ? (
                    <textarea required rows={3} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder="Tulis catatan..." className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500"></textarea>
                 ) : (
@@ -2039,17 +2189,17 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
               <div className="flex justify-end gap-2 mt-6">
                 <IconButton 
                   type="button" 
+                  disabled={isBulkSubmitting}
                   onClick={() => setIsBulkEditModalOpen(false)} 
                   label="Batal"
-                  solid={true}
                   icon={<X className="w-4 h-4" />}
                   variant="gray"
                 />
                 <IconButton 
                   type="submit" 
-                  label="Simpan Perubahan"
-                  solid={true}
-                  icon={<Save className="w-4 h-4" />}
+                  disabled={isBulkSubmitting}
+                  label={isBulkSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  icon={isBulkSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   variant="amber"
                 />
               </div>
@@ -2102,7 +2252,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       {isImportWizardOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b flex justify-between items-center bg-blue-50"><h3 className="text-lg font-bold text-blue-800 flex items-center gap-2"><FileText className="w-5 h-5"/> Review Import Data Santri</h3><button onClick={() => setIsImportWizardOpen(false)} className="text-gray-400 hover:text-red-500"><X className="w-6 h-6"/></button></div>
+            <div className="px-6 py-4 border-b flex justify-between items-center bg-blue-50"><h3 className="text-lg font-bold text-blue-800 flex items-center gap-2"><FileText className="w-5 h-5"/> Review Import Data Santri</h3><IconButton onClick={() => setIsImportWizardOpen(false)} label="Tutup Review Import" icon={<X className="w-5 h-5"/>} variant="ghost" size="sm" /></div>
             <div className="p-6 overflow-y-auto flex-1 bg-gray-50">
               <div className="flex gap-4 mb-6">
                 <div className="flex-1 bg-white p-4 rounded-xl border border-gray-200 shadow-sm"><p className="text-sm text-gray-500">Data Baru (Aman diimpor)</p><p className="text-3xl font-bold text-emerald-600">{importReady.length}</p></div>
@@ -2421,6 +2571,164 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
           santriKelas={archiveRaportSantri.kelas}
           onClose={() => setArchiveRaportSantri(null)}
         />
+      )}
+
+      {/* MODAL EKSPOR EXCEL BUKU INDUK SANTRI (SEMUA HALAMAN / HASIL FILTER) */}
+      {isExportModalOpen && (
+        <div
+          {...exportDialogProps}
+          aria-labelledby="export-buku-induk-title"
+          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          onClick={() => { if (!isExportingExcel) setIsExportModalOpen(false); }}
+        >
+          <div
+            className="bg-white w-full max-w-lg max-h-[90dvh] flex flex-col rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 sm:px-6 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/80 via-white to-white shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-emerald-800 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 id="export-buku-induk-title" className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                    Ekspor Buku Induk Santri
+                  </h3>
+                  <p className="text-xs text-slate-600 truncate">
+                    Mencakup seluruh halaman data yang sedang ditampilkan
+                  </p>
+                </div>
+              </div>
+              <IconButton
+                onClick={() => setIsExportModalOpen(false)}
+                disabled={isExportingExcel}
+                label="Tutup Modal Ekspor"
+                icon={<X className="w-4 h-4" />}
+                variant="ghost"
+                size="sm"
+              />
+            </div>
+
+            <form onSubmit={handleExecuteExport} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+              {/* Ringkasan Cakupan Data */}
+              <div className={`p-3.5 rounded-2xl border ${
+                exportRecommendation.isFiltered
+                  ? 'bg-amber-50/70 border-amber-200'
+                  : 'bg-emerald-50/70 border-emerald-200'
+              }`}>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className={`ui-badge ${
+                    exportRecommendation.isFiltered ? 'ui-badge-amber' : 'ui-badge-emerald'
+                  }`}>
+                    {exportRecommendation.isFiltered ? 'Hasil Filter / Pencarian Aktif' : 'Semua Data Buku Induk'}
+                  </span>
+                  <span className="text-xs font-extrabold text-slate-800">
+                    {exportTargetRows.length} Santri
+                  </span>
+                </div>
+                <p className="text-xs text-slate-700 font-medium leading-relaxed">
+                  {exportRecommendation.scopeSummary}
+                </p>
+              </div>
+
+              {/* Nama File Rekomendasi (dapat disesuaikan) */}
+              <div>
+                <label htmlFor="export-buku-induk-filename" className="ui-label">
+                  Nama File Rekomendasi
+                </label>
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 flex items-center">
+                    <input
+                      id="export-buku-induk-filename"
+                      type="text"
+                      required
+                      disabled={isExportingExcel}
+                      value={exportFilename}
+                      onChange={(e) => setExportFilename(e.target.value)}
+                      placeholder={exportRecommendation.baseName}
+                      className="ui-input !pr-14 font-semibold"
+                    />
+                    <span className="absolute right-3 text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg pointer-events-none">
+                      .{exportFormat}
+                    </span>
+                  </div>
+                  <IconButton
+                    type="button"
+                    disabled={isExportingExcel || exportFilename === exportRecommendation.baseName}
+                    onClick={() => setExportFilename(exportRecommendation.baseName)}
+                    label="Kembalikan ke Nama File Rekomendasi"
+                    icon={<RotateCcw className="w-4 h-4" />}
+                    variant="gray"
+                    size="md"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-600 mt-1.5">
+                  Nama file otomatis menyesuaikan filter/pencarian aktif dan tanggal hari ini.
+                </p>
+              </div>
+
+              {/* Pilihan Format File */}
+              <div>
+                <label htmlFor="export-buku-induk-format" className="ui-label">
+                  Format File Excel
+                </label>
+                <select
+                  id="export-buku-induk-format"
+                  disabled={isExportingExcel}
+                  value={exportFormat}
+                  onChange={(e) => setExportFormat(e.target.value as BukuIndukExportFormat)}
+                  className="ui-input cursor-pointer"
+                >
+                  <option value="xls">Excel 97–2003 (.xls) — Rekomendasi Kompatibilitas Luas</option>
+                  <option value="xlsx">Excel Modern (.xlsx) — Header Berwarna &amp; Auto-Filter</option>
+                </select>
+              </div>
+
+              {/* Opsi Catatan Internal (khusus pengguna yang berhak edit) */}
+              {canEdit && (
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    disabled={isExportingExcel}
+                    checked={includeInternalNotes}
+                    onChange={(e) => setIncludeInternalNotes(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded accent-emerald-700 shrink-0"
+                  />
+                  <span className="text-xs text-slate-700 leading-relaxed">
+                    <strong className="block text-slate-900">Sertakan kolom Catatan Internal Pengurus</strong>
+                    Matikan opsi ini jika file Excel akan dibagikan ke pihak luar atau wali santri.
+                  </span>
+                </label>
+              )}
+
+              {/* Footer Aksi */}
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+                <span className="text-xs text-slate-600 truncate" title={normalizeExportFilename(exportFilename, exportRecommendation.baseName, exportFormat)}>
+                  File: <strong className="text-slate-900">{normalizeExportFilename(exportFilename, exportRecommendation.baseName, exportFormat)}</strong>
+                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <IconButton
+                    type="button"
+                    disabled={isExportingExcel}
+                    onClick={() => setIsExportModalOpen(false)}
+                    label="Batal Ekspor"
+                    icon={<X className="w-4 h-4" />}
+                    variant="gray"
+                    size="md"
+                  />
+                  <IconButton
+                    type="submit"
+                    disabled={isExportingExcel || exportTargetRows.length === 0}
+                    label={isExportingExcel ? 'Mengekspor Excel...' : `Unduh ${exportFormat.toUpperCase()} (${exportTargetRows.length} Santri)`}
+                    icon={isExportingExcel ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                    variant="emerald"
+                    size="md"
+                  />
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {/* MODAL MANAJEMEN LABEL & KELAS */}

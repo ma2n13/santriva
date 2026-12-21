@@ -1,13 +1,22 @@
 import { createClient } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { syncUsersFromLegacy } from './userSyncService';
+import { formatSantriName } from '../utils/nameFormat';
+import { generateKodeUnik } from '../utils/kodeUnik';
+import { parseTagToKelasAndAsrama } from './santriSyncService';
 
 // Supabase Source (santri-app)
 const SRC_SUPABASE_URL = 'https://mqhszwgdnezdaonwhopb.supabase.co';
 const SRC_SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1xaHN6d2dkbmV6ZGFvbndob3BiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Njg3OTEzODMsImV4cCI6MjA4NDM2NzM4M30.PezVTA-hIaK88uCDdeWwp49C7Cg44crz3UpGToxtNeU';
 
-export const srcSupabase = createClient(SRC_SUPABASE_URL, SRC_SUPABASE_ANON_KEY);
+export const srcSupabase = createClient(SRC_SUPABASE_URL, SRC_SUPABASE_ANON_KEY, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+  },
+});
 
 export function normalizeName(str: string): string {
   if (!str) return '';
@@ -76,22 +85,10 @@ export function parseLabels(labels: string[] = []): { kelas: string | null; asra
     return { kelas: null, asrama: null, allTags: [] };
   }
 
-  let kelas: string | null = null;
-  const dorms: string[] = [];
-
-  labels.forEach(lbl => {
-    const trimmed = lbl.trim();
-    const matchKelas = trimmed.match(/^kelas\s*(\d+)/i);
-    if (matchKelas) {
-      kelas = matchKelas[1]; // misal '12', '11', '10', '9', '8', '7'
-    } else {
-      dorms.push(trimmed);
-    }
-  });
-
+  const parsed = parseTagToKelasAndAsrama(labels.join(', '));
   return {
-    kelas,
-    asrama: dorms.length > 0 ? dorms.join(', ') : null,
+    kelas: parsed.kelas,
+    asrama: parsed.asrama,
     allTags: labels
   };
 }
@@ -198,10 +195,10 @@ export async function runLegacySync(
       nameToSantriId.set(targetNorm, targetSantri.id);
     } else {
       // Santri baru (belum ada di santriva) => Insert sebagai santri baru 'Aktif'
-      const kodeUnik = 'STR-' + Math.random().toString(36).substring(2, 8).toUpperCase() + Date.now().toString(36).slice(-3).toUpperCase();
+      const kodeUnik = generateKodeUnik();
       const insertPayload = {
         kode_unik: kodeUnik,
-        nama_lengkap: s.nama.trim(),
+        nama_lengkap: formatSantriName(s.nama),
         status: 'Aktif',
         kelas: kelas || null,
         asrama: asrama || null,

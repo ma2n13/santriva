@@ -12,7 +12,8 @@ import {
   fetchJadwalSlots, 
   fetchTeacherAttendance 
 } from '../../services/jadwalPelajaranService';
-import { fetchDayAttendance } from '../../services/kbmAbsensiService';
+import { fetchDayAttendance, fetchAttendanceRange, extractKelasSortRank } from '../../services/kbmAbsensiService';
+import { formatDateShortID } from '../../utils/dateFormat';
 import { 
   type JadwalSlot, 
   type DayOfWeek,
@@ -41,6 +42,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
 
   const [kbmStats, setKbmStats] = useState({
     totalHadir: 0,
+    totalTerlambat: 0,
     totalSakit: 0,
     totalIzin: 0,
     totalAlfa: 0,
@@ -48,6 +50,26 @@ export default function DashboardSantriva({ userProfile }: Props) {
     persentaseHadir: 85,
     loading: true
   });
+
+  // Data Grafik 2 Minggu Terakhir & Per Kelas (Items #27 & #28)
+  const [twoWeekTrend, setTwoWeekTrend] = useState<Array<{
+    tgl: string;
+    label: string;
+    pct: number;
+    hadir: number;
+    terlambat: number;
+    sakit: number;
+    izin: number;
+    alpha: number;
+    total: number;
+  }>>([]);
+  const [classAttendanceStats, setClassAttendanceStats] = useState<Array<{
+    kelas: string;
+    pct: number;
+    hadir: number;
+    total: number;
+  }>>([]);
+  const [loadingCharts, setLoadingCharts] = useState(true);
 
   const [guruStats, setGuruStats] = useState({
     totalTerjadwalHariIni: 0,
@@ -108,13 +130,15 @@ export default function DashboardSantriva({ userProfile }: Props) {
         const recordList = Object.values(records);
         if (recordList.length > 0) {
           const hadir = recordList.filter(r => r.status === 'H').length;
+          const terlambat = recordList.filter(r => r.status === 'T').length;
           const sakit = recordList.filter(r => r.status === 'S').length;
           const izin = recordList.filter(r => r.status === 'I').length;
           const alfa = recordList.filter(r => r.status === 'A').length;
-          const total = hadir + sakit + izin + alfa;
-          const pct = total > 0 ? Math.round((hadir / total) * 100) : 85;
+          const total = hadir + terlambat + sakit + izin + alfa;
+          const pct = total > 0 ? Math.round(((hadir + terlambat) / total) * 100) : 0;
           setKbmStats({
             totalHadir: hadir,
+            totalTerlambat: terlambat,
             totalSakit: sakit,
             totalIzin: izin,
             totalAlfa: alfa,
@@ -123,14 +147,14 @@ export default function DashboardSantriva({ userProfile }: Props) {
             loading: false
           });
         } else {
-          // Default estimasi jika hari ini belum mulai diabsen
           setKbmStats({
-            totalHadir: 356,
-            totalSakit: 33,
-            totalIzin: 21,
-            totalAlfa: 9,
-            totalTercatat: 419,
-            persentaseHadir: 85,
+            totalHadir: 0,
+            totalTerlambat: 0,
+            totalSakit: 0,
+            totalIzin: 0,
+            totalAlfa: 0,
+            totalTercatat: 0,
+            persentaseHadir: 0,
             loading: false
           });
         }
@@ -139,6 +163,78 @@ export default function DashboardSantriva({ userProfile }: Props) {
       }
     }
     loadKbmData();
+  }, [todayStr]);
+
+  // 2b. Load Trend Kehadiran 2 Minggu Terakhir & Per Kelas (Items #27 & #28)
+  useEffect(() => {
+    let active = true;
+    async function loadTwoWeekAndClassCharts() {
+      setLoadingCharts(true);
+      try {
+        const end = new Date();
+        const start = new Date();
+        start.setDate(end.getDate() - 13);
+        const startStr = start.toISOString().split('T')[0];
+        const endStr = end.toISOString().split('T')[0];
+
+        const records = await fetchAttendanceRange(startStr, endStr);
+        if (!active) return;
+
+        // 1. Trend harian 14 hari terakhir (seluruh santri & seluruh kelas)
+        const byDate: Record<string, { hadir: number; terlambat: number; sakit: number; izin: number; alpha: number }> = {};
+        const byClass: Record<string, { hadir: number; total: number }> = {};
+
+        records.forEach(r => {
+          if (!byDate[r.tgl]) byDate[r.tgl] = { hadir: 0, terlambat: 0, sakit: 0, izin: 0, alpha: 0 };
+          if (r.status === 'H') byDate[r.tgl].hadir++;
+          else if (r.status === 'T') byDate[r.tgl].terlambat++;
+          else if (r.status === 'S') byDate[r.tgl].sakit++;
+          else if (r.status === 'I') byDate[r.tgl].izin++;
+          else if (r.status === 'A') byDate[r.tgl].alpha++;
+
+          const cls = (r.kelas || '').trim();
+          if (cls && cls !== 'Tanpa Kelas') {
+            if (!byClass[cls]) byClass[cls] = { hadir: 0, total: 0 };
+            byClass[cls].total++;
+            if (r.status === 'H' || r.status === 'T') byClass[cls].hadir++;
+          }
+        });
+
+        const days14: typeof twoWeekTrend = [];
+        for (let i = 13; i >= 0; i--) {
+          const d = new Date();
+          d.setDate(end.getDate() - i);
+          const iso = d.toISOString().split('T')[0];
+          const bucket = byDate[iso] || { hadir: 0, terlambat: 0, sakit: 0, izin: 0, alpha: 0 };
+          const total = bucket.hadir + bucket.terlambat + bucket.sakit + bucket.izin + bucket.alpha;
+          const pct = total > 0 ? Math.round(((bucket.hadir + bucket.terlambat) / total) * 100) : 0;
+          days14.push({
+            tgl: iso,
+            label: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
+            pct,
+            ...bucket,
+            total
+          });
+        }
+        setTwoWeekTrend(days14);
+
+        const classArr = Object.entries(byClass)
+          .map(([kelas, val]) => ({
+            kelas,
+            pct: val.total > 0 ? Math.round((val.hadir / val.total) * 100) : 0,
+            hadir: val.hadir,
+            total: val.total
+          }))
+          .sort((a, b) => extractKelasSortRank(a.kelas) - extractKelasSortRank(b.kelas) || a.kelas.localeCompare(b.kelas));
+        setClassAttendanceStats(classArr);
+      } catch (err) {
+        console.warn('Gagal load grafik 2 minggu / per kelas:', err);
+      } finally {
+        if (active) setLoadingCharts(false);
+      }
+    }
+    loadTwoWeekAndClassCharts();
+    return () => { active = false; };
   }, [todayStr]);
 
   // 3. Load Guru & Jadwal Hari Ini
@@ -166,8 +262,8 @@ export default function DashboardSantriva({ userProfile }: Props) {
         });
 
         setGuruStats({
-          totalTerjadwalHariIni: scheduledTeacherCodes.size || 16,
-          totalJamHariIni: forToday.length || 49,
+          totalTerjadwalHariIni: scheduledTeacherCodes.size,
+          totalJamHariIni: forToday.length,
           hadirHariIni: hadir,
           izinHariIni: izin,
           loading: false
@@ -180,25 +276,15 @@ export default function DashboardSantriva({ userProfile }: Props) {
     loadGuruJadwal();
   }, [todayDayName, todayStr]);
 
-  // Data mingguan untuk Grafik Bar Chart
-  const weeklyAttendanceData = useMemo(() => [
-    { day: 'Sab', pct: 92, active: todayDayName === 'Sabtu', color: 'bg-[#FF8A65]' },
-    { day: 'Ahd', pct: 88, active: todayDayName === 'Ahad', color: 'bg-[#FBC02D]' },
-    { day: 'Sen', pct: 78, active: todayDayName === 'Senin', color: 'bg-[#81C784]' },
-    { day: 'Sel', pct: 85, active: todayDayName === 'Selasa', color: 'bg-[#64B5F6]' },
-    { day: 'Rab', pct: 90, active: todayDayName === 'Rabu', color: 'bg-[#BA68C8]' },
-    { day: 'Kam', pct: 86, active: todayDayName === 'Kamis', color: 'bg-[#4DB6AC]' },
-    { day: 'Min', pct: 60, active: false, color: 'bg-[#FFB74D]' }
-  ], [todayDayName]);
+  const userName = userProfile?.nama_lengkap || userProfile?.nickname || 'Pengurus';
 
-  const userName = userProfile?.nama_lengkap || userProfile?.nickname || 'Admin Kepala Sekolah';
-
-  // Perhitungan persentase komposisi
-  const totalStudentsInPie = kbmStats.totalTercatat || 419;
-  const pctHadir = kbmStats.totalTercatat > 0 ? Math.round((kbmStats.totalHadir / totalStudentsInPie) * 100) : 75;
-  const pctSakit = kbmStats.totalTercatat > 0 ? Math.round((kbmStats.totalSakit / totalStudentsInPie) * 100) : 15;
-  const pctIzin = kbmStats.totalTercatat > 0 ? Math.round((kbmStats.totalIzin / totalStudentsInPie) * 100) : 8;
-  const pctAlfa = kbmStats.totalTercatat > 0 ? Math.max(0, 100 - pctHadir - pctSakit - pctIzin) : 2;
+  // Perhitungan persentase komposisi riil (0% jika belum ada presensi hari ini)
+  const totalStudentsInPie = kbmStats.totalTercatat;
+  const pctHadir = totalStudentsInPie > 0 ? Math.round((kbmStats.totalHadir / totalStudentsInPie) * 100) : 0;
+  const pctTerlambat = totalStudentsInPie > 0 ? Math.round((kbmStats.totalTerlambat / totalStudentsInPie) * 100) : 0;
+  const pctSakit = totalStudentsInPie > 0 ? Math.round((kbmStats.totalSakit / totalStudentsInPie) * 100) : 0;
+  const pctIzin = totalStudentsInPie > 0 ? Math.round((kbmStats.totalIzin / totalStudentsInPie) * 100) : 0;
+  const pctAlfa = kbmStats.totalTercatat > 0 ? Math.max(0, 100 - pctHadir - pctTerlambat - pctSakit - pctIzin) : 0;
 
 
   const handleGlobalSearch = (e: React.FormEvent) => {
@@ -218,8 +304,9 @@ export default function DashboardSantriva({ userProfile }: Props) {
   // Segmen donut (pathLength = 100)
   const donutSegments = [
     { key: 'hadir', pct: pctHadir, stroke: '#059669' },
-    { key: 'sakit', pct: pctSakit, stroke: '#0ea5e9' },
-    { key: 'izin', pct: pctIzin, stroke: '#fbbf24' },
+    { key: 'terlambat', pct: pctTerlambat, stroke: '#7c3aed' },
+    { key: 'sakit', pct: pctSakit, stroke: '#f59e0b' },
+    { key: 'izin', pct: pctIzin, stroke: '#0ea5e9' },
     { key: 'alfa', pct: pctAlfa, stroke: '#f43f5e' }
   ];
   let donutCursor = 0;
@@ -231,17 +318,21 @@ export default function DashboardSantriva({ userProfile }: Props) {
 
   const legendItems = [
     { label: 'Hadir (H)', pct: pctHadir, count: kbmStats.totalHadir, dot: 'bg-emerald-600' },
-    { label: 'Sakit (S)', pct: pctSakit, count: kbmStats.totalSakit, dot: 'bg-sky-500' },
-    { label: 'Izin (I)', pct: pctIzin, count: kbmStats.totalIzin, dot: 'bg-amber-400' },
-    { label: 'Alfa (A)', pct: pctAlfa, count: kbmStats.totalAlfa, dot: 'bg-rose-500' }
+    { label: 'Terlambat (T)', pct: pctTerlambat, count: kbmStats.totalTerlambat, dot: 'bg-violet-600' },
+    { label: 'Sakit (S)', pct: pctSakit, count: kbmStats.totalSakit, dot: 'bg-amber-500' },
+    { label: 'Izin (I)', pct: pctIzin, count: kbmStats.totalIzin, dot: 'bg-sky-500' },
+    { label: 'Alpha (A)', pct: pctAlfa, count: kbmStats.totalAlfa, dot: 'bg-rose-500' }
   ];
 
+  const userPerms: string[] = userProfile?.master_role?.permissions || [];
+  const hasPerm = (p: string) => userPerms.includes(p);
+
   const shortcuts = [
-    { to: '/santri', label: 'Data Santri', desc: 'Buku induk santri', icon: BookOpen, tone: 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100' },
-    { to: '/presensi-guru', label: 'Presensi Guru', desc: 'Kehadiran dewan guru', icon: UserCheck, tone: 'bg-amber-50 text-amber-700 group-hover:bg-amber-100' },
-    { to: '/perizinan', label: 'Perizinan', desc: 'Izin keluar & pulang', icon: DoorOpen, tone: 'bg-sky-50 text-sky-700 group-hover:bg-sky-100' },
-    { to: '/pengaturan', label: 'Pengaturan', desc: 'Akun & aplikasi', icon: Settings, tone: 'bg-slate-100 text-slate-600 group-hover:bg-slate-200' }
-  ];
+    { to: '/santri', label: 'Data Santri', desc: 'Buku induk santri', icon: BookOpen, tone: 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100', show: hasPerm('akses_induk') },
+    { to: '/presensi-guru', label: 'Presensi Guru', desc: 'Kehadiran dewan guru', icon: UserCheck, tone: 'bg-amber-50 text-amber-700 group-hover:bg-amber-100', show: hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal') },
+    { to: '/perizinan', label: 'Perizinan', desc: 'Izin keluar & pulang', icon: DoorOpen, tone: 'bg-sky-50 text-sky-700 group-hover:bg-sky-100', show: hasPerm('akses_induk') || hasPerm('akses_takziran') },
+    { to: '/pengaturan', label: 'Pengaturan', desc: 'Akun & aplikasi', icon: Settings, tone: 'bg-slate-100 text-slate-600 group-hover:bg-slate-200', show: hasPerm('kelola_pengguna') }
+  ].filter(s => s.show);
 
   const skeleton = <span className="ui-skeleton inline-block h-8 w-16 align-middle" />;
 
@@ -409,36 +500,63 @@ export default function DashboardSantriva({ userProfile }: Props) {
       {/* ========================================================= */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
 
-        {/* Grafik Kehadiran */}
+        {/* Grafik Trend Kehadiran 2 Minggu Terakhir (Seluruh Kelas - Item #27) */}
         <div className="ui-card space-y-4 p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Grafik Kehadiran & Aktivitas</h3>
-              <p className="mt-0.5 text-xs text-slate-500">Persentase kehadiran per sesi / hari</p>
+              <h3 className="text-base font-bold text-slate-900">Trend Kehadiran 2 Minggu Terakhir</h3>
+              <p className="mt-0.5 text-xs text-slate-500">Seluruh santri seluruh kelas (14 hari terakhir)</p>
             </div>
-            <span className="ui-badge ui-badge-slate shrink-0">Minggu Ini</span>
+            <span className="ui-badge ui-badge-emerald shrink-0">14 Hari</span>
           </div>
 
-          <div className="flex h-52 items-end justify-between gap-2 px-1 pt-4 sm:gap-3">
-            {weeklyAttendanceData.map(item => (
-              <div key={item.day} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
-                <span className={`text-[11px] font-bold tabular-nums transition-opacity ${item.active ? 'text-emerald-700 opacity-100' : 'text-slate-500 opacity-0 group-hover:opacity-100'}`}>
-                  {item.pct}%
-                </span>
-
-                <div className="flex h-full w-full max-w-[36px] items-end overflow-hidden rounded-full bg-slate-100 p-1">
-                  <div
-                    style={{ height: `${item.pct}%` }}
-                    className={`w-full rounded-full transition-all duration-700 ease-out ${item.active ? 'bg-emerald-600' : 'bg-emerald-300 group-hover:bg-emerald-400'}`}
-                  />
-                </div>
-
-                <span className={`mt-1 text-xs ${item.active ? 'font-bold text-emerald-800' : 'font-medium text-slate-500'}`}>
-                  {item.day}
-                </span>
+          {loadingCharts ? (
+            <div className="h-52 flex items-center justify-center text-xs text-slate-400">Memuat grafik trend 14 hari...</div>
+          ) : twoWeekTrend.every(d => d.total === 0) ? (
+            <div className="flex flex-col items-center justify-center py-10 px-4 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 gap-2">
+              <p className="text-sm font-bold text-slate-700">Belum ada presensi KBM dalam 14 hari terakhir</p>
+              <p className="text-xs text-slate-600 max-w-xs">Grafik trend otomatis terisi saat presensi KBM diinput.</p>
+              <Link to="/absensi" className="mt-1 inline-flex items-center gap-1.5 text-xs font-bold text-emerald-800 hover:text-emerald-950 underline">
+                Buka Absensi KBM Kelas
+                <ChevronRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          ) : (
+            <div className="overflow-x-auto pb-1">
+              <div className="flex h-52 min-w-[420px] items-end justify-between gap-1.5 px-1 pt-4">
+                {twoWeekTrend.map(item => {
+                  const isToday = item.tgl === todayStr;
+                  const barTone = item.total === 0
+                    ? 'bg-slate-200'
+                    : item.pct >= 85
+                    ? (isToday ? 'bg-emerald-600' : 'bg-emerald-400 group-hover:bg-emerald-500')
+                    : item.pct >= 75
+                    ? 'bg-amber-400 group-hover:bg-amber-500'
+                    : 'bg-rose-400 group-hover:bg-rose-500';
+                  return (
+                    <div
+                      key={item.tgl}
+                      title={`${formatDateShortID(item.tgl)}: ${item.pct}% (H:${item.hadir}, T:${item.terlambat}, S:${item.sakit}, I:${item.izin}, A:${item.alpha})`}
+                      className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                    >
+                      <span className={`text-[9.5px] font-bold tabular-nums ${isToday ? 'text-emerald-800' : 'text-slate-500'}`}>
+                        {item.total > 0 ? `${item.pct}%` : '-'}
+                      </span>
+                      <div className="flex h-full w-full max-w-[26px] items-end overflow-hidden rounded-full bg-slate-100 p-0.5">
+                        <div
+                          style={{ height: `${item.total > 0 ? Math.max(item.pct, 6) : 0}%` }}
+                          className={`w-full rounded-full transition-all duration-700 ease-out ${barTone}`}
+                        />
+                      </div>
+                      <span className={`text-[9.5px] tabular-nums ${isToday ? 'font-black text-emerald-800' : 'font-medium text-slate-500'}`}>
+                        {item.label}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* Komposisi Kehadiran */}
@@ -502,6 +620,59 @@ export default function DashboardSantriva({ userProfile }: Props) {
           </div>
         </div>
 
+      </div>
+
+      {/* ========================================================= */}
+      {/* GRAFIK KEHADIRAN PER KELAS (14 HARI TERAKHIR - ITEM #28)  */}
+      {/* ========================================================= */}
+      <div className="ui-card space-y-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Grafik Kehadiran Per Kelas</h3>
+            <p className="mt-0.5 text-xs text-slate-500">Perbandingan persentase kehadiran KBM setiap kelas (14 hari terakhir)</p>
+          </div>
+          <Link
+            to="/absensi"
+            className="flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 hover:text-emerald-800"
+          >
+            Buka Rekap KBM
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        {loadingCharts ? (
+          <div className="py-8 text-center text-xs text-slate-400">Memuat grafik kehadiran per kelas...</div>
+        ) : classAttendanceStats.length === 0 ? (
+          <div className="py-8 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500">
+            Belum ada data absensi per kelas dalam 14 hari terakhir.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {classAttendanceStats.map(cls => {
+              const barColor =
+                cls.pct >= 85 ? 'bg-emerald-600' : cls.pct >= 75 ? 'bg-amber-500' : 'bg-rose-500';
+              const textColor =
+                cls.pct >= 85 ? 'text-emerald-800' : cls.pct >= 75 ? 'text-amber-800' : 'text-rose-700';
+              return (
+                <div key={cls.kelas} className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-slate-800 truncate">{cls.kelas}</span>
+                    <span className={`font-black tabular-nums ${textColor}`}>{cls.pct}%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div
+                      style={{ width: `${cls.pct}%` }}
+                      className={`h-full rounded-full transition-all duration-700 ${barColor}`}
+                    />
+                  </div>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    {cls.hadir} dari {cls.total} jam tercatat hadir/terlambat
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* ========================================================= */}

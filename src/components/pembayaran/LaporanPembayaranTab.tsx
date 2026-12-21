@@ -4,31 +4,17 @@ import { Search, Filter, Calendar, Wallet, FileText, Download, X } from 'lucide-
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { IconButton } from '../common/IconButton';
-import { formatSingleTagLabel } from '../../services/labelService';
-
-const customOrder = [
-  "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
-  "Kelas 8", "Kelas 8 PUTRA", "Kelas 8 PUTRI",
-  "Kelas 9", "Kelas 9 PUTRA", "Kelas 9 PUTRI",
-  "Kelas 10", "Kelas 10 PUTRA", "Kelas 10 PUTRI",
-  "Kelas 11", "Kelas 11 PUTRA", "Kelas 11 PUTRI",
-  "Kelas 12", "Kelas 12 PUTRA", "Kelas 12 PUTRI"
-];
-
-const sortLabels = (labelsArray: string[]) => {
-  return [...labelsArray].sort((a, b) => {
-    const indexA = customOrder.indexOf(a);
-    const indexB = customOrder.indexOf(b);
-    if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-    if (indexA !== -1) return -1;
-    if (indexB !== -1) return 1;
-    return a.localeCompare(b);
-  });
-};
+import { IndoDateInput } from '../common/IndoDateInput';
+import {
+  parseActiveTags,
+  sortLabels,
+  isSantriEligibleForPembayaran
+} from '../../services/labelService';
+import { sanitizeSpreadsheetCell } from '../../utils/security';
 
 export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantri?: (name: string) => void }) {
-  const [bills, setBills] = useState<any[]>([]);
-  const [labels, setLabels] = useState<string[]>([]);
+  const [allBills, setAllBills] = useState<any[]>([]);
+  const [labelRevision, setLabelRevision] = useState(0);
   const [loading, setLoading] = useState(true);
 
   // Default tanggal: Awal bulan ini sampai hari ini
@@ -41,23 +27,27 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
   const [searchQuery, setSearchQuery] = useState('');
 
   const parseTags = (tagString?: string): string[] => {
-    return (tagString || '').split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
+    return parseActiveTags(tagString);
   };
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const { data, error } = await bayarSupabase
-        .from('bills')
-        .select('*, santri(name, tag)')
-        .gt('paid_amount', 0);
+      const pageSize = 1000;
+      const fetched: any[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await bayarSupabase
+          .from('bills')
+          .select('*, santri(name, tag)')
+          .range(from, from + pageSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        fetched.push(...data);
+        if (data.length < pageSize) break;
+      }
 
-      if (error) throw error;
-
-      setBills(data || []);
-
-      const uniqueLabels = sortLabels([...new Set((data || []).flatMap((b: any) => parseTags(b.santri?.tag)))]);
-      setLabels(uniqueLabels);
+      setAllBills(fetched);
+      setLabelRevision(v => v + 1);
     } catch (error) {
       console.error('Error fetching data:', error);
       alert('Gagal memuat data laporan pembayaran.');
@@ -68,7 +58,46 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
 
   useEffect(() => {
     fetchData();
+
+    const handleLabelsUpdated = () => {
+      setLabelRevision(v => v + 1);
+      fetchData();
+    };
+    window.addEventListener('santriva_labels_updated', handleLabelsUpdated);
+    return () => {
+      window.removeEventListener('santriva_labels_updated', handleLabelsUpdated);
+    };
   }, []);
+
+  const unpaidBySantriId = useMemo(() => {
+    const map = new Map<string, number>();
+    allBills.forEach(b => {
+      const sisa = Math.max(0, Number(b.amount || 0) - Number(b.paid_amount || 0));
+      if (sisa > 0 && b.santri_id) {
+        map.set(b.santri_id, (map.get(b.santri_id) || 0) + sisa);
+      }
+    });
+    return map;
+  }, [allBills]);
+
+  const bills = useMemo(() => {
+    void labelRevision;
+    return allBills.filter(b =>
+      Number(b.paid_amount || 0) > 0 &&
+      isSantriEligibleForPembayaran(b.santri?.tag, unpaidBySantriId.get(b.santri_id) || 0)
+    );
+  }, [allBills, unpaidBySantriId, labelRevision]);
+
+  const labels = useMemo(() => {
+    void labelRevision;
+    return sortLabels([...new Set(bills.flatMap((b: any) => parseActiveTags(b.santri?.tag)))]);
+  }, [bills, labelRevision]);
+
+  useEffect(() => {
+    if (selectedLabel !== 'Semua' && !labels.includes(selectedLabel)) {
+      setSelectedLabel('Semua');
+    }
+  }, [labels, selectedLabel]);
 
   const handleExportData = async () => {
     if (filteredData.length === 0) return alert('Tidak ada data laporan untuk diekspor.');
@@ -99,9 +128,9 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
         const dateVal = b.updated_at || b.created_at;
         worksheet.addRow({
           date: new Date(dateVal).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' }),
-          name: b.santri?.name || 'Anonim',
-          tag: b.santri?.tag || '-',
-          title: b.title,
+          name: sanitizeSpreadsheetCell(b.santri?.name || 'Anonim'),
+          tag: sanitizeSpreadsheetCell(parseTags(b.santri?.tag).join(', ') || '-'),
+          title: sanitizeSpreadsheetCell(b.title || ''),
           amount: b.amount,
           paid: b.paid_amount
         });
@@ -231,11 +260,11 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
             <label className="ui-label">Dari Tanggal</label>
             <div className="flex items-center border border-slate-200 bg-white rounded-xl px-3 py-2.5 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/15 transition-all">
               <Calendar className="text-slate-400 mr-2 shrink-0" size={16} />
-              <input 
-                type="date" 
-                value={startDate} 
-                onChange={e => setStartDate(e.target.value)} 
-                className="w-full outline-none bg-transparent text-sm font-medium text-slate-700" 
+              <IndoDateInput
+                value={startDate}
+                onChange={e => setStartDate(e.target.value)}
+                wrapperClassName="w-full"
+                className="w-full outline-none bg-transparent text-sm font-medium text-slate-700"
               />
             </div>
           </div>
@@ -244,11 +273,11 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
             <label className="ui-label">Sampai Tanggal</label>
             <div className="flex items-center border border-slate-200 bg-white rounded-xl px-3 py-2.5 focus-within:border-emerald-500 focus-within:ring-4 focus-within:ring-emerald-500/15 transition-all">
               <Calendar className="text-slate-400 mr-2 shrink-0" size={16} />
-              <input 
-                type="date" 
-                value={endDate} 
-                onChange={e => setEndDate(e.target.value)} 
-                className="w-full outline-none bg-transparent text-sm font-medium text-slate-700" 
+              <IndoDateInput
+                value={endDate}
+                onChange={e => setEndDate(e.target.value)}
+                wrapperClassName="w-full"
+                className="w-full outline-none bg-transparent text-sm font-medium text-slate-700"
               />
             </div>
           </div>
@@ -355,7 +384,7 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
                             {bill.santri?.name || 'Anonim'}
                           </div>
                           <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
-                            {bill.santri?.tag || '-'}
+                            {parseTags(bill.santri?.tag).join(', ') || 'Tanpa Label'}
                           </div>
                         </td>
                         <td className="px-6 py-4">
@@ -393,7 +422,7 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
                           {bill.santri?.name || 'Anonim'}
                         </div>
                         <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
-                          {bill.santri?.tag || '-'}
+                          {parseTags(bill.santri?.tag).join(', ') || 'Tanpa Label'}
                         </div>
                       </div>
                       <div className="text-right shrink-0">

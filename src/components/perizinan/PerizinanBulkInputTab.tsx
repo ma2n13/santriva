@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Trash2, PlusCircle, CheckCircle, Users } from 'lucide-react';
 import { format } from 'date-fns';
 import { IconButton } from '../common/IconButton';
+import { IndoDateInput } from '../common/IndoDateInput';
 import { isSantriStatusActive } from '../../utils/statusFormat';
 import type { PerizinanStudent } from '../../hooks/usePerizinanData';
 
@@ -151,8 +152,7 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
                 <span>Tgl Pulang Seragam</span>
               </label>
               {bulkIsSameTglPulang && (
-                <input
-                  type="date"
+                <IndoDateInput
                   value={bulkGlobalTglPulang}
                   onChange={(e) => setBulkGlobalTglPulang(e.target.value)}
                   className="ui-input py-2"
@@ -172,8 +172,7 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
                 <span>Rencana Balik Seragam</span>
               </label>
               {bulkIsSameTglKembali && (
-                <input
-                  type="date"
+                <IndoDateInput
                   value={bulkGlobalTglKembali}
                   onChange={(e) => setBulkGlobalTglKembali(e.target.value)}
                   className="ui-input py-2"
@@ -278,12 +277,11 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
                       <label className="text-xs font-bold text-slate-500 md:hidden block mb-0.5">
                         Tgl Pulang
                       </label>
-                      <input
-                        type="date"
+                      <IndoDateInput
                         title="Tgl Pulang"
                         value={row.tglPulang}
                         onChange={(e) => handleBulkRowChange(row.id, 'tglPulang', e.target.value)}
-                        className="ui-input py-2 text-xs"
+                        className="ui-input py-2 text-xs w-[112px]"
                       />
                     </div>
                   )}
@@ -293,12 +291,11 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
                       <label className="text-xs font-bold text-slate-500 md:hidden block mb-0.5">
                         Rencana Balik
                       </label>
-                      <input
-                        type="date"
+                      <IndoDateInput
                         title="Rencana Balik"
                         value={row.tglKembali}
                         onChange={(e) => handleBulkRowChange(row.id, 'tglKembali', e.target.value)}
-                        className="ui-input py-2 text-xs"
+                        className="ui-input py-2 text-xs w-[112px]"
                       />
                     </div>
                   )}

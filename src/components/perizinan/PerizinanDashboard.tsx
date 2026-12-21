@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Home, Activity, Edit2, Users,
-  CheckCircle, AlertCircle, Info, RefreshCw, Download, LogOut
+  RefreshCw, Download, LogOut
 } from 'lucide-react';
-import { format, parseISO, isWithinInterval } from 'date-fns';
+import { format, parseISO, isWithinInterval, isValid } from 'date-fns';
 import { usePerizinanData, type PerizinanLog } from '../../hooks/usePerizinanData';
 import { PerizinanDashboardTab } from './PerizinanDashboardTab';
 import { PerizinanTimelineTab } from './PerizinanTimelineTab';
@@ -11,6 +11,7 @@ import { PerizinanInputTab } from './PerizinanInputTab';
 import { PerizinanBulkInputTab } from './PerizinanBulkInputTab';
 import { PerizinanHistoryModal } from './PerizinanHistoryModal';
 import { IconButton } from '../common/IconButton';
+import { showToast } from '../common/Toast';
 import { formatSantriName } from '../../utils/nameFormat';
 import {
   SANTRI_TAG_GROUPS,
@@ -18,40 +19,8 @@ import {
   type SantriTagGroupKey
 } from '../../utils/santriTagGroups';
 
-const ToastNotification: React.FC<{ message: string; type: 'success' | 'error' | 'info'; onClose: () => void }> = React.memo(({ message, type, onClose }) => {
-  useEffect(() => {
-    const timer = setTimeout(onClose, 3500);
-    return () => clearTimeout(timer);
-  }, [onClose]);
-
-  const styles =
-    type === 'success'
-      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-      : type === 'error'
-      ? 'bg-rose-50 text-rose-800 border-rose-200'
-      : 'bg-slate-800 text-white border-slate-700';
-
-  return (
-    <div
-      className={`fixed top-6 left-1/2 -translate-x-1/2 z-[150] px-5 py-3 rounded-2xl shadow-pop border flex items-center gap-3 animate-in fade-in slide-in-from-top-4 w-fit max-w-[90vw] ${styles}`}
-      role="status"
-    >
-      <div className="shrink-0">
-        {type === 'success' ? (
-          <CheckCircle size={18} className="text-emerald-700" />
-        ) : type === 'error' ? (
-          <AlertCircle size={18} className="text-rose-600" />
-        ) : (
-          <Info size={18} />
-        )}
-      </div>
-      <span className="text-xs sm:text-sm font-bold">{message}</span>
-    </div>
-  );
-});
-
 export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfile: santrivaUser }) => {
-  const [activeSection, setActiveSection] = useState<SantriTagGroupKey>('putra');
+  const [activeSection, setActiveSection] = useState<'semua' | SantriTagGroupKey>('semua');
   const [activeTab, setActiveTab] = useState<'dashboard' | 'timeline' | 'input' | 'bulk_input'>('dashboard');
   const [timelineDaysLimit, setTimelineDaysLimit] = useState(7);
   const [timelineSearchTerm, setTimelineSearchTerm] = useState('');
@@ -85,6 +54,15 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
     handleSaveBulk,
     getStudentHistoryTimeline
   } = usePerizinanData(santrivaUser);
+
+  // Salurkan notifikasi Perizinan ke ToastHost global agar konsisten & bebas bentrok z-index
+  useEffect(() => {
+    if (toasts.length === 0) return;
+    toasts.forEach(t => {
+      showToast(t.message, t.type);
+      removeToast(t.id);
+    });
+  }, [toasts, removeToast]);
 
   // Lookup tag kelas/asrama santri berdasarkan nama untuk membagi 3 bagian utama
   const resolvedTagLookup = useMemo(() => {
@@ -124,46 +102,53 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
     logs.forEach(log => {
       const key = formatSantriName(log.studentName || '').trim().toLowerCase();
       const meta = resolvedTagLookup[key];
-      SANTRI_TAG_GROUPS.forEach(g => {
-        if (doesSantriMatchTagGroup(meta, g.key)) {
-          grouped[g.key].push(log);
-        }
-      });
+      const matchedGroups = SANTRI_TAG_GROUPS.filter(g => doesSantriMatchTagGroup(meta, g.key));
+      if (matchedGroups.length > 0) {
+        matchedGroups.forEach(g => grouped[g.key].push(log));
+      } else {
+        // Pastikan log dari catatan-kepulangan tanpa tag Supabase tetap tampil (tidak hilang)
+        grouped.putra.push(log);
+      }
     });
     return grouped;
   }, [logs, resolvedTagLookup]);
 
   // Jumlah santri yang sedang berizin pulang pada tanggal terpilih per bagian utama (untuk badge bagian)
   const homecomingCountsBySection = useMemo(() => {
-    const checkDate = startDate ? parseISO(startDate) : new Date();
+    const rawCheck = startDate ? parseISO(startDate) : new Date();
+    const checkDate = isValid(rawCheck) ? rawCheck : new Date();
     const isHomeOnDate = (log: PerizinanLog) => {
-      try {
-        const start = parseISO(log.startDate);
-        const end = parseISO(log.endDate);
-        const isRange = isWithinInterval(checkDate, { start, end });
-        const isLate = checkDate > end && !log.actualReturnDate;
-        if (log.actualReturnDate) {
-          const actual = parseISO(log.actualReturnDate);
-          return checkDate >= start && checkDate < actual;
-        }
-        return isRange || isLate;
-      } catch {
-        return false;
+      if (!log.startDate) return false;
+      const start = parseISO(log.startDate);
+      if (!isValid(start)) return false;
+
+      if (log.actualReturnDate) {
+        const actual = parseISO(log.actualReturnDate);
+        return isValid(actual) && checkDate >= start && checkDate < actual;
       }
+
+      if (!log.endDate) return checkDate >= start;
+      const end = parseISO(log.endDate);
+      if (!isValid(end)) return checkDate >= start;
+
+      return isWithinInterval(checkDate, { start, end }) || checkDate > end;
     };
 
     return {
+      semua: logs.filter(isHomeOnDate).length,
       putra: logsBySection.putra.filter(isHomeOnDate).length,
       putri_lor: logsBySection.putri_lor.filter(isHomeOnDate).length,
       putri_kidul: logsBySection.putri_kidul.filter(isHomeOnDate).length
     };
-  }, [logsBySection, startDate]);
+  }, [logs, logsBySection, startDate]);
 
-  const activeSectionDef = SANTRI_TAG_GROUPS.find(g => g.key === activeSection) || SANTRI_TAG_GROUPS[0];
-  const sectionStudents = studentsBySection[activeSection];
-  const sectionLogs = logsBySection[activeSection];
+  const activeSectionDef = activeSection === 'semua'
+    ? { key: 'semua', label: 'Semua Bagian (Sinkron catatan-kepulangan)', description: 'Menampilkan seluruh data kepulangan yang tersinkronisasi 100% dengan catatan-kepulangan' }
+    : (SANTRI_TAG_GROUPS.find(g => g.key === activeSection) || SANTRI_TAG_GROUPS[0]);
+  const sectionStudents = activeSection === 'semua' ? students : studentsBySection[activeSection];
+  const sectionLogs = activeSection === 'semua' ? logs : logsBySection[activeSection];
 
-  const handleChangeSection = (nextSection: SantriTagGroupKey) => {
+  const handleChangeSection = (nextSection: 'semua' | SantriTagGroupKey) => {
     setActiveSection(nextSection);
     setTimelineDaysLimit(7);
     setEditModeId(null);
@@ -194,18 +179,6 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
 
   return (
     <div className="page-enter w-full bg-white shadow-card rounded-3xl border border-slate-200/80 p-4 sm:p-6 min-h-[calc(100vh-6rem)] relative">
-      
-      {/* Toast Popups */}
-      {toasts.map(t => (
-        <ToastNotification
-          key={t.id}
-          message={t.message}
-          type={t.type}
-          onClose={() => removeToast(t.id)}
-        />
-      ))}
-
-
 
       {/* HEADER UTAMA MODUL PERIZINAN */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-5 gap-4 border-b border-slate-100 pb-5">
@@ -250,12 +223,48 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
         </div>
       </div>
 
-      {/* 3 BAGIAN UTAMA: PUTRA, PUTRI LOR (BANAT PUSAT), PUTRI KIDUL */}
+      {/* 4 PILIHAN BAGIAN: SEMUA BAGIAN + PUTRA, PUTRI LOR, PUTRI KIDUL */}
       <div
         role="tablist"
         aria-label="Bagian Utama Perizinan Pulang Santri"
-        className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mb-5"
+        className="grid grid-cols-2 lg:grid-cols-4 gap-2 mb-5"
       >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'semua'}
+          title="Semua Bagian — Data 100% sama dengan aplikasi catatan-kepulangan"
+          onClick={() => handleChangeSection('semua')}
+          className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
+            activeSection === 'semua'
+              ? 'bg-gradient-to-r from-emerald-800 to-emerald-700 text-white border-emerald-800 shadow-md'
+              : 'bg-slate-50 hover:bg-emerald-50/60 text-slate-700 border-slate-200 hover:border-emerald-300'
+          }`}
+        >
+          <div className="min-w-0">
+            <span className="block text-xs sm:text-sm font-extrabold truncate">
+              Semua Bagian
+            </span>
+            <span
+              className={`block text-[10px] font-semibold mt-0.5 ${
+                activeSection === 'semua' ? 'text-emerald-100' : 'text-slate-500'
+              }`}
+            >
+              {logs.length} riwayat &bull; {students.length} santri
+            </span>
+          </div>
+          <span
+            className={`px-2 py-0.5 rounded-full text-xs font-black shrink-0 ${
+              activeSection === 'semua'
+                ? 'bg-amber-400 text-emerald-950'
+                : 'bg-white text-emerald-800 border border-slate-200'
+            }`}
+            title={`${homecomingCountsBySection.semua} santri pulang pada tanggal terpilih`}
+          >
+            {homecomingCountsBySection.semua}
+          </span>
+        </button>
+
         {SANTRI_TAG_GROUPS.map(group => {
           const isSelected = activeSection === group.key;
           const activeHomeCount = homecomingCountsBySection[group.key];
@@ -268,7 +277,7 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
               aria-selected={isSelected}
               title={group.description}
               onClick={() => handleChangeSection(group.key)}
-              className={`flex items-center justify-between gap-2 px-4 py-3 rounded-2xl border text-left transition-all cursor-pointer ${
+              className={`flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 isSelected
                   ? 'bg-gradient-to-r from-emerald-800 to-emerald-700 text-white border-emerald-800 shadow-md'
                   : 'bg-slate-50 hover:bg-emerald-50/60 text-slate-700 border-slate-200 hover:border-emerald-300'
@@ -287,7 +296,7 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
                 </span>
               </div>
               <span
-                className={`px-2.5 py-1 rounded-full text-xs font-black shrink-0 ${
+                className={`px-2 py-0.5 rounded-full text-xs font-black shrink-0 ${
                   isSelected
                     ? 'bg-amber-400 text-emerald-950'
                     : 'bg-white text-emerald-800 border border-slate-200'

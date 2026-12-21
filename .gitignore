@@ -35,3 +35,6 @@ dist-ssr
 database/backups/
 *.xlsx
 *.xls
+
+# Cache PowerShell Windows
+Microsoft/

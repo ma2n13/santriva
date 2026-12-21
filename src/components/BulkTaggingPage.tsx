@@ -114,7 +114,7 @@ function formatSingleTag(raw: string): string {
     if (!rest) return 'Kelas';
     return 'Kelas ' + rest.toUpperCase();
   }
-  const formatted = s.replace(/(?:^|[\s\-/()\[\]])(['`’]?[a-z])/gi, match => match.toUpperCase());
+  const formatted = s.replace(/(?:^|[\s\-/()[\]])(['`’]?[a-z])/gi, match => match.toUpperCase());
   return formatted.replace(/\(banat pusat\)/gi, '(Banat Pusat)');
 }
 
@@ -915,7 +915,7 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
 
       // 2. Sinkronkan ke bayarSupabase jika santri ada di database pembayaran
       if (bayarRec) {
-        const bayarTagString = asramaString || 'Tanpa Label';
+        const bayarTagString = asramaString;
         try {
           await bayarSupabase.from('santri').update({ tag: bayarTagString }).eq('id', bayarRec.id);
         } catch (bErr) {
@@ -930,7 +930,7 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
         )
       );
       if (bayarRec) {
-        const bayarTagString = asramaString || 'Tanpa Label';
+        const bayarTagString = asramaString;
         setBayarSantri(prev =>
           prev.map(b => (b.id === bayarRec.id ? { ...b, tag: bayarTagString } : b))
         );

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertTriangle, XCircle, Info, X } from 'lucide-react';
 
 type ToastKind = 'success' | 'error' | 'warning' | 'info';
@@ -59,16 +59,33 @@ const STYLE: Record<ToastKind, { box: string; icon: React.ReactNode; title: stri
 
 export function ToastHost() {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const timersRef = useRef<Map<number, number>>(new Map());
+
+  const dismissToast = (id: number) => {
+    const tId = timersRef.current.get(id);
+    if (tId !== undefined) {
+      window.clearTimeout(tId);
+      timersRef.current.delete(id);
+    }
+    setItems(prev => prev.filter(x => x.id !== id));
+  };
 
   useEffect(() => {
+    const timers = timersRef.current;
     const onToast = (t: ToastItem) => {
       setItems(prev => [...prev.slice(-3), t]);
       const ms = Math.min(9000, 3500 + t.message.length * 35);
-      window.setTimeout(() => setItems(prev => prev.filter(x => x.id !== t.id)), ms);
+      const timerId = window.setTimeout(() => {
+        timers.delete(t.id);
+        setItems(prev => prev.filter(x => x.id !== t.id));
+      }, ms);
+      timers.set(t.id, timerId);
     };
     listeners.add(onToast);
     return () => {
       listeners.delete(onToast);
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
     };
   }, []);
 
@@ -91,8 +108,8 @@ export function ToastHost() {
             </div>
             <button
               type="button"
-              onClick={() => setItems(prev => prev.filter(x => x.id !== t.id))}
-              className="shrink-0 rounded-lg p-1 opacity-60 transition hover:bg-black/5 hover:opacity-100"
+              onClick={() => dismissToast(t.id)}
+              className="shrink-0 rounded-lg p-2 sm:p-1 opacity-70 transition hover:bg-black/5 hover:opacity-100"
               title="Tutup notifikasi"
               aria-label="Tutup notifikasi"
             >

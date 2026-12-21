@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, FileSpreadsheet, Printer, Trash2, Calendar, 
 import { IconButton } from '../common/IconButton';
 import { exportAttendanceToExcel, exportAttendanceToPrint } from '../../utils/exportAttendance';
 import { formatSantriName } from '../../utils/nameFormat';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 const INDO_DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
@@ -103,6 +104,8 @@ export const HistoryGrid = memo(function HistoryGrid({
       onDeleteAll(santriId, nama);
     }
   }, [onDeleteAll, santriId, nama]);
+
+  const { dialogProps: cellDialogProps } = useModalA11y(Boolean(activeCellModal), () => setActiveCellModal(null));
 
   return (
     <div className="bg-white rounded-xl overflow-hidden border border-gray-200 shadow-sm select-none">
@@ -242,22 +245,25 @@ export const HistoryGrid = memo(function HistoryGrid({
 
       {/* MODAL DETAIL PELANGGARAN KETIKA SEL DIKLIK */}
       {activeCellModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl shadow-xl border border-gray-100 max-w-sm w-full p-5 space-y-4 animate-scale-in">
-            <div className="flex items-start justify-between border-b pb-3">
+        <div {...cellDialogProps} aria-label="Detail Pelanggaran" className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setActiveCellModal(null)}>
+          <div className="bg-white rounded-2xl shadow-xl border border-gray-100 max-w-sm w-full max-h-[90dvh] flex flex-col overflow-hidden animate-scale-in" onClick={e => e.stopPropagation()}>
+            <div className="flex items-start justify-between p-5 pb-3 border-b shrink-0">
               <div>
                 <h4 className="font-extrabold text-base text-gray-900">Detail Pelanggaran</h4>
-                <p className="text-xs text-gray-500 font-medium">{nama}</p>
+                <p className="text-xs text-slate-600 font-medium">{nama}</p>
               </div>
               <button
+                type="button"
                 onClick={() => setActiveCellModal(null)}
-                className="text-gray-400 hover:text-gray-600 font-bold p-1 rounded-lg"
+                title="Tutup detail pelanggaran"
+                aria-label="Tutup detail pelanggaran"
+                className="text-slate-500 hover:text-slate-800 font-bold p-2 rounded-lg hover:bg-slate-100"
               >
                 ✕
               </button>
             </div>
 
-            <div className="space-y-2.5 text-xs">
+            <div className="p-5 pt-4 overflow-y-auto flex-1 space-y-2.5 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-gray-100">
                 <span className="text-gray-500 font-medium">Kegiatan:</span>
                 <span className="font-bold text-gray-800">{activeCellModal.master_jenis?.nama || 'Umum'}</span>

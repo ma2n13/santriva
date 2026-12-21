@@ -6,9 +6,25 @@ import {
   UserPlus, UserMinus, Users, CheckCircle2, Loader2, ArrowRightLeft, Tag
 } from 'lucide-react';
 import { IconButton } from './IconButton';
-import { formatSantriName } from '../../utils/nameFormat';
+import { formatSantriName, normalizeName } from '../../utils/nameFormat';
+import { generateKodeUnik, isStandardKodeUnik } from '../../utils/kodeUnik';
 import { useDraggableModal } from '../../hooks/useDraggableModal';
-import { formatSingleTagLabel } from '../../services/labelService';
+import {
+  CUSTOM_CLASS_ORDER,
+  sortLabels,
+  formatSingleTagLabel,
+  normalizeKelasLabel,
+  parseActiveTags,
+  mergeActiveTags,
+  isLabelActive,
+  getStoredCustomLabels,
+  saveStoredCustomLabels,
+  markLabelDeleted,
+  unmarkLabelDeleted,
+  dispatchLabelsUpdated
+} from '../../services/labelService';
+import { parseTagToKelasAndAsrama, cleanPhoneNumber } from '../../services/santriSyncService';
+import { quotePostgrestValue } from '../../utils/security';
 
 interface LabelManagementModalProps {
   isOpen: boolean;
@@ -18,88 +34,24 @@ interface LabelManagementModalProps {
 
 interface SantriItem {
   id: string;
+  supabaseId?: string | null;
+  bayarId?: string | null;
   name: string;
   tag: string;
+  kelas?: string | null;
+  asrama?: string | null;
   phone?: string | null;
   kode_unik?: string | null;
-}
-
-const customOrder = [
-  "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
-  "Kelas 8", "Kelas 8 PUTRA", "Kelas 8 PUTRI",
-  "Kelas 9", "Kelas 9 PUTRA", "Kelas 9 PUTRI",
-  "Kelas 10", "Kelas 10 PUTRA", "Kelas 10 PUTRI",
-  "Kelas 11", "Kelas 11 PUTRA", "Kelas 11 PUTRI",
-  "Kelas 12", "Kelas 12 PUTRA", "Kelas 12 PUTRI"
-];
-
-function sortLabels(arr: string[]): string[] {
-  return [...arr].sort((a, b) => {
-    const indexA = customOrder.indexOf(a);
-    const indexB = customOrder.indexOf(b);
-    if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-    if (indexA !== -1) return -1;
-    if (indexB !== -1) return 1;
-    return a.localeCompare(b, 'id');
-  });
+  jenis_kelamin?: string | null;
 }
 
 function parseTags(tagString?: string | null): string[] {
-  if (!tagString) return [];
-  return tagString
-    .split(',')
-    .map(t => formatSingleTagLabel(t))
-    .filter(Boolean);
+  return parseActiveTags(tagString);
 }
 
-function isTagNotDeleted(tag?: string | null): boolean {
-  if (!tag) return false;
-  const norm = tag.toLowerCase().trim();
-  const compact = norm.replace(/\s+/g, '');
-  // Pembersihan otomatis label uji coba / rusak
-  if (norm.includes('smp 06') && norm.includes('bhakti')) return false;
-  try {
-    const deleted: string[] = JSON.parse(localStorage.getItem('santriva_deleted_labels') || '[]');
-    return !deleted.some(d => {
-      const dNorm = d.toLowerCase().trim();
-      return dNorm === norm || dNorm.replace(/\s+/g, '') === compact;
-    });
-  } catch {
-    return true;
-  }
-}
-
-function getStoredCustomLabels(): string[] {
-  try {
-    const raw: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
-    let migrated = false;
-    const cleaned = raw
-      .map(item => {
-        const formatted = formatSingleTagLabel(item);
-        if (formatted !== item) migrated = true;
-        return formatted;
-      })
-      .filter(Boolean)
-      .filter(isTagNotDeleted);
-    const unique = Array.from(new Set(cleaned));
-    if (migrated || unique.length !== raw.length) {
-      localStorage.setItem('santriva_custom_labels', JSON.stringify(unique));
-    }
-    return unique;
-  } catch {
-    return [];
-  }
-}
-
-function saveStoredCustomLabels(labels: string[]) {
-  try {
-    const cleaned = Array.from(
-      new Set(labels.map(formatSingleTagLabel).filter(Boolean).filter(isTagNotDeleted))
-    );
-    localStorage.setItem('santriva_custom_labels', JSON.stringify(cleaned));
-  } catch {
-    // ignore
-  }
+function hasTagIgnoreCase(tags: string[], target: string): boolean {
+  const norm = target.toLowerCase().trim();
+  return tags.some(t => t.toLowerCase().trim() === norm);
 }
 
 export default function LabelManagementModal({
@@ -155,37 +107,189 @@ export default function LabelManagementModal({
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // 1. Fetch seluruh santri & bangun daftar label unik
+  // Helper terpadu: simpan daftar tag baru untuk 1 santri ke Buku Induk (supabase) DAN Pembayaran (bayarSupabase)
+  const persistSantriTags = useCallback(async (item: SantriItem, rawNextTags: string[]) => {
+    const seen = new Set<string>();
+    const cleanTags: string[] = [];
+    for (const t of rawNextTags) {
+      const formatted = formatSingleTagLabel(t);
+      if (!formatted || !isLabelActive(formatted)) continue;
+      const norm = formatted.toLowerCase();
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        cleanTags.push(formatted);
+      }
+    }
+
+    const tagString = cleanTags.join(', ');
+
+    // Tentukan kolom `kelas` di Buku Induk:
+    // 1. Jika ada tag tingkat kelas (Kelas 7–12 PUTRA/PUTRI), pakai hasil normalisasi pedoman.
+    // 2. Jika tidak, namun kelas lama (mis. Alumni 2026) masih ada di cleanTags, pertahankan; jika tidak, kosongkan (null).
+    const parsed = parseTagToKelasAndAsrama(tagString, item.jenis_kelamin);
+    let nextKelas: string | null = parsed.kelas || null;
+    if (!nextKelas && item.kelas) {
+      const oldKelasNorm = normalizeKelasLabel(item.kelas);
+      if (oldKelasNorm && hasTagIgnoreCase(cleanTags, oldKelasNorm)) {
+        nextKelas = oldKelasNorm;
+      }
+    }
+
+    // 1. Perbarui Buku Induk (supabase.santri)
+    try {
+      const supabaseUpdate: Record<string, any> = {
+        asrama: tagString,
+        kelas: nextKelas
+      };
+      if (item.supabaseId) {
+        await supabase.from('santri').update(supabaseUpdate).eq('id', item.supabaseId);
+      } else {
+        const orParts = [
+          `id.eq.${quotePostgrestValue(item.id)}`,
+          item.kode_unik ? `kode_unik.eq.${quotePostgrestValue(item.kode_unik)}` : '',
+          item.name ? `nama_lengkap.ilike.${quotePostgrestValue(item.name)}` : ''
+        ].filter(Boolean);
+        if (orParts.length > 0) {
+          await supabase.from('santri').update(supabaseUpdate).or(orParts.join(','));
+        }
+      }
+    } catch (sbErr) {
+      console.warn('Gagal menyinkronkan tag ke Buku Induk:', sbErr);
+    }
+
+    // 2. Perbarui / daftarkan di Pembayaran (bayarSupabase.santri)
+    try {
+      if (item.bayarId) {
+        await bayarSupabase
+          .from('santri')
+          .update({ tag: tagString })
+          .eq('id', item.bayarId);
+      } else if (cleanTags.length > 0) {
+        await bayarSupabase.from('santri').upsert([
+          {
+            id: item.supabaseId || item.id,
+            name: formatSantriName(item.name),
+            tag: tagString,
+            phone: cleanPhoneNumber(item.phone) || '',
+            kode_unik: isStandardKodeUnik(item.kode_unik) ? item.kode_unik : generateKodeUnik()
+          }
+        ]);
+      }
+    } catch (bErr) {
+      console.warn('Gagal menyinkronkan tag ke Pembayaran:', bErr);
+    }
+  }, []);
+
+  // 1. Fetch & gabungkan seluruh santri dari Buku Induk (supabase) + Pembayaran (bayarSupabase)
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      // Ambil dari bayarSupabase santri
-      const { data: bSantri, error: bErr } = await bayarSupabase
-        .from('santri')
-        .select('id, name, tag, phone, kode_unik')
-        .order('name', { ascending: true });
+      const pageSize = 1000;
 
-      if (bErr) throw bErr;
-      const bList: SantriItem[] = (bSantri || []).map((s: any) => ({
-        id: s.id,
-        name: formatSantriName(s.name || ''),
-        tag: s.tag || '',
-        phone: s.phone || '',
-        kode_unik: s.kode_unik || ''
-      }));
+      // Ambil seluruh santri Buku Induk berpaginasi
+      const localRaw: any[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data: page, error: lErr } = await supabase
+          .from('santri')
+          .select('id, nama_lengkap, kelas, asrama, no_hp_wali, no_hp_santri, kode_unik, jenis_kelamin')
+          .order('nama_lengkap', { ascending: true })
+          .range(from, from + pageSize - 1);
+        if (lErr) throw lErr;
+        if (!page || page.length === 0) break;
+        localRaw.push(...page);
+        if (page.length < pageSize) break;
+      }
 
-      // Ambil juga kelas dan label asrama dari santri Buku Induk lokal
-      const { data: localSantri } = await supabase.from('santri').select('kelas, asrama');
-      const localClasses = (localSantri || []).map((s: any) => s.kelas).filter(Boolean).filter(isTagNotDeleted);
-      const localAsramaTags = (localSantri || []).flatMap((s: any) => parseTags(s.asrama)).filter(isTagNotDeleted);
+      // Ambil seluruh santri Pembayaran berpaginasi (opsional jika bayarSupabase tersedia)
+      const bRaw: any[] = [];
+      try {
+        for (let from = 0; ; from += pageSize) {
+          const { data: page, error: bErr } = await bayarSupabase
+            .from('santri')
+            .select('id, name, tag, phone, kode_unik')
+            .order('name', { ascending: true })
+            .range(from, from + pageSize - 1);
+          if (bErr) {
+            console.warn('Gagal mengambil santri bayarSupabase:', bErr.message);
+            break;
+          }
+          if (!page || page.length === 0) break;
+          bRaw.push(...page);
+          if (page.length < pageSize) break;
+        }
+      } catch (bFetchErr) {
+        console.warn('Info: bayarSupabase tidak merespons, memuat dari Buku Induk saja:', bFetchErr);
+      }
+
+      // Indeks bayarSupabase untuk pencocokan cepat dengan Buku Induk
+      const bayarById = new Map<string, any>();
+      const bayarByKode = new Map<string, any>();
+      const bayarByNormName = new Map<string, any>();
+      bRaw.forEach(b => {
+        if (b.id) bayarById.set(b.id, b);
+        if (b.kode_unik) bayarByKode.set(String(b.kode_unik).trim().toUpperCase(), b);
+        const norm = normalizeName(b.name || '');
+        if (norm && !bayarByNormName.has(norm)) bayarByNormName.set(norm, b);
+      });
+
+      const matchedBayarIds = new Set<string>();
+      const mergedList: SantriItem[] = [];
+
+      // Utamakan seluruh santri Buku Induk, lalu gabungkan labelnya dengan data bayarSupabase yang cocok
+      for (const s of localRaw) {
+        const normKode = s.kode_unik ? String(s.kode_unik).trim().toUpperCase() : '';
+        const normName = normalizeName(s.nama_lengkap || '');
+        const bMatch =
+          bayarById.get(s.id) ||
+          (normKode ? bayarByKode.get(normKode) : undefined) ||
+          (normName ? bayarByNormName.get(normName) : undefined);
+
+        if (bMatch?.id) matchedBayarIds.add(bMatch.id);
+
+        const kelasTag = normalizeKelasLabel(s.kelas);
+        const combinedTags = mergeActiveTags(s.asrama, kelasTag, bMatch?.tag);
+
+        mergedList.push({
+          id: s.id,
+          supabaseId: s.id,
+          bayarId: bMatch?.id || null,
+          name: formatSantriName(s.nama_lengkap || bMatch?.name || ''),
+          tag: combinedTags.join(', '),
+          kelas: s.kelas || null,
+          asrama: s.asrama || null,
+          phone: s.no_hp_wali || s.no_hp_santri || bMatch?.phone || '',
+          kode_unik: s.kode_unik || bMatch?.kode_unik || '',
+          jenis_kelamin: s.jenis_kelamin || null
+        });
+      }
+
+      // Tambahkan santri yang hanya ada di bayarSupabase (belum masuk Buku Induk)
+      for (const b of bRaw) {
+        if (b.id && matchedBayarIds.has(b.id)) continue;
+        const combinedTags = mergeActiveTags(b.tag);
+        mergedList.push({
+          id: b.id,
+          supabaseId: null,
+          bayarId: b.id,
+          name: formatSantriName(b.name || ''),
+          tag: combinedTags.join(', '),
+          kelas: null,
+          asrama: null,
+          phone: b.phone || '',
+          kode_unik: b.kode_unik || '',
+          jenis_kelamin: null
+        });
+      }
+
+      mergedList.sort((a, b) => a.name.localeCompare(b.name, 'id'));
 
       const customStored = getStoredCustomLabels();
-      const santriTags = bList.flatMap(s => parseTags(s.tag)).filter(isTagNotDeleted);
-      const combined = Array.from(new Set([...customOrder, ...localClasses, ...localAsramaTags, ...santriTags, ...customStored]))
-        .filter(isTagNotDeleted);
+      const santriTags = mergedList.flatMap(s => parseTags(s.tag)).filter(isLabelActive);
+      const combined = Array.from(new Set([...CUSTOM_CLASS_ORDER, ...santriTags, ...customStored]))
+        .filter(isLabelActive);
       const sorted = sortLabels(combined.filter(Boolean));
 
-      setAllSantri(bList);
+      setAllSantri(mergedList);
       setLabels(sorted);
       if (!selectedLabel && sorted.length > 0) {
         setSelectedLabel(sorted[0]);
@@ -208,15 +312,19 @@ export default function LabelManagementModal({
     }
   }, [isOpen, loadData]);
 
-  // Hitung jumlah santri per label
+  // Hitung jumlah santri per label (case-insensitive)
   const labelCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    labels.forEach(l => map.set(l, 0));
+    const countByNorm = new Map<string, number>();
     allSantri.forEach(s => {
       const tags = parseTags(s.tag);
       tags.forEach(t => {
-        map.set(t, (map.get(t) || 0) + 1);
+        const norm = t.toLowerCase().trim();
+        countByNorm.set(norm, (countByNorm.get(norm) || 0) + 1);
       });
+    });
+    const map = new Map<string, number>();
+    labels.forEach(l => {
+      map.set(l, countByNorm.get(l.toLowerCase().trim()) || 0);
     });
     return map;
   }, [labels, allSantri]);
@@ -231,13 +339,13 @@ export default function LabelManagementModal({
   // Santri yang saat ini sudah memiliki label yang sedang dipilih
   const santriInSelectedLabel = useMemo(() => {
     if (!selectedLabel) return [];
-    return allSantri.filter(s => parseTags(s.tag).includes(selectedLabel));
+    return allSantri.filter(s => hasTagIgnoreCase(parseTags(s.tag), selectedLabel));
   }, [allSantri, selectedLabel]);
 
   // Santri yang BELUM memiliki label ini (calon untuk ditambahkan)
   const candidateSantriToAdd = useMemo(() => {
     if (!selectedLabel) return [];
-    const notHaving = allSantri.filter(s => !parseTags(s.tag).includes(selectedLabel));
+    const notHaving = allSantri.filter(s => !hasTagIgnoreCase(parseTags(s.tag), selectedLabel));
     if (!santriSearch.trim()) return notHaving;
     const q = santriSearch.toLowerCase().trim();
     return notHaving.filter(s => 
@@ -274,6 +382,7 @@ export default function LabelManagementModal({
       return;
     }
 
+    unmarkLabelDeleted(finalLabel);
     const updatedStored = [...getStoredCustomLabels(), finalLabel];
     saveStoredCustomLabels(updatedStored);
 
@@ -301,45 +410,17 @@ export default function LabelManagementModal({
     setIsSavingRename(true);
     try {
       const oldNorm = editingLabelOld.toLowerCase().trim();
-      // 1. Update di bayarSupabase santri
+      unmarkLabelDeleted(finalNewName);
+
+      // Update di Buku Induk & Pembayaran sekaligus untuk seluruh santri yang memiliki label lama
       const affected = allSantri.filter(s => parseTags(s.tag).some(t => t.toLowerCase().trim() === oldNorm));
       for (const s of affected) {
         const curTags = parseTags(s.tag);
         const updated = curTags.map(t => t.toLowerCase().trim() === oldNorm ? finalNewName : t);
-        await bayarSupabase
-          .from('santri')
-          .update({ tag: updated.join(', ') })
-          .eq('id', s.id);
+        await persistSantriTags(s, updated);
       }
 
-      // 2. Update di supabase santri (asrama & kelas)
-      try {
-        const { data: sAll } = await supabase.from('santri').select('id, asrama, kelas');
-        if (sAll) {
-          for (const s of sAll) {
-            let needsUpdate = false;
-            const updateObj: any = {};
-            if (s.asrama) {
-              const asramaTags = parseTags(s.asrama);
-              if (asramaTags.some(t => t.toLowerCase().trim() === oldNorm)) {
-                updateObj.asrama = asramaTags.map(t => t.toLowerCase().trim() === oldNorm ? finalNewName : t).join(', ');
-                needsUpdate = true;
-              }
-            }
-            if (s.kelas && s.kelas.toLowerCase().trim() === oldNorm) {
-              updateObj.kelas = finalNewName;
-              needsUpdate = true;
-            }
-            if (needsUpdate) {
-              await supabase.from('santri').update(updateObj).eq('id', s.id);
-            }
-          }
-        }
-      } catch (sbErr) {
-        console.warn('Update rename supabase santri:', sbErr);
-      }
-
-      // 3. Simpan di custom labels jika ada
+      // Simpan di custom labels jika ada
       const stored = getStoredCustomLabels().map(l => l.toLowerCase().trim() === oldNorm ? finalNewName : l);
       saveStoredCustomLabels(stored);
 
@@ -348,6 +429,7 @@ export default function LabelManagementModal({
       setEditingLabelNew('');
       setSelectedLabel(finalNewName);
       await loadData();
+      dispatchLabelsUpdated();
       onLabelsUpdated?.();
     } catch (err: any) {
       showNotif('error', 'Gagal mengubah label: ' + (err.message || err));
@@ -356,7 +438,7 @@ export default function LabelManagementModal({
     }
   };
 
-  // Aksi: Hapus Label (Pembersihan tuntas di bayarSupabase, Supabase Buku Induk, dan localStorage)
+  // Aksi: Hapus Label (Pembersihan tuntas di Buku Induk, bayarSupabase, dan localStorage)
   const handleDeleteLabel = async (labelToDelete: string) => {
     const count = labelCounts.get(labelToDelete) || 0;
     if (!window.confirm(`Hapus label "${labelToDelete}"? Label ini akan dicopot dari ${count} santri.`)) {
@@ -368,7 +450,7 @@ export default function LabelManagementModal({
       const targetNorm = labelToDelete.toLowerCase().trim();
       const targetCompact = targetNorm.replace(/\s+/g, '');
 
-      // 1. Copot dari bayarSupabase santri
+      // Copot label dari seluruh santri yang memilikinya di Buku Induk & Pembayaran
       const affected = allSantri.filter(s => {
         const cur = parseTags(s.tag);
         return cur.some(t => t.toLowerCase().trim() === targetNorm || t.toLowerCase().replace(/\s+/g, '') === targetCompact);
@@ -376,55 +458,11 @@ export default function LabelManagementModal({
       for (const s of affected) {
         const curTags = parseTags(s.tag);
         const updated = curTags.filter(t => t.toLowerCase().trim() !== targetNorm && t.toLowerCase().replace(/\s+/g, '') !== targetCompact);
-        await bayarSupabase
-          .from('santri')
-          .update({ tag: updated.join(', ') || 'Tanpa Label' })
-          .eq('id', s.id);
+        await persistSantriTags(s, updated);
       }
 
-      // 2. Copot juga dari supabase.from('santri') (Buku Induk)
-      try {
-        const { data: sAll } = await supabase.from('santri').select('id, asrama, kelas');
-        if (sAll) {
-          for (const s of sAll) {
-            let needsUpdate = false;
-            const updateObj: any = {};
-            if (s.asrama) {
-              const asramaTags = parseTags(s.asrama);
-              if (asramaTags.some(t => t.toLowerCase().trim() === targetNorm || t.toLowerCase().replace(/\s+/g, '') === targetCompact)) {
-                updateObj.asrama = asramaTags.filter(t => t.toLowerCase().trim() !== targetNorm && t.toLowerCase().replace(/\s+/g, '') !== targetCompact).join(', ');
-                needsUpdate = true;
-              }
-            }
-            if (s.kelas && (s.kelas.toLowerCase().trim() === targetNorm || s.kelas.toLowerCase().replace(/\s+/g, '') === targetCompact)) {
-              updateObj.kelas = null;
-              needsUpdate = true;
-            }
-            if (needsUpdate) {
-              await supabase.from('santri').update(updateObj).eq('id', s.id);
-            }
-          }
-        }
-      } catch (sbErr) {
-        console.warn('Copot label dari supabase santri:', sbErr);
-      }
-
-      // 3. Hapus dari localStorage santriva_custom_labels (case-insensitive & whitespace-flexible)
-      const stored = getStoredCustomLabels().filter(l => {
-        const lNorm = l.toLowerCase().trim();
-        const lCompact = lNorm.replace(/\s+/g, '');
-        return lNorm !== targetNorm && lCompact !== targetCompact;
-      });
-      saveStoredCustomLabels(stored);
-
-      // 4. Masukkan ke blacklist santriva_deleted_labels agar tidak bangkit lagi dari cache lama
-      try {
-        const deleted: string[] = JSON.parse(localStorage.getItem('santriva_deleted_labels') || '[]');
-        if (!deleted.includes(labelToDelete)) {
-          deleted.push(labelToDelete);
-          localStorage.setItem('santriva_deleted_labels', JSON.stringify(deleted));
-        }
-      } catch {}
+      // Hapus dari custom labels & masukkan ke blacklist santriva_deleted_labels serta pancarkan event pembaruan
+      markLabelDeleted(labelToDelete);
 
       showNotif('success', `Label "${labelToDelete}" berhasil dihapus.`);
       if (selectedLabel === labelToDelete) {
@@ -448,25 +486,8 @@ export default function LabelManagementModal({
       const targets = allSantri.filter(s => selectedSantriIdsToAdd.includes(s.id));
       for (const s of targets) {
         const curTags = parseTags(s.tag);
-        if (!curTags.includes(selectedLabel)) {
-          const nextTags = [...curTags, selectedLabel];
-          await bayarSupabase
-            .from('santri')
-            .update({ tag: nextTags.join(', ') })
-            .eq('id', s.id);
-
-          // Perbarui juga asrama & kelas di Buku Induk
-          const supabaseUpdate: any = { asrama: nextTags.join(', ') };
-          if (selectedLabel.toLowerCase().startsWith('kelas')) {
-            supabaseUpdate.kelas = selectedLabel;
-          } else {
-            const numMatch = selectedLabel.match(/\d+/);
-            if (numMatch) supabaseUpdate.kelas = numMatch[0];
-          }
-          await supabase
-            .from('santri')
-            .update(supabaseUpdate)
-            .or(`id.eq.${s.id},kode_unik.eq.${s.kode_unik || 'none'},nama_lengkap.ilike.${s.name}`);
+        if (!hasTagIgnoreCase(curTags, selectedLabel)) {
+          await persistSantriTags(s, [...curTags, selectedLabel]);
         }
       }
 
@@ -474,6 +495,7 @@ export default function LabelManagementModal({
       setSelectedSantriIdsToAdd([]);
       setActiveSantriTab('terdaftar');
       await loadData();
+      dispatchLabelsUpdated();
       onLabelsUpdated?.();
     } catch (err: any) {
       showNotif('error', 'Gagal menambahkan santri ke label: ' + (err.message || err));
@@ -482,43 +504,18 @@ export default function LabelManagementModal({
     }
   };
 
-  // Aksi: Hapus santri individu dari label (sinkron bayarSupabase & supabase)
+  // Aksi: Hapus santri individu dari label (sinkron Buku Induk & bayarSupabase)
   const handleRemoveSantriFromLabel = async (santri: SantriItem) => {
     try {
       const curTags = parseTags(santri.tag);
       const targetNorm = selectedLabel.toLowerCase().trim();
       const nextTags = curTags.filter(t => t.toLowerCase().trim() !== targetNorm);
-      const tagString = nextTags.join(', ') || 'Tanpa Label';
 
-      // 1. Update di bayarSupabase
-      await bayarSupabase
-        .from('santri')
-        .update({ tag: tagString })
-        .eq('id', santri.id);
-
-      // 2. Update di supabase (Buku Induk)
-      try {
-        const { data: sData } = await supabase
-          .from('santri')
-          .select('id, asrama, kelas')
-          .or(`id.eq.${santri.id},kode_unik.eq.${santri.kode_unik || 'none'},nama_lengkap.ilike.${santri.name}`)
-          .limit(1);
-
-        if (sData && sData[0]) {
-          const rec = sData[0];
-          const updateObj: any = { asrama: tagString };
-          if (rec.kelas && rec.kelas.toLowerCase().trim() === targetNorm) {
-            const nextClass = nextTags.find(t => /\d+/.test(t));
-            updateObj.kelas = nextClass ? nextClass.match(/\d+/)![0] : null;
-          }
-          await supabase.from('santri').update(updateObj).eq('id', rec.id);
-        }
-      } catch (sbErr) {
-        console.warn('Update remove santri supabase:', sbErr);
-      }
+      await persistSantriTags(santri, nextTags);
 
       showNotif('success', `${santri.name} telah dikeluarkan dari label "${selectedLabel}".`);
       await loadData();
+      dispatchLabelsUpdated();
       onLabelsUpdated?.();
     } catch (err: any) {
       showNotif('error', 'Gagal mencopot label dari santri: ' + (err.message || err));
@@ -542,7 +539,7 @@ export default function LabelManagementModal({
   // Santri yang ada di label asal mass move
   const santriInMassMoveSource = useMemo(() => {
     if (!massMoveSource) return [];
-    return allSantri.filter(s => parseTags(s.tag).includes(massMoveSource));
+    return allSantri.filter(s => hasTagIgnoreCase(parseTags(s.tag), massMoveSource));
   }, [allSantri, massMoveSource]);
 
   const filteredSantriInMassMove = useMemo(() => {
@@ -563,7 +560,7 @@ export default function LabelManagementModal({
     setMassMoveCustomTarget('');
     setMassMoveMode('replace');
     setMassMoveSearch('');
-    const studentsInSrc = allSantri.filter(s => parseTags(s.tag).includes(src)).map(s => s.id);
+    const studentsInSrc = allSantri.filter(s => hasTagIgnoreCase(parseTags(s.tag), src)).map(s => s.id);
     setMassMoveSelectedIds(studentsInSrc);
     setIsMassMoveModalOpen(true);
   };
@@ -572,7 +569,7 @@ export default function LabelManagementModal({
     setMassMoveSource(newSource);
     const possibleTargets = labels.filter(l => l !== newSource);
     setMassMoveTarget(possibleTargets[0] || '');
-    const studentsInSrc = allSantri.filter(s => parseTags(s.tag).includes(newSource)).map(s => s.id);
+    const studentsInSrc = allSantri.filter(s => hasTagIgnoreCase(parseTags(s.tag), newSource)).map(s => s.id);
     setMassMoveSelectedIds(studentsInSrc);
   };
 
@@ -608,6 +605,7 @@ export default function LabelManagementModal({
     setIsExecutingMassMove(true);
     try {
       const formattedTarget = formatSingleTagLabel(finalTarget);
+      unmarkLabelDeleted(formattedTarget);
 
       if (!labels.includes(formattedTarget)) {
         const stored = [...getStoredCustomLabels(), formattedTarget];
@@ -619,41 +617,20 @@ export default function LabelManagementModal({
         const curTags = parseTags(s.tag);
         let nextTags: string[];
         if (massMoveMode === 'replace') {
-          nextTags = curTags.filter(t => t !== massMoveSource);
-          if (!nextTags.includes(formattedTarget)) nextTags.push(formattedTarget);
+          nextTags = curTags.filter(t => t.toLowerCase().trim() !== massMoveSource.toLowerCase().trim());
+          if (!hasTagIgnoreCase(nextTags, formattedTarget)) nextTags.push(formattedTarget);
         } else {
-          nextTags = curTags.includes(formattedTarget) ? curTags : [...curTags, formattedTarget];
+          nextTags = hasTagIgnoreCase(curTags, formattedTarget) ? curTags : [...curTags, formattedTarget];
         }
 
-        const tagString = nextTags.join(', ') || 'Tanpa Label';
-
-        // Update di bayarSupabase
-        await bayarSupabase
-          .from('santri')
-          .update({ tag: tagString })
-          .eq('id', s.id);
-
-        // Update di supabase (Buku Induk)
-        const supabaseUpdate: any = { asrama: tagString };
-        if (formattedTarget.toLowerCase().startsWith('kelas')) {
-          supabaseUpdate.kelas = formattedTarget;
-        } else {
-          const numMatch = formattedTarget.match(/\d+/);
-          if (numMatch) {
-            supabaseUpdate.kelas = numMatch[0];
-          }
-        }
-
-        await supabase
-          .from('santri')
-          .update(supabaseUpdate)
-          .or(`id.eq.${s.id},kode_unik.eq.${s.kode_unik || 'none'},nama_lengkap.ilike.${s.name}`);
+        await persistSantriTags(s, nextTags);
       }
 
       showNotif('success', `Berhasil ${massMoveMode === 'replace' ? 'memindahkan' : 'menyalin'} ${targets.length} santri dari "${massMoveSource}" ke "${formattedTarget}"!`);
       setIsMassMoveModalOpen(false);
       setSelectedLabel(formattedTarget);
       await loadData();
+      dispatchLabelsUpdated();
       onLabelsUpdated?.();
     } catch (err: any) {
       showNotif('error', 'Gagal memindahkan santri masal: ' + (err.message || err));
@@ -680,6 +657,7 @@ export default function LabelManagementModal({
     const trimmed = newSingleTagInput.trim();
     if (!trimmed) return;
     const finalTag = formatSingleTagLabel(trimmed);
+    unmarkLabelDeleted(finalTag);
     if (!singleSantriLabels.includes(finalTag)) {
       setSingleSantriLabels(prev => [...prev, finalTag]);
     }
@@ -695,30 +673,12 @@ export default function LabelManagementModal({
     if (!editingSantriForLabels) return;
     setIsSavingSingleSantri(true);
     try {
-      const finalTagString = singleSantriLabels.join(', ') || 'Tanpa Label';
-
-      // Update di bayarSupabase
-      await bayarSupabase
-        .from('santri')
-        .update({ tag: finalTagString })
-        .eq('id', editingSantriForLabels.id);
-
-      // Update di supabase
-      const supabaseUpdate: any = { asrama: finalTagString };
-      const classTag = singleSantriLabels.find(t => /\d+/.test(t));
-      if (classTag) {
-        const num = classTag.match(/\d+/)![0];
-        supabaseUpdate.kelas = num;
-      }
-
-      await supabase
-        .from('santri')
-        .update(supabaseUpdate)
-        .or(`id.eq.${editingSantriForLabels.id},kode_unik.eq.${editingSantriForLabels.kode_unik || 'none'},nama_lengkap.ilike.${editingSantriForLabels.name}`);
+      await persistSantriTags(editingSantriForLabels, singleSantriLabels);
 
       showNotif('success', `Label untuk santri ${editingSantriForLabels.name} berhasil diperbarui!`);
       setEditingSantriForLabels(null);
       await loadData();
+      dispatchLabelsUpdated();
       onLabelsUpdated?.();
     } catch (err: any) {
       showNotif('error', 'Gagal memperbarui label santri: ' + (err.message || err));
@@ -778,7 +738,7 @@ export default function LabelManagementModal({
               {notification.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
               {notification.text}
             </span>
-            <button onClick={() => setNotification(null)} className="text-gray-500 hover:text-gray-800 text-xs font-black">✕</button>
+            <button type="button" onClick={() => setNotification(null)} title="Tutup notifikasi" aria-label="Tutup notifikasi" className="text-slate-600 hover:text-slate-900 p-1 text-xs font-black">✕</button>
           </div>
         )}
 
@@ -856,7 +816,7 @@ export default function LabelManagementModal({
                   className="w-full text-xs pl-8 pr-3 py-2 bg-white border border-gray-200 rounded-xl outline-none focus:border-emerald-500 font-medium"
                 />
                 {labelSearch && (
-                  <button onClick={() => setLabelSearch('')} className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 text-xs">✕</button>
+                  <button type="button" onClick={() => setLabelSearch('')} title="Hapus pencarian label" aria-label="Hapus pencarian label" className="absolute right-2 top-1.5 p-1 text-slate-500 hover:text-slate-800 text-xs">✕</button>
                 )}
               </div>
             </div>
@@ -1056,7 +1016,7 @@ export default function LabelManagementModal({
                   className="w-full text-xs pl-8 pr-3 py-2 bg-white border border-gray-200 rounded-xl outline-none focus:border-emerald-500 font-medium"
                 />
                 {santriSearch && (
-                  <button onClick={() => setSantriSearch('')} className="absolute right-2.5 top-2 text-gray-400 hover:text-gray-600 text-xs">✕</button>
+                  <button type="button" onClick={() => setSantriSearch('')} title="Hapus pencarian santri" aria-label="Hapus pencarian santri" className="absolute right-2 top-1.5 p-1 text-slate-500 hover:text-slate-800 text-xs">✕</button>
                 )}
               </div>
             </div>
