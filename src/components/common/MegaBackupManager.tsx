@@ -5,6 +5,7 @@ import {
   CalendarClock, Wallet, Copy
 } from 'lucide-react';
 import { IconButton } from './IconButton';
+import { IndoDateInput } from './IndoDateInput';
 import { supabase } from '../../lib/supabase';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { formatDateLongID, formatDateTimeShortID } from '../../utils/dateFormat';
@@ -35,6 +36,7 @@ interface ServerEnvCheck {
     MEGA_PASSWORD: boolean;
     SUPABASE_SERVICE_ROLE_KEY: boolean;
     BAYAR_SUPABASE_SERVICE_ROLE_KEY: boolean;
+    MEGA_TOTP_SECRET?: boolean;
   };
 }
 
@@ -438,7 +440,7 @@ export default function MegaBackupManager() {
   const busy = runningCloud || runningLocal;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-card p-4 sm:p-5 space-y-4">
+    <div className="ui-card p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-sky-100 text-sky-800 flex items-center justify-center shrink-0">
@@ -525,13 +527,14 @@ export default function MegaBackupManager() {
             <span>Status Environment Variables di Server Vercel:</span>
           </div>
           {envStatus.env ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-1.5">
               {(
                 [
                   ['MEGA_EMAIL', envStatus.env.MEGA_EMAIL],
                   ['MEGA_PASSWORD', envStatus.env.MEGA_PASSWORD],
                   ['SUPABASE_SERVICE_ROLE_KEY', envStatus.env.SUPABASE_SERVICE_ROLE_KEY],
-                  ['BAYAR_SUPABASE_SERVICE_ROLE_KEY', envStatus.env.BAYAR_SUPABASE_SERVICE_ROLE_KEY]
+                  ['BAYAR_SUPABASE_SERVICE_ROLE_KEY', envStatus.env.BAYAR_SUPABASE_SERVICE_ROLE_KEY],
+                  ['MEGA_TOTP_SECRET (2FA, disarankan)', Boolean(envStatus.env.MEGA_TOTP_SECRET)]
                 ] as const
               ).map(([key, ok]) => (
                 <div
@@ -560,7 +563,7 @@ export default function MegaBackupManager() {
           <select
             value={selectedScope}
             onChange={e => setSelectedScope(e.target.value as BackupScope)}
-            className="px-3 py-1.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold text-slate-800 outline-none"
+            className="ui-input !w-auto !py-1.5 !border-sky-300 !bg-white text-xs font-extrabold text-slate-800"
           >
             <option value="full">Full Keseluruhan Database (Bulanan)</option>
             <option value="finance">Khusus Pembayaran &amp; Keuangan (Mingguan)</option>
@@ -571,16 +574,16 @@ export default function MegaBackupManager() {
               type="month"
               value={selectedMonth}
               onChange={e => setSelectedMonth(e.target.value)}
-              className="px-3 py-1.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold text-slate-800 outline-none"
+              className="ui-input !w-auto !py-1.5 !border-sky-300 !bg-white text-xs font-extrabold text-slate-800 tabular-nums"
               title="Bulan Target Backup Full"
             />
           ) : (
-            <input
-              type="date"
+            <IndoDateInput
+              showCalendarIcon
               value={selectedDate}
               onChange={e => setSelectedDate(e.target.value)}
-              className="px-3 py-1.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold text-slate-800 outline-none"
-              title="Tanggal Target Backup Keuangan"
+              className="ui-input !w-auto !py-1.5 !border-sky-300 !bg-white text-xs font-extrabold text-slate-800"
+              title="Tanggal Target Backup Keuangan (DD/MM/YYYY)"
             />
           )}
         </div>

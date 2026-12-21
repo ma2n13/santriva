@@ -32,6 +32,7 @@ export interface MegaEnvStatus {
   MEGA_PASSWORD: boolean;
   SUPABASE_SERVICE_ROLE_KEY: boolean;
   BAYAR_SUPABASE_SERVICE_ROLE_KEY: boolean;
+  MEGA_TOTP_SECRET: boolean;
 }
 
 const SANTRIVA_URL = (process.env.VITE_SUPABASE_URL || 'https://ubhvbkuwvzxaefcmuoas.supabase.co').replace(/\/$/, '');
@@ -42,7 +43,8 @@ export function getMegaEnvStatus(): { ready: boolean; env: MegaEnvStatus } {
     MEGA_EMAIL: Boolean(process.env.MEGA_EMAIL?.trim()),
     MEGA_PASSWORD: Boolean(process.env.MEGA_PASSWORD?.trim()),
     SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()),
-    BAYAR_SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.BAYAR_SUPABASE_SERVICE_ROLE_KEY?.trim())
+    BAYAR_SUPABASE_SERVICE_ROLE_KEY: Boolean(process.env.BAYAR_SUPABASE_SERVICE_ROLE_KEY?.trim()),
+    MEGA_TOTP_SECRET: Boolean(process.env.MEGA_TOTP_SECRET?.trim())
   };
   return {
     ready: env.MEGA_EMAIL && env.MEGA_PASSWORD && env.SUPABASE_SERVICE_ROLE_KEY,
@@ -181,6 +183,39 @@ async function sleep(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+/**
+ * Membuat kode 2FA 6 digit (TOTP RFC 6238, SHA-1, periode 30 detik) dari kunci rahasia Base32
+ * agar akun Mega.nz khusus backup tetap bisa memakai 2FA tanpa input manual.
+ */
+function generateTotpCode(base32Secret: string, now = Date.now()): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const clean = base32Secret.replace(/[\s=-]/g, '').toUpperCase();
+  let bits = '';
+  for (const ch of clean) {
+    const val = alphabet.indexOf(ch);
+    if (val < 0) throw new Error('MEGA_TOTP_SECRET tidak valid (harus format Base32).');
+    bits += val.toString(2).padStart(5, '0');
+  }
+  const bytes: number[] = [];
+  for (let i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.slice(i, i + 8), 2));
+  const key = Buffer.from(bytes);
+
+  const counter = Math.floor(now / 1000 / 30);
+  const msg = Buffer.alloc(8);
+  msg.writeUInt32BE(Math.floor(counter / 2 ** 32), 0);
+  msg.writeUInt32BE(counter >>> 0, 4);
+
+  const hmac = crypto.createHmac('sha1', key).update(msg).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const code =
+    (((hmac[offset] & 0x7f) << 24) |
+      ((hmac[offset + 1] & 0xff) << 16) |
+      ((hmac[offset + 2] & 0xff) << 8) |
+      (hmac[offset + 3] & 0xff)) %
+    1_000_000;
+  return String(code).padStart(6, '0');
+}
+
 async function ensureMegaFolder(parent: any, pathSegments: string[]): Promise<any> {
   let curr = parent;
   for (const seg of pathSegments) {
@@ -197,7 +232,10 @@ function formatMegaError(err: any): string {
   const msg = String(err?.message || err || 'Kesalahan tidak diketahui');
   const lower = msg.toLowerCase();
   if (lower.includes('emfa') || lower.includes('2fa') || lower.includes('second factor') || lower.includes('mfa')) {
-    return 'Login Mega.nz ditolak karena akun memakai 2FA (Two-Factor Authentication). Nonaktifkan 2FA sementara atau gunakan akun Mega.nz khusus backup tanpa 2FA.';
+    return 'Login Mega.nz membutuhkan kode 2FA. Isi Environment Variable MEGA_TOTP_SECRET di Vercel dengan kunci rahasia 2FA (teks seed saat mengaktifkan 2FA di Mega.nz), lalu Redeploy.';
+  }
+  if (lower.includes('eblocked') || lower.includes('blocked') || lower.includes('locked') || lower.includes('-16')) {
+    return 'Akun Mega.nz sedang DIKUNCI oleh MEGA demi keamanan. Buka email dari MEGA, klik Unlock, ganti password baru, lalu perbarui MEGA_PASSWORD di Vercel dan Redeploy.';
   }
   if (lower.includes('enoent') || lower.includes('invalid email') || lower.includes('invalid password') || lower.includes('eargs')) {
     return 'Email atau password Mega.nz (MEGA_EMAIL / MEGA_PASSWORD) di Vercel salah atau belum sesuai.';
@@ -230,10 +268,12 @@ async function uploadFilesToMegaWithRateLimit(
   let uploadedCount = 0;
 
   try {
+    const totpSecret = process.env.MEGA_TOTP_SECRET?.trim();
     storage = await new Storage({
       email,
       password,
-      keepalive: false
+      keepalive: false,
+      ...(totpSecret ? { secondFactorCode: generateTotpCode(totpSecret) } : {})
     }).ready;
 
     const baseRoot = await ensureMegaFolder(storage.root, rootPathSegments);
