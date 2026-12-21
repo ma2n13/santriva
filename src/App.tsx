@@ -26,7 +26,8 @@ const GuruMapelDashboard = lazy(() => import('./components/gurumapel/GuruMapelDa
 const WaliKelasDashboard = lazy(() => import('./components/walikelas/WaliKelasDashboard'));
 const PublicRaportPdfPage = lazy(() => import('./components/raport/PublicRaportPdfPage'));
 const BulkTaggingPage = lazy(() => import('./components/BulkTaggingPage'));
-import { IconButton } from './components/common/IconButton';
+import { IconButton, IconButtonLink } from './components/common/IconButton';
+import { formatDateLongID } from './utils/dateFormat';
 import { UserSimulationModal } from './components/common/UserSimulationModal';
 import UserProfileModal from './components/common/UserProfileModal';
 import { srcSupabase } from './services/legacySyncService';
@@ -51,14 +52,16 @@ function PageLoadingFallback() {
 // ==========================================
 // KOMPONEN LOGO PONDOK (Bisa diatur ukurannya, lebih besar & mewah)
 // ==========================================
-function PondokLogoEmblem({ size = 'lg', className = '' }: { size?: 'md' | 'lg' | 'xl', className?: string }) {
+function PondokLogoEmblem({ size = 'lg', className = '' }: { size?: 'sm' | 'md' | 'lg' | 'xl', className?: string }) {
   const sizeClasses = {
+    sm: 'w-9 h-9 rounded-xl p-0.5',
     md: 'w-11 h-11 rounded-2xl p-0.5',
     lg: 'w-14 h-14 rounded-2xl p-1',
     xl: 'w-16 h-16 rounded-[1.25rem] p-1'
   }[size];
 
   const imgRadius = {
+    sm: 'rounded-[10px]',
     md: 'rounded-[14px]',
     lg: 'rounded-[13px]',
     xl: 'rounded-[16px]'
@@ -84,15 +87,15 @@ function PondokLogoEmblem({ size = 'lg', className = '' }: { size?: 'md' | 'lg' 
 function InstitutionTextHeader({ light = false, mobile = false }: { light?: boolean, mobile?: boolean }) {
   if (mobile) {
     return (
-      <div className="flex flex-col text-left">
-        <span className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200/80 inline-block w-fit leading-none">
-          Manajemen Pondok &amp; Madrasah
+      <div className="flex flex-col text-left min-w-0 flex-1 overflow-hidden">
+        <span className="text-[9.5px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/80 inline-block w-fit leading-none truncate max-w-full">
+          Santriva • Pondok &amp; Madrasah
         </span>
-        <div className="flex items-center gap-1 mt-1 leading-none">
-          <span className="text-xs sm:text-sm font-black text-gray-900 tracking-tight font-display truncate">
+        <div className="flex items-center gap-1 mt-1 leading-none min-w-0">
+          <span className="text-xs sm:text-sm font-black text-slate-900 tracking-tight font-display truncate">
             Daruttauhid Al-'Alawiyyah
           </span>
-          <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded border border-amber-300/60 shrink-0">
+          <span className="hidden min-[390px]:inline-block text-[9.5px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300/60 shrink-0">
             Jepara
           </span>
         </div>
@@ -168,24 +171,24 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F8FAF9] p-4 font-sans">
-      <div className="bg-white max-w-md w-full p-8 sm:p-10 rounded-[2rem] shadow-pop border border-slate-200/80 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="min-h-screen flex items-center justify-center bg-canvas p-4 font-sans">
+      <div className="bg-surface max-w-md w-full p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop border border-slate-200/80 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="flex flex-col items-center gap-2.5 mb-5 text-center">
           <PondokLogoEmblem size="lg" />
           <InstitutionTextHeader />
         </div>
         
-        <div className="text-center mb-6">
+        <div className="text-center mb-5">
           <div className="w-12 h-12 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-2 border border-amber-200">
             <UserPlus className="w-6 h-6" />
           </div>
-          <h2 className="text-xl font-black text-emerald-950">Lengkapi Profil Pengguna</h2>
-          <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
+          <h2 className="text-lg sm:text-xl font-black text-emerald-950">Lengkapi Profil Pengguna</h2>
+          <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
             Akun Google Anda belum terdaftar di sistem Manajemen Pondok dan Madrasah Daruttauhid Al-'Alawiyyah Jepara. Silakan isi form pengajuan hak akses berikut.
           </p>
         </div>
         
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           {roleLoadError && (
             <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-2.5">{roleLoadError}</p>
           )}
@@ -204,13 +207,13 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
               {roles.map(r => <option key={r.nama_role} value={r.nama_role}>{r.nama_role}</option>)}
             </select>
           </div>
-          <div className="flex flex-col items-center gap-1.5 mt-4">
+          <div className="flex flex-col items-center gap-1.5 pt-2">
             <IconButton 
               disabled={loading} 
               type="submit" 
               icon={loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               label={loading ? 'Mengirim...' : 'Kirim Pengajuan Akses'}
-              variant="dark"
+              variant="emerald"
               size="lg"
             />
             <span className="text-xs font-bold text-slate-600">
@@ -237,28 +240,28 @@ function FormPendaftaranAkun({ user, onRegistered }: { user: any, onRegistered: 
 // ==========================================
 function MenungguVerifikasi() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAF9] text-center p-6 font-sans">
-      <div className="bg-white max-w-lg w-full p-8 sm:p-10 rounded-[2rem] shadow-pop border border-slate-200/80 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500">
-        <div className="flex flex-col items-center gap-2 mb-6">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-canvas text-center p-4 sm:p-6 font-sans">
+      <div className="bg-surface max-w-lg w-full p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop border border-slate-200/80 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="flex flex-col items-center gap-2 mb-5">
           <PondokLogoEmblem size="lg" />
           <InstitutionTextHeader />
         </div>
-        <div className="w-20 h-20 bg-amber-50 rounded-full flex items-center justify-center mb-5 border-2 border-amber-200 shadow-inner">
-          <Clock className="w-10 h-10 text-amber-500 animate-pulse" />
+        <div className="w-16 h-16 bg-amber-50 rounded-full flex items-center justify-center mb-4 border-2 border-amber-200 shadow-inner">
+          <Clock className="w-8 h-8 text-amber-500 animate-pulse" />
         </div>
-        <h2 className="text-2xl font-black text-emerald-950">Pengajuan Sedang Diverifikasi</h2>
-        <p className="text-gray-600 mt-3 text-sm leading-relaxed max-w-sm">
+        <h2 className="text-xl sm:text-2xl font-black text-emerald-950">Pengajuan Sedang Diverifikasi</h2>
+        <p className="text-slate-600 mt-2.5 text-xs sm:text-sm leading-relaxed max-w-sm">
           Pendaftaran akun Anda telah kami terima di sistem Manajemen Pondok dan Madrasah Daruttauhid Al-'Alawiyyah Jepara dan saat ini sedang menunggu persetujuan dari Super Admin.
         </p>
-        <div className="mt-8">
+        <div className="mt-6 flex flex-col items-center gap-1.5">
           <IconButton 
             onClick={() => supabase.auth.signOut()} 
             icon={<LogOut className="w-4 h-4"/>}
             label="Keluar Akun"
-            solid={true}
-            variant="dark"
+            variant="rose"
             size="lg"
           />
+          <span className="text-[11px] font-semibold text-slate-500">Keluar Akun</span>
         </div>
       </div>
     </div>
@@ -270,28 +273,28 @@ function MenungguVerifikasi() {
 // ==========================================
 function AkunDitolak() {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAF9] text-center p-6 font-sans">
-      <div className="bg-white max-w-lg w-full p-8 sm:p-10 rounded-[2rem] shadow-pop border border-rose-100 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500">
-        <div className="flex flex-col items-center gap-2 mb-6">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-canvas text-center p-4 sm:p-6 font-sans">
+      <div className="bg-surface max-w-lg w-full p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop border border-rose-200/80 flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <div className="flex flex-col items-center gap-2 mb-5">
           <PondokLogoEmblem size="lg" />
           <InstitutionTextHeader />
         </div>
-        <div className="w-20 h-20 bg-red-50 rounded-full flex items-center justify-center mb-5 border-2 border-red-200">
-          <XCircle className="w-10 h-10 text-red-500" />
+        <div className="w-16 h-16 bg-rose-50 rounded-full flex items-center justify-center mb-4 border-2 border-rose-200">
+          <XCircle className="w-8 h-8 text-rose-500" />
         </div>
-        <h2 className="text-2xl font-black text-red-950">Akses Ditolak</h2>
-        <p className="text-gray-600 mt-3 text-sm leading-relaxed max-w-sm">
+        <h2 className="text-xl sm:text-2xl font-black text-rose-950">Akses Ditolak</h2>
+        <p className="text-slate-600 mt-2.5 text-xs sm:text-sm leading-relaxed max-w-sm">
           Mohon maaf, pengajuan akses Anda ke sistem Manajemen Pondok dan Madrasah Daruttauhid Al-'Alawiyyah Jepara telah ditolak oleh Admin. Hubungi pihak pengurus pondok jika ini merupakan kekeliruan.
         </p>
-        <div className="mt-8">
+        <div className="mt-6 flex flex-col items-center gap-1.5">
           <IconButton 
             onClick={() => supabase.auth.signOut()} 
             icon={<LogOut className="w-4 h-4"/>}
             label="Keluar Akun"
-            solid={true}
             variant="rose"
             size="lg"
           />
+          <span className="text-[11px] font-semibold text-slate-500">Keluar Akun</span>
         </div>
       </div>
     </div>
@@ -481,12 +484,7 @@ function AdminLayout({
 
   const activeMenuItem = menuItems.find(item => item.path === location.pathname) || menuItems[0];
 
-  const currentDateDisplay = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric'
-  });
+  const currentDateDisplay = formatDateLongID(new Date(), { withWeekday: true });
 
   return (
     <div className="flex h-screen max-h-screen bg-canvas overflow-hidden font-sans print:block print:h-auto print:max-h-none print:overflow-visible print:bg-white">
@@ -496,20 +494,27 @@ function AdminLayout({
       {/* ========================================== */}
       <aside 
         className={`hidden md:flex print:hidden flex-col h-screen max-h-screen bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white shadow-2xl z-30 transition-all duration-300 ease-in-out border-r border-emerald-900/60 relative select-none ${
-          isCollapsed ? 'w-20' : 'w-72'
+          isCollapsed ? 'w-[72px]' : 'w-64'
         }`}
       >
-        {/* Header Sidebar: Logo Pondok */}
-        <div className={`h-20 flex items-center border-b border-emerald-800/40 shrink-0 ${
-          isCollapsed ? 'justify-center px-2' : 'justify-between px-5'
+        {/* Header Sidebar: Logo Pondok sejajar dengan Topbar h-14 */}
+        <div className={`h-14 flex items-center border-b border-emerald-800/40 shrink-0 ${
+          isCollapsed ? 'justify-center px-2' : 'justify-between px-4'
         }`}>
           <button 
+            type="button"
             onClick={toggleSidebar}
             title={isCollapsed ? 'Klik untuk memperluas menu' : 'Klik untuk menciutkan menu'}
             aria-label={isCollapsed ? 'Perluas menu sidebar' : 'Ciutkan menu sidebar'}
-            className="group relative flex items-center justify-center transition-transform hover:scale-105 active:scale-95"
+            className="group relative flex items-center gap-2.5 transition-transform hover:scale-[1.02] active:scale-95 min-w-0"
           >
-            <PondokLogoEmblem size="lg" />
+            <PondokLogoEmblem size="sm" />
+            {!isCollapsed && (
+              <div className="text-left min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-widest text-amber-300 leading-none">Santriva</p>
+                <p className="text-xs font-black text-white truncate mt-0.5 leading-tight">Daruttauhid</p>
+              </div>
+            )}
 
             {/* Tooltip pada logo saat icon mode */}
             {isCollapsed && (
@@ -524,12 +529,13 @@ function AdminLayout({
           {/* Tombol ciutkan ketika expanded */}
           {!isCollapsed && (
             <button 
+              type="button"
               onClick={toggleSidebar}
               title="Ciutkan Menu ke Mode Icon"
               aria-label="Ciutkan Menu ke Mode Icon"
-              className="p-2 text-emerald-300 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
+              className="inline-flex items-center justify-center p-2 text-emerald-300 hover:text-white hover:bg-white/10 rounded-xl transition-colors shrink-0"
             >
-              <PanelLeftClose className="w-5 h-5" />
+              <PanelLeftClose className="w-4 h-4" />
             </button>
           )}
         </div>
@@ -611,11 +617,11 @@ function AdminLayout({
         {isCollapsed && hoveredMenu && (
           <div 
             style={{ top: `${hoveredMenu.top}px` }}
-            className="fixed left-[84px] -translate-y-1/2 px-3 py-2 bg-emerald-950/95 backdrop-blur-md text-white text-xs font-semibold rounded-xl shadow-2xl border border-emerald-600/50 whitespace-nowrap pointer-events-none z-50 flex items-center gap-2 animate-in fade-in duration-150"
+            className="fixed left-[76px] -translate-y-1/2 px-3 py-2 bg-emerald-950/95 backdrop-blur-md text-white text-xs font-semibold rounded-xl shadow-2xl border border-emerald-600/50 whitespace-nowrap pointer-events-none z-50 flex items-center gap-2 animate-in fade-in duration-150"
           >
             <span className="font-bold">{hoveredMenu.label}</span>
             {hoveredMenu.badge ? (
-              <span className="bg-red-500 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full">
+              <span className="bg-rose-500 text-white text-[10px] font-black px-1.5 py-0.5 rounded-full">
                 {hoveredMenu.badge}
               </span>
             ) : null}
@@ -632,13 +638,16 @@ function AdminLayout({
         <div className="p-2.5 border-t border-emerald-800/40 bg-black/25 shrink-0 relative z-40">
           {isCollapsed ? (
             <div className="flex flex-col items-center gap-2">
-              {/* Avatar Profil */}
-              <div 
-                className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-700 to-amber-600 flex items-center justify-center text-white font-bold text-sm shadow-md cursor-pointer border border-emerald-600/50"
-                title={`${userProfile?.nama_lengkap || 'Profil'} (${userProfile?.master_role?.nama_role || 'Staff'})`}
+              {/* Avatar Profil (klik untuk buka pengaturan profil) */}
+              <button
+                type="button"
+                onClick={onOpenProfileModal}
+                className="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-700 to-amber-600 flex items-center justify-center text-white font-bold text-sm shadow-md cursor-pointer border border-emerald-600/50 hover:scale-105 transition-transform"
+                title={`Edit Profil: ${userProfile?.nama_lengkap || 'Profil'} (${userProfile?.master_role?.nama_role || 'Staff'})`}
+                aria-label="Edit Profil Pengguna"
               >
                 {userProfile?.nama_lengkap ? userProfile.nama_lengkap.charAt(0).toUpperCase() : 'U'}
-              </div>
+              </button>
 
               {/* Tombol Keluar (Icon-Only) */}
               <IconButton 
@@ -659,13 +668,13 @@ function AdminLayout({
                   <p className="text-xs text-white font-bold truncate leading-tight" title={userProfile?.nama_lengkap}>
                     {userProfile?.nama_lengkap || 'Pengguna'}
                   </p>
-                  <span className="text-[10px] font-black text-amber-300 uppercase bg-amber-400/20 px-1.5 py-0.2 rounded inline-block mt-0.5">
+                  <span className="text-[10px] font-black text-amber-300 uppercase bg-amber-400/20 px-1.5 py-0.5 rounded inline-block mt-0.5 truncate max-w-full">
                     {userProfile?.master_role?.nama_role || 'Staff'}
                   </span>
                 </div>
               </div>
 
-              {/* Tombol Keluar Sejajar dengan Nama Anggota (Menggantikan Teks Ciutkan) */}
+              {/* Tombol Keluar Sejajar dengan Nama Anggota */}
               <IconButton 
                 onClick={() => supabase.auth.signOut()} 
                 icon={<LogOut className="w-4 h-4" />}
@@ -681,12 +690,12 @@ function AdminLayout({
       {/* ========================================== */}
       {/* AREA UTAMA, TOPBAR & RESPONSIVE MOBILE */}
       {/* ========================================== */}
-      <div className="flex-1 flex flex-col h-screen overflow-hidden print:block print:h-auto print:overflow-visible">
+      <div className="flex-1 flex flex-col h-screen overflow-hidden min-w-0 print:block print:h-auto print:overflow-visible">
 
         {/* BANNER MODE SIMULASI PENGGUNA (KHUSUS SUPER ADMIN - TASK 21) */}
         {isRealSuperAdmin && simulatedUser && (
-          <div className="print:hidden mt-16 md:mt-0 bg-gradient-to-r from-indigo-900 via-purple-800 to-amber-600 text-white px-3 sm:px-4 py-2 flex items-center justify-between gap-2 sm:gap-3 z-30 shrink-0 shadow-md">
-            <div className="flex items-center gap-2.5 text-xs min-w-0">
+          <div className="print:hidden mt-14 md:mt-0 bg-gradient-to-r from-indigo-900 via-purple-800 to-amber-600 text-white px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 sm:gap-3 z-30 shrink-0 shadow-md">
+            <div className="flex items-center gap-2 text-xs min-w-0">
               <Eye className="w-4 h-4 text-amber-300 shrink-0 animate-pulse" />
               <div className="truncate">
                 <span className="font-black uppercase tracking-wider text-amber-200 mr-1.5">Mode Simulasi:</span>
@@ -716,12 +725,12 @@ function AdminLayout({
         )}
         
         {/* DESKTOP TOPBAR KOMPAK & ELEGAN */}
-        <header className="hidden md:flex print:hidden h-14 bg-white/95 backdrop-blur-md border-b border-gray-200/80 shadow-xs items-center justify-between px-4 lg:px-5 z-20 shrink-0">
+        <header className="hidden md:flex print:hidden h-14 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs items-center justify-between px-4 lg:px-5 z-20 shrink-0">
           {/* Sisi Kiri Topbar */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <IconButton 
               onClick={toggleSidebar} 
-              icon={isCollapsed ? <PanelLeft className="w-4 h-4 text-emerald-800" /> : <PanelLeftClose className="w-4 h-4 text-gray-600" />}
+              icon={isCollapsed ? <PanelLeft className="w-4 h-4 text-emerald-800" /> : <PanelLeftClose className="w-4 h-4 text-slate-600" />}
               label={isCollapsed ? 'Perluas Menu' : 'Ciutkan Menu'}
               iconOnly={true}
               variant="ghost"
@@ -729,7 +738,7 @@ function AdminLayout({
             />
 
             {/* Judul halaman aktif + nama lembaga ringkas */}
-            <div className="border-l border-gray-200 pl-3 flex items-center gap-2.5 min-w-0">
+            <div className="border-l border-slate-200 pl-3 flex items-center gap-2.5 min-w-0">
               {activeMenuItem && (
                 <span className="hidden sm:flex w-8 h-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-100 shrink-0">
                   {activeMenuItem.icon}
@@ -743,9 +752,9 @@ function AdminLayout({
           </div>
 
           {/* Sisi Kanan Topbar */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
             {/* Tanggal Hari Ini */}
-            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-gray-50 rounded-full border border-gray-200 text-xs font-semibold text-gray-600">
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-slate-50 rounded-full border border-slate-200/80 text-xs font-semibold text-slate-600">
               <Calendar className="w-3.5 h-3.5 text-emerald-700" />
               <span>{currentDateDisplay}</span>
             </div>
@@ -766,15 +775,15 @@ function AdminLayout({
             ) : null}
 
             {/* User Capsule + Edit Profil */}
-            <div className="flex items-center gap-2 pl-3 border-l border-gray-200">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-800 to-amber-600 flex items-center justify-center text-white font-black text-xs shadow-sm">
+            <div className="flex items-center gap-2 pl-2.5 border-l border-slate-200">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-emerald-800 to-amber-600 flex items-center justify-center text-white font-black text-xs shadow-xs shrink-0">
                 {userProfile?.nama_lengkap ? userProfile.nama_lengkap.charAt(0).toUpperCase() : 'U'}
               </div>
               <div className="hidden sm:block text-left">
-                <p className="text-xs font-bold text-gray-900 leading-tight truncate max-w-[140px]">
+                <p className="text-xs font-bold text-slate-900 leading-tight truncate max-w-[140px]">
                   {userProfile?.nama_lengkap}
                 </p>
-                <p className="text-[10px] font-bold text-emerald-700 uppercase leading-none mt-0.5">
+                <p className="text-[10px] font-bold text-emerald-700 uppercase leading-none mt-0.5 truncate max-w-[140px]">
                   {userProfile?.master_role?.nama_role || 'Staff'}
                 </p>
               </div>
@@ -810,12 +819,12 @@ function AdminLayout({
         </header>
 
         {/* ========================================== */}
-        {/* TOPBAR MOBILE (Cukup Tulisan Saja Tanpa Logo) */}
+        {/* TOPBAR MOBILE (Ringkas h-14, Bebas Overflow 360px+) */}
         {/* ========================================== */}
-        <div className="md:hidden print:hidden fixed top-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-md text-gray-900 flex items-center justify-between px-3 sm:px-4 z-40 border-b border-gray-200/90 shadow-xs">
+        <div className="md:hidden print:hidden fixed top-0 left-0 right-0 h-14 bg-white/95 backdrop-blur-md text-slate-900 flex items-center justify-between gap-2 px-2.5 sm:px-3.5 z-40 border-b border-slate-200/90 shadow-xs">
           <InstitutionTextHeader mobile />
           
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <IconButton
               onClick={onOpenProfileModal}
               icon={<UserCog className="w-4 h-4" />}
@@ -833,28 +842,24 @@ function AdminLayout({
               />
             )}
             {(pendingReviewCount > 0 && hasPerm('validasi_pengajuan')) ? (
-              <Link 
-                to="/review" 
-                className="relative p-2 text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-xl border border-amber-200 transition-colors"
-                title={`${pendingReviewCount} Pengajuan Menunggu Review`}
-                aria-label={`${pendingReviewCount} Pengajuan Menunggu Review`}
-              >
-                <Bell className="w-5 h-5" />
-                <span className="absolute -top-1 -right-1 bg-rose-600 text-white text-[10px] font-black px-1.5 py-0.2 rounded-full ring-2 ring-white">
-                  {pendingReviewCount}
-                </span>
-              </Link>
+              <IconButtonLink
+                to="/review"
+                icon={<Bell className="w-4 h-4" />}
+                label={`${pendingReviewCount} Pengajuan Menunggu Review`}
+                badge={pendingReviewCount}
+                badgeColor="bg-rose-600"
+                variant="amber"
+                size="sm"
+              />
             ) : null}
 
-            <button 
-              type="button"
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 
-              className="p-2.5 text-emerald-950 bg-emerald-50 hover:bg-emerald-100 rounded-xl border border-emerald-200/80 transition-colors"
-              title={isMobileMenuOpen ? 'Tutup Menu Navigasi' : 'Buka Menu Navigasi'}
-              aria-label={isMobileMenuOpen ? 'Tutup Menu Navigasi' : 'Buka Menu Navigasi'}
-            >
-              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
+            <IconButton
+              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              icon={isMobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              label={isMobileMenuOpen ? 'Tutup Menu Navigasi' : 'Buka Menu Navigasi'}
+              variant="gradient-emerald"
+              size="sm"
+            />
           </div>
         </div>
 
@@ -944,10 +949,9 @@ function AdminLayout({
         )}
 
         {/* ========================================== */}
-        {/* AREA KONTEN UTAMA (Lapang, Bersih & Modern) */}
-        {/* Padding horizontal & vertikal dipisah agar sm: tidak menimpa pt/pb di 640-767px */}
+        {/* AREA KONTEN UTAMA (Padat, Lega & Bebas Overflow) */}
         {/* ========================================== */}
-        <main className={`flex-1 overflow-y-auto overflow-x-hidden px-2 sm:px-3.5 lg:px-4 ${isRealSuperAdmin && simulatedUser ? 'pt-3 md:pt-4' : 'pt-[72px] md:pt-4'} pb-24 md:pb-4 bg-canvas print:p-0 print:pt-0 print:pb-0 print:overflow-visible print:bg-white`}>
+        <main className={`flex-1 overflow-y-auto overflow-x-hidden px-2.5 sm:px-4 lg:px-5 ${isRealSuperAdmin && simulatedUser ? 'pt-3 md:pt-4' : 'pt-[66px] md:pt-4'} pb-20 md:pb-5 bg-canvas print:p-0 print:pt-0 print:pb-0 print:overflow-visible print:bg-white`}>
           <div key={location.pathname} className="w-full max-w-full mx-auto page-enter">
             {children}
           </div>
@@ -956,7 +960,7 @@ function AdminLayout({
         {/* ========================================== */}
         {/* BOTTOM NAVIGATION BAR MOBILE (Maks 4 Utama + Menu Lengkap) */}
         {/* ========================================== */}
-        <nav aria-label="Navigasi Cepat Mobile" className="md:hidden print:hidden fixed bottom-0 left-0 right-0 h-16 bg-white/95 backdrop-blur-lg border-t border-slate-200/90 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] z-40 flex items-center justify-around px-1.5">
+        <nav aria-label="Navigasi Cepat Mobile" className="md:hidden print:hidden fixed bottom-0 left-0 right-0 min-h-[60px] pb-[env(safe-area-inset-bottom)] bg-white/95 backdrop-blur-lg border-t border-slate-200/90 shadow-[0_-4px_25px_rgba(0,0,0,0.06)] z-40 flex items-center justify-around px-1">
           {mobilePrimaryItems.map(item => {
             const isActive = location.pathname === item.path;
             const hasBadge = (item.badge || 0) > 0;
@@ -1299,8 +1303,8 @@ export default function App() {
 
     if (authError && session) {
       return (
-        <div className="min-h-screen flex flex-col items-center justify-center bg-canvas p-6 text-center font-sans">
-          <div className="bg-white max-w-md w-full p-8 rounded-[2rem] shadow-pop border border-rose-200 space-y-4">
+        <div className="min-h-screen flex flex-col items-center justify-center bg-canvas p-4 sm:p-6 text-center font-sans">
+          <div className="bg-surface max-w-md w-full p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop border border-rose-200 space-y-4">
             <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
               <ShieldAlert className="w-7 h-7" />
             </div>

@@ -21,6 +21,7 @@ import { parseDualCatatanPayload, sanitizeHtml } from '../utils/catatanFormat';
 import { formatSantriStatus } from '../utils/statusFormat';
 import { getAllSantriArabicNames } from '../services/academicSettingsService';
 import { formatSingleTagLabel } from '../services/labelService';
+import { formatDateDisplayID } from '../utils/dateFormat';
 
 interface SantriDetailViewProps {
   santri: Partial<Santri> & { catatan?: string };
@@ -37,8 +38,6 @@ const isFilled = (val: unknown): boolean => {
   const trimmed = String(val).trim();
   return trimmed !== '' && trimmed !== '-';
 };
-
-import { formatDateDisplayID } from '../utils/dateFormat';
 
 const formatDateDisplay = (val: string | null | undefined): string => formatDateDisplayID(val, '');
 
@@ -70,9 +69,9 @@ export default function SantriDetailView({ santri }: SantriDetailViewProps) {
   };
 
   const cardStyle =
-    'bg-white p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-card space-y-4';
+    'ui-card p-3.5 sm:p-4 space-y-3';
   const cardHeaderStyle =
-    'flex items-center gap-2.5 pb-3 border-b border-slate-100 text-sm font-bold text-slate-900 tracking-tight';
+    'flex items-center gap-2 pb-2.5 border-b border-slate-100 text-sm font-extrabold text-slate-900 tracking-tight';
 
   // 1. Identitas Pribadi
   const identityFields: DetailFieldItem[] = [];
@@ -131,7 +130,7 @@ export default function SantriDetailView({ santri }: SantriDetailViewProps) {
                 rel="noopener noreferrer"
                 title="Buka Portal Wali Santri"
                 aria-label="Buka Portal Wali Santri"
-                className="inline-flex items-center justify-center p-2 sm:p-1.5 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg bg-sky-500 hover:bg-sky-600 text-white shadow-xs transition"
+                className="inline-flex items-center justify-center p-2 sm:p-1.5 min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-xl sm:rounded-lg bg-gradient-to-b from-sky-500 to-sky-600 hover:from-sky-600 hover:to-sky-700 text-white shadow-xs transition shrink-0"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
@@ -329,18 +328,18 @@ export default function SantriDetailView({ santri }: SantriDetailViewProps) {
   const hasNoteContent = hasInternalNote || hasPublicNote;
 
   const renderFieldGrid = (fields: DetailFieldItem[]) => (
-    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
       {fields.map((item, idx) => (
         <div
           key={`${item.label}-${idx}`}
-          className={`p-3 rounded-xl bg-slate-50/80 border border-slate-100 ${
-            item.fullWidth ? 'sm:col-span-2 md:col-span-3' : ''
+          className={`p-2.5 rounded-xl bg-slate-50/80 border border-slate-100 ${
+            item.fullWidth ? 'sm:col-span-2 lg:col-span-3' : ''
           }`}
         >
-          <span className="block text-[11px] font-semibold text-slate-500 uppercase tracking-wide mb-1">
+          <span className="block text-[10.5px] font-bold text-slate-500 uppercase tracking-wide mb-0.5">
             {item.label}
           </span>
-          <div className="text-sm font-semibold text-slate-900 break-words">
+          <div className="text-xs sm:text-sm font-semibold text-slate-900 break-words tabular-nums">
             {item.value}
           </div>
         </div>

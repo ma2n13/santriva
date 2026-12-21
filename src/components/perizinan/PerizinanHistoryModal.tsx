@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   X, ArrowRight, AlertCircle, CheckCircle, Home,
-  Edit2, Trash2, Calendar, Clock
+  Edit2, Trash2, Calendar, Clock, UserCheck
 } from 'lucide-react';
 import { formatDateShort, getReturnStatusInfo } from '../../utils/perizinanDateHelpers';
 import { IconButton } from '../common/IconButton';
@@ -40,25 +40,25 @@ export const PerizinanHistoryModal: React.FC<HistoryModalProps> = ({
     <div
       {...dialogProps}
       aria-label={`Riwayat Izin Pulang ${historyModal.studentName}`}
-      className="ui-overlay !z-[70] !items-end md:!items-center !p-0 md:!p-4"
+      className="ui-overlay !z-[70]"
       onClick={() => setHistoryModal({ open: false, studentName: null })}
     >
       <div
-        className="bg-[#F8FAF9] w-full md:max-w-xl rounded-t-[2rem] md:rounded-[2rem] shadow-2xl h-[88vh] flex flex-col overflow-hidden border border-slate-200/90 animate-in zoom-in-95 fade-in duration-200"
+        className="ui-modal max-w-xl bg-canvas"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header Modal */}
-        <div className="px-5 py-4 sm:px-6 sm:py-5 bg-gradient-to-r from-white via-emerald-50/45 to-white border-b border-slate-200/80 flex justify-between items-center gap-3 shrink-0">
+        {/* Header Modal Sticky */}
+        <div className="ui-modal-header bg-gradient-to-r from-white via-emerald-50/45 to-white">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-[10px] font-extrabold text-emerald-800 bg-emerald-100/80 border border-emerald-200/80 px-2.5 py-0.5 rounded-full uppercase tracking-widest">
+            <div className="flex items-center gap-1.5 mb-1">
+              <span className="ui-badge ui-badge-emerald uppercase tracking-wider">
                 Riwayat Izin Pulang
               </span>
-              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 border border-slate-200/80 px-2 py-0.5 rounded-full">
+              <span className="ui-badge ui-badge-slate tabular-nums">
                 {historyLogs.length} Catatan
               </span>
             </div>
-            <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 font-display truncate">
+            <h3 className="text-base sm:text-lg font-extrabold text-slate-900 font-display truncate">
               {historyModal.studentName}
             </h3>
           </div>
@@ -74,7 +74,7 @@ export const PerizinanHistoryModal: React.FC<HistoryModalProps> = ({
         </div>
 
         {/* Content List */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5 custom-scrollbar">
+        <div className="ui-modal-body space-y-3 custom-scrollbar">
           {historyLogs.length === 0 ? (
             <div className="text-center py-16 bg-white rounded-2xl border border-dashed border-slate-200 text-slate-400">
               <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-center">
@@ -226,10 +226,11 @@ export const PerizinanHistoryModal: React.FC<HistoryModalProps> = ({
                           setHistoryModal({ open: false, studentName: null });
                           handleEditLog(log, true);
                         }}
-                        icon={<CheckCircle className="w-4 h-4 shrink-0" />}
+                        icon={<UserCheck className="w-3.5 h-3.5 shrink-0" />}
                         label="Konfirmasi Sudah Kembali"
                         variant="emerald"
                         size="sm"
+                        className="ring-2 ring-emerald-200/80"
                         title="Konfirmasi Sudah Kembali"
                         aria-label="Konfirmasi Sudah Kembali"
                       />

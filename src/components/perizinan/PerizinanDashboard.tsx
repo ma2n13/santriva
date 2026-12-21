@@ -11,7 +11,7 @@ import { PerizinanInputTab } from './PerizinanInputTab';
 import { PerizinanBulkInputTab } from './PerizinanBulkInputTab';
 import { PerizinanHistoryModal } from './PerizinanHistoryModal';
 import { IconButton } from '../common/IconButton';
-import { showToast } from '../common/Toast';
+import { showToast } from '../common/toastBus';
 import { formatSantriName } from '../../utils/nameFormat';
 import {
   SANTRI_TAG_GROUPS,
@@ -178,21 +178,22 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
   };
 
   return (
-    <div className="page-enter w-full bg-white shadow-card rounded-3xl border border-slate-200/80 p-4 sm:p-6 min-h-[calc(100vh-6rem)] relative">
+    <div className="ui-page page-enter">
+      <div className="ui-card ui-card-body relative">
 
       {/* HEADER UTAMA MODUL PERIZINAN */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-5 gap-4 border-b border-slate-100 pb-5">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 shrink-0 rounded-2xl bg-gradient-to-br from-emerald-700 to-emerald-900 text-white flex items-center justify-center shadow-soft">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-4 gap-3 border-b border-slate-100 pb-3.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-br from-emerald-700 to-emerald-900 text-white flex items-center justify-center shadow-soft">
             <LogOut className="w-5 h-5 rotate-180" />
           </div>
-          <div>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight font-display">
+          <div className="min-w-0">
+            <h2 className="ui-page-title font-display">
               Perizinan Pulang Santri
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500 font-medium mt-0.5 flex flex-wrap items-center gap-2">
-              <span>Bagian {activeSectionDef.label}:</span>
-              <strong className="ui-badge ui-badge-emerald">
+            <p className="ui-page-subtitle font-medium flex flex-wrap items-center gap-2">
+              <span className="truncate">Bagian {activeSectionDef.label}:</span>
+              <strong className="ui-badge ui-badge-emerald tabular-nums">
                 {sectionLogs.length} Catatan Aktif
               </strong>
             </p>
@@ -418,6 +419,7 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
         handleEditLog={handleEditLog}
         handleDeleteLog={handleDeleteLog}
       />
+      </div>
     </div>
   );
 };

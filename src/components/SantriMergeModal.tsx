@@ -12,9 +12,11 @@ import {
 import type { Santri } from '../types';
 import { IconButton } from './common/IconButton';
 import { formatSantriName } from '../utils/nameFormat';
+import { formatDateDisplayID } from '../utils/dateFormat';
 import { parseDualCatatanPayload, serializeDualCatatanPayload } from '../utils/catatanFormat';
 import { mergeSelectedSantri } from '../services/duplicateService';
 import { syncSingleSantriToBayar } from '../services/santriSyncService';
+import { useModalA11y } from '../hooks/useModalA11y';
 
 interface SantriMergeModalProps {
   isOpen: boolean;
@@ -84,6 +86,9 @@ export default function SantriMergeModal({
   const [fieldChoices, setFieldChoices] = useState<Record<string, string>>({});
   const [isMerging, setIsMerging] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { dialogProps } = useModalA11y(Boolean(isOpen && selectedSantri.length >= 2), () => {
+    if (!isMerging) onClose();
+  });
 
   // Tentukan default data utama setiap kali modal dibuka
   useEffect(() => {
@@ -223,19 +228,19 @@ export default function SantriMergeModal({
   };
 
   return (
-    <div className="ui-overlay">
-      <div className="ui-modal w-full max-w-4xl flex flex-col">
-        {/* Header */}
-        <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex justify-between items-center shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs">
-              <GitMerge className="w-6 h-6 text-amber-300" />
+    <div className="ui-overlay" {...dialogProps} aria-label="Gabungkan Data Santri">
+      <div className="ui-modal max-w-4xl">
+        {/* Header Sticky */}
+        <div className="sticky top-0 z-20 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex justify-between items-center gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs shrink-0">
+              <GitMerge className="w-5 h-5 text-amber-300" />
             </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black font-display tracking-tight text-white">
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-base font-black font-display tracking-tight text-white truncate">
                 Gabungkan {selectedSantri.length} Data Santri
               </h3>
-              <p className="text-xs text-emerald-200/90 font-medium">
+              <p className="text-xs text-emerald-200/90 font-medium truncate">
                 Pilih Data Utama dan tentukan nilai kolom jika terdapat perbedaan.
               </p>
             </div>
@@ -245,7 +250,7 @@ export default function SantriMergeModal({
             type="button"
             onClick={onClose}
             disabled={isMerging}
-            icon={<X className="w-5 h-5 text-white" />}
+            icon={<X className="w-4 h-4 text-white" />}
             label="Tutup"
             variant="ghost"
             className="text-white hover:bg-white/20"
@@ -254,23 +259,23 @@ export default function SantriMergeModal({
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto bg-canvas space-y-5 scrollbar-thin text-xs sm:text-sm">
+        <div className="ui-modal-body bg-canvas space-y-4 scrollbar-thin text-xs sm:text-sm">
           {errorMsg && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2" role="alert">
               <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {/* Langkah 1: Pilih Data Utama */}
-          <div className="ui-card p-4 sm:p-5 space-y-3">
+          <div className="ui-card p-3.5 sm:p-4 space-y-2.5">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
               <Target className="w-4 h-4 text-emerald-700" />
-              <span className="text-xs sm:text-sm font-black text-gray-900 uppercase tracking-tight">
+              <span className="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-tight">
                 1. Pilih Data Utama (Dipertahankan)
               </span>
             </div>
-            <p className="text-xs text-gray-600">
+            <p className="text-xs text-slate-600">
               Data lain yang tidak dipilih sebagai utama akan digabungkan ke Data Utama lalu dihapus. Kolom yang kosong pada Data Utama akan otomatis dilengkapi dari data lain.
             </p>
 
@@ -282,10 +287,10 @@ export default function SantriMergeModal({
                 return (
                   <label
                     key={s.id}
-                    className={`p-3.5 rounded-2xl border cursor-pointer transition-all flex items-start justify-between gap-3 ${
+                    className={`p-3 rounded-2xl border cursor-pointer transition-all flex items-start justify-between gap-2.5 ${
                       isPrimary
                         ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-500/20'
-                        : 'bg-gray-50/70 border-gray-200 hover:border-emerald-300'
+                        : 'bg-slate-50/70 border-slate-200 hover:border-emerald-300'
                     }`}
                   >
                     <input
@@ -300,27 +305,25 @@ export default function SantriMergeModal({
                     />
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-black text-gray-900 truncate">
+                        <span className="font-black text-slate-900 truncate">
                           {formatSantriName(s.nama_lengkap)}
                         </span>
                         <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            s.status === 'Aktif'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-rose-100 text-rose-800'
+                          className={`ui-badge ${
+                            s.status === 'Aktif' ? 'ui-badge-emerald' : 'ui-badge-rose'
                           }`}
                         >
                           {s.status || 'Aktif'}
                         </span>
                       </div>
-                      <div className="text-[11px] text-gray-600 flex flex-wrap gap-x-2.5 gap-y-0.5">
+                      <div className="text-[11px] text-slate-600 flex flex-wrap gap-x-2.5 gap-y-0.5 tabular-nums">
                         {s.nis && <span>NIS: <strong className="font-mono">{s.nis}</strong></span>}
                         {s.kelas && <span>Kelas: <strong>{s.kelas}</strong></span>}
                         {s.no_hp_wali && <span>HP Wali: <strong className="font-mono">{s.no_hp_wali}</strong></span>}
                         <span className="text-emerald-700 font-semibold">{filledCount} kolom terisi</span>
                       </div>
                       {s.alamat_jalan && (
-                        <p className="text-[11px] text-gray-500 truncate">{s.alamat_jalan}</p>
+                        <p className="text-[11px] text-slate-500 truncate">{s.alamat_jalan}</p>
                       )}
                     </div>
 
@@ -328,7 +331,7 @@ export default function SantriMergeModal({
                       className={`shrink-0 px-2.5 py-1 rounded-xl text-[10px] font-black uppercase flex items-center gap-1 ${
                         isPrimary
                           ? 'bg-emerald-700 text-white'
-                          : 'bg-white border border-gray-200 text-gray-500'
+                          : 'bg-white border border-slate-200 text-slate-500'
                       }`}
                     >
                       {isPrimary ? (
@@ -347,7 +350,7 @@ export default function SantriMergeModal({
 
           {/* Langkah 2: Resolusi Perbedaan Nilai Kolom (jika ada) */}
           {conflicts.length > 0 && (
-            <div className="bg-amber-50/70 p-4 sm:p-5 rounded-3xl border border-amber-200 shadow-xs space-y-3">
+            <div className="bg-amber-50/70 p-3.5 sm:p-4 rounded-2xl border border-amber-200 shadow-xs space-y-2.5">
               <div className="flex items-center gap-2 pb-2 border-b border-amber-200/70">
                 <AlertTriangle className="w-4 h-4 text-amber-700" />
                 <span className="text-xs sm:text-sm font-black text-amber-950 uppercase tracking-tight">
@@ -355,18 +358,18 @@ export default function SantriMergeModal({
                 </span>
               </div>
 
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {conflicts.map(conflict => {
                   const selectedVal = (resolvedValues as any)[conflict.key] || conflict.options[0]?.value;
                   return (
                     <div
                       key={conflict.key}
-                      className="bg-white p-3 rounded-2xl border border-amber-200/80 space-y-2"
+                      className="bg-white p-3 rounded-xl border border-amber-200/80 space-y-1.5"
                     >
-                      <span className="block text-xs font-extrabold text-gray-800">
+                      <span className="block text-xs font-extrabold text-slate-800">
                         {conflict.label}
                       </span>
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex flex-wrap gap-1.5">
                         {conflict.options.map(opt => {
                           const active = selectedVal === opt.value;
                           return (
@@ -375,7 +378,7 @@ export default function SantriMergeModal({
                               className={`cursor-pointer px-3 py-1.5 rounded-xl border text-xs transition-all flex items-center gap-1.5 ${
                                 active
                                   ? 'bg-emerald-800 text-white border-emerald-900 font-bold shadow-xs'
-                                  : 'bg-gray-50 text-gray-700 border-gray-200 hover:border-emerald-300'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300'
                               }`}
                             >
                               <input
@@ -391,10 +394,10 @@ export default function SantriMergeModal({
                                 }
                               />
                               {active && <Check className="w-3.5 h-3.5 text-emerald-300 shrink-0" />}
-                              <span>{opt.display}</span>
+                              <span>{conflict.key.includes('tanggal') ? formatDateDisplayID(opt.display, opt.display) : opt.display}</span>
                               <span
                                 className={`text-[10px] ${
-                                  active ? 'text-emerald-200' : 'text-gray-400'
+                                  active ? 'text-emerald-200' : 'text-slate-400'
                                 }`}
                               >
                                 ({opt.fromNames.join(', ')})
@@ -411,30 +414,32 @@ export default function SantriMergeModal({
           )}
 
           {/* Langkah 3: Ringkasan Hasil Penggabungan */}
-          <div className="ui-card p-4 sm:p-5 space-y-3">
+          <div className="ui-card p-3.5 sm:p-4 space-y-2.5">
             <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
               <Sparkles className="w-4 h-4 text-emerald-700" />
-              <span className="text-xs sm:text-sm font-black text-gray-900 uppercase tracking-tight">
+              <span className="text-xs sm:text-sm font-black text-slate-900 uppercase tracking-tight">
                 {conflicts.length > 0 ? '3. ' : '2. '}Pratinjau Data Gabungan (Hanya Kolom Terisi)
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               {FIELD_DEFINITIONS.filter(f => isFilled((resolvedValues as any)[f.key])).map(f => (
                 <div
                   key={f.key}
-                  className="p-2.5 rounded-xl bg-gray-50 border border-gray-100"
+                  className="p-2.5 rounded-xl bg-slate-50 border border-slate-100"
                 >
-                  <span className="block text-[10px] font-bold text-gray-500 uppercase">
+                  <span className="block text-[10px] font-bold text-slate-500 uppercase">
                     {f.label}
                   </span>
-                  <span className="text-xs font-bold text-gray-900 break-words">
-                    {String((resolvedValues as any)[f.key])}
+                  <span className="text-xs font-bold text-slate-900 break-words tabular-nums">
+                    {f.key.includes('tanggal')
+                      ? formatDateDisplayID(String((resolvedValues as any)[f.key]), String((resolvedValues as any)[f.key]))
+                      : String((resolvedValues as any)[f.key])}
                   </span>
                 </div>
               ))}
               {isFilled(resolvedValues.asrama) && (
-                <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-100 sm:col-span-2 md:col-span-3">
+                <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-100 sm:col-span-2 lg:col-span-3">
                   <span className="block text-[10px] font-bold text-emerald-800 uppercase">
                     Gabungan Label / Asrama
                   </span>
@@ -447,9 +452,9 @@ export default function SantriMergeModal({
           </div>
         </div>
 
-        {/* Footer */}
-        <div className="px-5 sm:px-6 py-3.5 border-t border-gray-100 bg-white flex items-center justify-between gap-3 shrink-0">
-          <span className="text-[11px] text-gray-500 font-medium">
+        {/* Footer Sticky */}
+        <div className="ui-modal-footer justify-between">
+          <span className="text-[11px] text-slate-500 font-medium">
             Riwayat pelanggaran, catatan, prestasi, tagihan, raport, nilai &amp; absensi akan dipindahkan ke Data Utama.
           </span>
           <div className="flex items-center gap-2 shrink-0">

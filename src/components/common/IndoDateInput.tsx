@@ -42,7 +42,7 @@ export const IndoDateInput: React.FC<IndoDateInputProps> = ({
 
   return (
     <div
-      className={`relative flex items-center cursor-pointer ${wrapperClassName}`}
+      className={`group relative flex items-center cursor-pointer ${disabled ? 'cursor-not-allowed opacity-70' : ''} ${wrapperClassName}`}
       onClick={openPicker}
     >
       {/* Tampilan visual yang selalu berformat DD/MM/YYYY */}
@@ -54,10 +54,10 @@ export const IndoDateInput: React.FC<IndoDateInputProps> = ({
         placeholder={placeholder}
         disabled={disabled}
         aria-hidden="true"
-        className={`${className} ${showCalendarIcon ? 'pr-8' : ''} pointer-events-none select-none`}
+        className={`${className || 'ui-input'} ${showCalendarIcon ? 'pr-8' : ''} tabular-nums pointer-events-none select-none group-hover:border-emerald-300/90 group-focus-within:border-emerald-500 group-focus-within:ring-4 group-focus-within:ring-emerald-500/15`}
       />
       {showCalendarIcon && (
-        <Calendar className="w-4 h-4 text-slate-400 absolute right-2.5 pointer-events-none" />
+        <Calendar className="w-4 h-4 text-slate-400 group-focus-within:text-emerald-600 transition-colors absolute right-2.5 pointer-events-none" />
       )}
       {/* Native date picker transparan agar kalender & keyboard tetap berfungsi */}
       <input
@@ -117,7 +117,7 @@ export const IndoDateTimeInput: React.FC<IndoDateInputProps> = ({
 
   return (
     <div
-      className={`relative flex items-center cursor-pointer ${wrapperClassName}`}
+      className={`group relative flex items-center cursor-pointer ${disabled ? 'cursor-not-allowed opacity-70' : ''} ${wrapperClassName}`}
       onClick={openPicker}
     >
       <input
@@ -128,10 +128,10 @@ export const IndoDateTimeInput: React.FC<IndoDateInputProps> = ({
         placeholder={placeholder}
         disabled={disabled}
         aria-hidden="true"
-        className={`${className} ${showCalendarIcon ? 'pr-8' : ''} pointer-events-none select-none`}
+        className={`${className || 'ui-input'} ${showCalendarIcon ? 'pr-8' : ''} tabular-nums pointer-events-none select-none group-hover:border-emerald-300/90 group-focus-within:border-emerald-500 group-focus-within:ring-4 group-focus-within:ring-emerald-500/15`}
       />
       {showCalendarIcon && (
-        <Calendar className="w-4 h-4 text-slate-400 absolute right-2.5 pointer-events-none" />
+        <Calendar className="w-4 h-4 text-slate-400 group-focus-within:text-emerald-600 transition-colors absolute right-2.5 pointer-events-none" />
       )}
       <input
         ref={inputRef}

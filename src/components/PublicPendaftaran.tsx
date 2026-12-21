@@ -286,20 +286,21 @@ export default function PublicPendaftaran() {
   if (isSuccess) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center p-4 font-sans">
-        <div className="bg-white p-8 sm:p-10 rounded-[2rem] shadow-pop border border-slate-200/80 max-w-md w-full text-center animate-in fade-in zoom-in-95 duration-300">
-          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto mb-5">
+        <div className="bg-surface p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop border border-slate-200/80 max-w-md w-full text-center animate-in fade-in zoom-in-95 duration-300">
+          <div className="w-16 h-16 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center mx-auto mb-4">
             <CheckCircle className="w-9 h-9 text-emerald-600" />
           </div>
-          <h2 className="text-2xl font-black text-emerald-950 font-display mb-2">Alhamdulillah!</h2>
-          <p className="text-slate-600 text-sm leading-relaxed mb-7">Data Anda berhasil dikirim dan sedang ditinjau oleh Admin. Setelah disetujui, data akan masuk ke Sistem Induk.</p>
-          <div className="flex justify-center">
+          <h2 className="text-xl sm:text-2xl font-black text-emerald-950 font-display mb-2">Alhamdulillah!</h2>
+          <p className="text-slate-600 text-xs sm:text-sm leading-relaxed mb-6">Data Anda berhasil dikirim dan sedang ditinjau oleh Admin. Setelah disetujui, data akan masuk ke Sistem Induk.</p>
+          <div className="flex flex-col items-center gap-1.5">
             <IconButton 
               onClick={() => window.location.reload()} 
-              icon={<CheckCircle className="w-5 h-5" />}
+              icon={<RefreshCw className="w-5 h-5" />}
               label="Tutup & Muat Ulang"
               variant="emerald"
               size="lg"
             />
+            <span className="text-[11px] font-semibold text-slate-500">Muat ulang formulir</span>
           </div>
         </div>
       </div>
@@ -307,24 +308,24 @@ export default function PublicPendaftaran() {
   }
 
   return (
-    <div className="min-h-screen bg-canvas py-6 sm:py-10 px-3 sm:px-4 font-sans">
-      <div className="max-w-4xl mx-auto bg-white rounded-[2rem] shadow-pop overflow-hidden border border-slate-200/80 page-enter">
-        <div className="bg-gradient-to-br from-[#032219] via-[#043325] to-[#021812] p-7 sm:p-10 text-center text-white relative overflow-hidden border-b-4 border-amber-400">
+    <div className="min-h-screen bg-canvas py-4 sm:py-8 px-2.5 sm:px-4 font-sans">
+      <div className="max-w-4xl mx-auto bg-surface rounded-2xl sm:rounded-3xl shadow-pop overflow-hidden border border-slate-200/80 page-enter">
+        <div className="bg-gradient-to-br from-[#032219] via-[#043325] to-[#021812] p-5 sm:p-8 text-center text-white relative overflow-hidden border-b-4 border-amber-400">
           <div className="pointer-events-none absolute inset-0 opacity-25">
             <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-amber-400 blur-3xl" />
             <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-emerald-500 blur-3xl" />
           </div>
           <div className="relative z-10 flex flex-col items-center">
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300 bg-emerald-950/70 border border-emerald-700/60 px-3.5 py-1 rounded-full mb-2.5">
+            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-emerald-300 bg-emerald-950/70 border border-emerald-700/60 px-3 py-1 rounded-full mb-2">
               Manajemen Pondok &amp; Madrasah
             </span>
-            <h2 className="text-lg sm:text-xl font-bold tracking-tight text-emerald-100/90 font-display">
+            <h2 className="text-base sm:text-lg font-bold tracking-tight text-emerald-100/90 font-display">
               Daruttauhid Al-'Alawiyyah Jepara
             </h2>
-            <h1 className="text-2xl sm:text-3xl font-black text-amber-300 mt-1.5 font-display tracking-tight">
+            <h1 className="text-xl sm:text-2xl font-black text-amber-300 mt-1 font-display tracking-tight">
               Formulir Pendataan &amp; Pembaruan Santri
             </h1>
-            <p className="text-xs sm:text-sm text-emerald-100/80 mt-2 max-w-lg leading-relaxed">
+            <p className="text-xs sm:text-sm text-emerald-100/80 mt-1.5 max-w-lg leading-relaxed">
               Silakan lengkapi data santri secara akurat. Data akan diverifikasi oleh tim administrasi sebelum dicatat dalam buku induk.
             </p>
           </div>
@@ -363,7 +364,7 @@ export default function PublicPendaftaran() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="p-5 sm:p-9">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-7">
           {errorMsg && <div className="mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-3 rounded-2xl text-sm"><AlertCircle className="w-5 h-5 shrink-0 text-rose-600"/> <p className="font-semibold">{errorMsg}</p></div>}
 
           {jenisPengajuan === 'Update' && !selectedSantriId && (
@@ -406,13 +407,13 @@ export default function PublicPendaftaran() {
           {/* MODAL VERIFIKASI IDENTITAS SEBELUM EDIT DATA */}
           {verifyingSantri && (
             <div className="ui-overlay" {...verifyDialogProps} aria-labelledby="verify-santri-title">
-              <div className="ui-modal max-w-md w-full flex flex-col max-h-[90dvh]">
-                <div className="flex justify-between items-center p-5 pb-3 border-b border-slate-100 shrink-0">
-                  <div className="flex items-center gap-2.5 text-emerald-900 font-bold">
-                    <span className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+              <div className="ui-modal max-w-md">
+                <div className="ui-modal-header">
+                  <div className="flex items-center gap-2.5 text-emerald-900 font-bold min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 shrink-0">
                       <ShieldCheck className="w-4 h-4" />
                     </span>
-                    <span id="verify-santri-title">Verifikasi Identitas Santri</span>
+                    <span id="verify-santri-title" className="truncate text-sm sm:text-base">Verifikasi Identitas Santri</span>
                   </div>
                   <IconButton 
                     type="button" 
@@ -423,8 +424,8 @@ export default function PublicPendaftaran() {
                     size="sm"
                   />
                 </div>
-                <div className="p-5 overflow-y-auto flex-1 space-y-4">
-                  <p className="text-sm text-slate-600 leading-relaxed">
+                <div className="ui-modal-body space-y-3.5">
+                  <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                     Demi perlindungan data pribadi santri ananda <b className="text-slate-900">{verifyingSantri.nama_lengkap}</b>, silakan masukkan <b className="text-slate-900">Tanggal Lahir</b> (format DD/MM/YYYY) atau <b className="text-slate-900">NIS</b> santri untuk membuka formulir:
                   </p>
                   <div>
@@ -439,66 +440,66 @@ export default function PublicPendaftaran() {
                       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleVerifySubmit(); } }}
                     />
                   </div>
-                  {verifyError && <p className="text-xs text-rose-700 font-semibold bg-rose-50 p-2.5 rounded-xl border border-rose-200">{verifyError}</p>}
-                  <div className="flex gap-2 justify-end pt-2 flex-nowrap shrink-0">
-                    <IconButton 
-                      type="button" 
-                      onClick={() => { setVerifyingSantri(null); setVerifyError(null); }} 
-                      icon={<X className="w-4 h-4" />}
-                      label="Batal"
-                      variant="gray"
-                    />
-                    <IconButton 
-                      type="button" 
-                      onClick={handleVerifySubmit} 
-                      disabled={isVerifying} 
-                      icon={isVerifying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                      title="Verifikasi tanggal lahir & buka data santri"
-                      label={isVerifying ? 'Memeriksa...' : 'Verifikasi'}
-                      variant="emerald"
-                    />
-                  </div>
+                  {verifyError && <p className="text-xs text-rose-700 font-semibold bg-rose-50 p-2.5 rounded-xl border border-rose-200" role="alert">{verifyError}</p>}
+                </div>
+                <div className="ui-modal-footer">
+                  <IconButton 
+                    type="button" 
+                    onClick={() => { setVerifyingSantri(null); setVerifyError(null); }} 
+                    icon={<X className="w-4 h-4" />}
+                    label="Batal"
+                    variant="gray"
+                  />
+                  <IconButton 
+                    type="button" 
+                    onClick={handleVerifySubmit} 
+                    disabled={isVerifying} 
+                    icon={isVerifying ? <RefreshCw className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+                    title="Verifikasi tanggal lahir & buka data santri"
+                    label={isVerifying ? 'Memeriksa...' : 'Verifikasi'}
+                    variant="emerald"
+                  />
                 </div>
               </div>
             </div>
           )}
 
           {(jenisPengajuan === 'Baru' || (jenisPengajuan === 'Update' && selectedSantriId)) && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3.5">
               
-              <div className="md:col-span-2 pb-2.5 border-b border-slate-200/80 text-emerald-950 font-extrabold text-base mt-2 flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center">1</span>
+              <div className="sm:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200/80 text-emerald-950 font-extrabold text-sm sm:text-base mt-1 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center shrink-0">1</span>
                 Identitas Diri
               </div>
-              <div className="md:col-span-2"><label htmlFor="pub-nama" className="ui-label">Nama Lengkap Sesuai Ijazah/KK *</label><input id="pub-nama" required type="text" name="nama_lengkap" value={formData.nama_lengkap || ''} onChange={handleChange} className="ui-input" /></div>
-              <div><label htmlFor="pub-nik" className="ui-label">NIK (16 Digit)</label><input id="pub-nik" type="text" inputMode="numeric" maxLength={16} name="nik" value={formData.nik || ''} onChange={handleChange} placeholder="16 digit angka" className="ui-input" /></div>
-              <div><label htmlFor="pub-nisn" className="ui-label">NISN (10 Digit)</label><input id="pub-nisn" type="text" inputMode="numeric" maxLength={10} name="nisn" value={formData.nisn || ''} onChange={handleChange} placeholder="10 digit angka" className="ui-input" /></div>
+              <div className="sm:col-span-2 lg:col-span-3"><label htmlFor="pub-nama" className="ui-label">Nama Lengkap Sesuai Ijazah/KK *</label><input id="pub-nama" required type="text" name="nama_lengkap" value={formData.nama_lengkap || ''} onChange={handleChange} className="ui-input" /></div>
+              <div><label htmlFor="pub-nik" className="ui-label">NIK (16 Digit)</label><input id="pub-nik" type="text" inputMode="numeric" maxLength={16} name="nik" value={formData.nik || ''} onChange={handleChange} placeholder="16 digit angka" className="ui-input tabular-nums" /></div>
+              <div><label htmlFor="pub-nisn" className="ui-label">NISN (10 Digit)</label><input id="pub-nisn" type="text" inputMode="numeric" maxLength={10} name="nisn" value={formData.nisn || ''} onChange={handleChange} placeholder="10 digit angka" className="ui-input tabular-nums" /></div>
               <div><label htmlFor="pub-jk" className="ui-label">Jenis Kelamin</label><select id="pub-jk" name="jenis_kelamin" value={formData.jenis_kelamin || ''} onChange={handleChange} className="ui-input"><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select></div>
               <div><label htmlFor="pub-tpl" className="ui-label">Tempat Lahir</label><input id="pub-tpl" type="text" name="tempat_lahir" value={formData.tempat_lahir || ''} onChange={handleChange} className="ui-input" /></div>
-              <div><label htmlFor="pub-tgl" className="ui-label">Tanggal Lahir</label><IndoDateInput id="pub-tgl" name="tanggal_lahir" value={formData.tanggal_lahir || ''} onChange={handleChange} className="ui-input" /></div>
-              <div><label htmlFor="pub-hp-santri" className="ui-label">No. HP / WhatsApp Santri</label><input id="pub-hp-santri" type="tel" inputMode="tel" name="no_hp_santri" value={formData.no_hp_santri || ''} onChange={handleChange} placeholder="08xxxxxxxxxx" className="ui-input" /></div>
+              <div><label htmlFor="pub-tgl" className="ui-label">Tanggal Lahir (DD/MM/YYYY)</label><IndoDateInput showCalendarIcon id="pub-tgl" name="tanggal_lahir" value={formData.tanggal_lahir || ''} onChange={handleChange} className="ui-input" /></div>
+              <div><label htmlFor="pub-hp-santri" className="ui-label">No. HP / WhatsApp Santri</label><input id="pub-hp-santri" type="tel" inputMode="tel" name="no_hp_santri" value={formData.no_hp_santri || ''} onChange={handleChange} placeholder="08xxxxxxxxxx" className="ui-input tabular-nums" /></div>
 
-              <div className="md:col-span-2 pb-2.5 border-b border-slate-200/80 text-emerald-950 font-extrabold text-base mt-6 flex flex-wrap items-center gap-2.5">
-                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center">2</span>
+              <div className="sm:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200/80 text-emerald-950 font-extrabold text-sm sm:text-base mt-4 flex flex-wrap items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center shrink-0">2</span>
                 Administrasi &amp; Pondok 
                 {jenisPengajuan === 'Baru' && <span className="ui-badge ui-badge-amber">Diisi Admin setelah diterima</span>}
               </div>
-              <div><label className="ui-label">NIS (Bila Ada)</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="nis" value={formData.nis || ''} onChange={handleChange} className="ui-input" /></div>
-              <div><label className="ui-label">Tahun Masuk</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="tahun_masuk" value={formData.tahun_masuk || ''} onChange={handleChange} placeholder="Contoh: 2024" className="ui-input" /></div>
+              <div><label className="ui-label">NIS (Bila Ada)</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="nis" value={formData.nis || ''} onChange={handleChange} className="ui-input tabular-nums" /></div>
+              <div><label className="ui-label">Tahun Masuk</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="tahun_masuk" value={formData.tahun_masuk || ''} onChange={handleChange} placeholder="Contoh: 2024" className="ui-input tabular-nums" /></div>
               <div><label className="ui-label">Kelas</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="kelas" value={formData.kelas || ''} onChange={handleChange} className="ui-input" /></div>
               <div><label className="ui-label">Asrama</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="asrama" value={formData.asrama || ''} onChange={handleChange} className="ui-input" /></div>
               <div><label className="ui-label">Status</label><select disabled={jenisPengajuan === 'Baru'} name="status" value={formData.status || 'Aktif'} onChange={handleChange} className="ui-input"><option value="Aktif">Aktif</option><option value="Alumni/Lulus">Alumni / Lulus</option><option value="Keluar/Pindah">Keluar/Pindah</option></select></div>
-              <div><label className="ui-label">Tahun Keluar</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="tahun_keluar" value={formData.tahun_keluar || ''} onChange={handleChange} className="ui-input" /></div>
+              <div><label className="ui-label">Tahun Keluar</label><input disabled={jenisPengajuan === 'Baru'} type="text" name="tahun_keluar" value={formData.tahun_keluar || ''} onChange={handleChange} className="ui-input tabular-nums" /></div>
 
-              <div className="md:col-span-2 pb-2.5 border-b border-slate-200/80 text-emerald-950 font-extrabold text-base mt-6 flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center">3</span>
+              <div className="sm:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200/80 text-emerald-950 font-extrabold text-sm sm:text-base mt-4 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center shrink-0">3</span>
                 Alamat Lengkap
               </div>
-              <div className="md:col-span-2"><label htmlFor="pub-alamat" className="ui-label">Jalan / Dusun / RT / RW *</label><input id="pub-alamat" required type="text" name="alamat_jalan" value={formData.alamat_jalan || ''} onChange={handleChange} className="ui-input" /></div>
+              <div className="sm:col-span-2 lg:col-span-3"><label htmlFor="pub-alamat" className="ui-label">Jalan / Dusun / RT / RW *</label><input id="pub-alamat" required type="text" name="alamat_jalan" value={formData.alamat_jalan || ''} onChange={handleChange} className="ui-input" /></div>
               
               {wilayahError ? (
                 <>
-                  <div className="md:col-span-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 font-medium">
+                  <div className="sm:col-span-2 lg:col-span-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5 font-medium">
                     Layanan daftar wilayah sedang tidak dapat dijangkau. Silakan ketik alamat wilayah secara manual di bawah ini.
                   </div>
                   <div><label htmlFor="pub-prov-m" className="ui-label">Provinsi</label><input id="pub-prov-m" type="text" name="provinsi" value={formData.provinsi || ''} onChange={handleChange} className="ui-input" /></div>
@@ -538,10 +539,10 @@ export default function PublicPendaftaran() {
                   </div>
                 </>
               )}
-              <div className="md:col-span-2"><label className="ui-label">Kode Pos</label><input type="text" name="kode_pos" value={formData.kode_pos || ''} onChange={handleChange} className="ui-input" /></div>
+              <div><label className="ui-label">Kode Pos</label><input type="text" name="kode_pos" value={formData.kode_pos || ''} onChange={handleChange} className="ui-input tabular-nums" /></div>
 
-              <div className="md:col-span-2 pb-2.5 border-b border-slate-200/80 text-emerald-950 font-extrabold text-base mt-6 flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center">4</span>
+              <div className="sm:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200/80 text-emerald-950 font-extrabold text-sm sm:text-base mt-4 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center shrink-0">4</span>
                 Data Orang Tua / Wali
               </div>
               <div><label className="ui-label">Nama Ayah</label><input type="text" name="nama_ayah" value={formData.nama_ayah || ''} onChange={handleChange} className="ui-input" /></div>
@@ -549,15 +550,15 @@ export default function PublicPendaftaran() {
               <div><label className="ui-label">Nama Ibu</label><input type="text" name="nama_ibu" value={formData.nama_ibu || ''} onChange={handleChange} className="ui-input" /></div>
               <div><label className="ui-label">Pekerjaan Ibu</label><input type="text" name="pekerjaan_ibu" value={formData.pekerjaan_ibu || ''} onChange={handleChange} className="ui-input" /></div>
               <div><label className="ui-label">Nama Wali (Opsional)</label><input type="text" name="nama_wali" value={formData.nama_wali || ''} onChange={handleChange} className="ui-input" /></div>
-              <div><label className="ui-label">No. WhatsApp Orang Tua / Wali</label><input type="text" name="no_hp_wali" value={formData.no_hp_wali || ''} onChange={handleChange} className="ui-input" /></div>
+              <div><label className="ui-label">No. WhatsApp Orang Tua / Wali</label><input type="tel" inputMode="tel" name="no_hp_wali" value={formData.no_hp_wali || ''} onChange={handleChange} className="ui-input tabular-nums" /></div>
 
-              <div className="md:col-span-2 pb-2.5 border-b border-slate-200/80 text-emerald-950 font-extrabold text-base mt-6 flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center">5</span>
+              <div className="sm:col-span-2 lg:col-span-3 pb-2 border-b border-slate-200/80 text-emerald-950 font-extrabold text-sm sm:text-base mt-4 flex items-center gap-2">
+                <span className="w-6 h-6 rounded-lg bg-emerald-800 text-white text-xs font-black flex items-center justify-center shrink-0">5</span>
                 Informasi Tambahan
               </div>
-              <div className="md:col-span-2"><label className="ui-label">Catatan Khusus (Riwayat Medis, dll)</label><textarea name="catatan" value={formData.catatan || ''} onChange={handleChange} rows={3} className="ui-input"></textarea></div>
+              <div className="sm:col-span-2 lg:col-span-3"><label className="ui-label">Catatan Khusus (Riwayat Medis, dll)</label><textarea name="catatan" value={formData.catatan || ''} onChange={handleChange} rows={3} className="ui-input"></textarea></div>
 
-              <div className="md:col-span-2 mt-8 pt-6 border-t border-slate-200/80 flex items-center justify-between gap-4 shrink-0">
+              <div className="sm:col-span-2 lg:col-span-3 mt-5 pt-4 border-t border-slate-200/80 flex items-center justify-between gap-4 shrink-0">
                 <p className="text-xs text-slate-600">Pastikan data yang bertanda (*) sudah terisi dengan benar sebelum mengirim.</p>
                 <div className="flex items-center gap-2.5 shrink-0">
                   <span className="text-xs font-bold text-emerald-900">

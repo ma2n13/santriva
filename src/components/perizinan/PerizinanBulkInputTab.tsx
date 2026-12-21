@@ -153,6 +153,7 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
               </label>
               {bulkIsSameTglPulang && (
                 <IndoDateInput
+                  showCalendarIcon
                   value={bulkGlobalTglPulang}
                   onChange={(e) => setBulkGlobalTglPulang(e.target.value)}
                   className="ui-input py-2"
@@ -173,6 +174,7 @@ export const PerizinanBulkInputTab: React.FC<BulkInputTabProps> = ({
               </label>
               {bulkIsSameTglKembali && (
                 <IndoDateInput
+                  showCalendarIcon
                   value={bulkGlobalTglKembali}
                   onChange={(e) => setBulkGlobalTglKembali(e.target.value)}
                   className="ui-input py-2"

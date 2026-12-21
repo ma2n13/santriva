@@ -121,9 +121,17 @@
    KOMPONEN UI STANDAR (dapat dipakai di seluruh halaman)
    ========================================================================= */
 @layer components {
+  /* Kontainer halaman standar: padat, lega di PC, bebas overflow di HP */
+  .ui-page {
+    @apply mx-auto w-full max-w-[1440px] space-y-3 sm:space-y-4 font-sans;
+  }
+
   /* Kartu / panel standar */
   .ui-card {
-    @apply bg-white rounded-2xl border border-slate-200/80 shadow-card;
+    @apply bg-surface rounded-2xl border border-slate-200/80 shadow-card;
+  }
+  .ui-card-body {
+    @apply p-3.5 sm:p-4 lg:p-5;
   }
   .ui-card-hover {
     @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-pop hover:border-emerald-200;
@@ -131,26 +139,35 @@
 
   /* Kepala halaman: judul + deskripsi singkat + aksi (kompak & rapi) */
   .ui-page-header {
-    @apply flex flex-wrap items-center justify-between gap-2.5 mb-4;
+    @apply flex flex-wrap items-center justify-between gap-2.5 mb-3;
   }
   .ui-page-title {
-    @apply text-lg sm:text-xl font-extrabold text-emerald-950 tracking-tight leading-tight;
+    @apply text-base sm:text-lg lg:text-xl font-extrabold text-emerald-950 tracking-tight leading-tight;
   }
   .ui-page-subtitle {
-    @apply text-xs sm:text-sm text-slate-500 mt-0.5 leading-snug;
+    @apply text-xs text-slate-500 mt-0.5 leading-snug;
   }
 
-  /* Label & kolom isian formulir (lebih kompak) */
+  /* Label & kolom isian formulir (kompak, jelas, tegas pada validasi) */
   .ui-label {
     @apply block text-[11px] font-bold text-slate-600 mb-1 tracking-wide;
   }
   .ui-input {
-    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500;
+    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition hover:border-emerald-300/90 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500 disabled:border-slate-200;
+  }
+  .ui-input-error {
+    @apply border-rose-400 bg-rose-50/30 focus:border-rose-500 focus:ring-rose-500/15;
+  }
+  .ui-error-text {
+    @apply mt-1 text-[11px] font-semibold text-rose-600 leading-snug;
+  }
+  .ui-helper-text {
+    @apply mt-1 text-[11px] font-medium text-slate-500 leading-snug;
   }
 
   /* Lencana status */
   .ui-badge {
-    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold leading-5 border;
+    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold leading-4 border whitespace-nowrap;
   }
   .ui-badge-emerald { @apply bg-emerald-50 text-emerald-800 border-emerald-200; }
   .ui-badge-amber   { @apply bg-amber-50 text-amber-800 border-amber-200; }
@@ -158,26 +175,40 @@
   .ui-badge-sky     { @apply bg-sky-50 text-sky-700 border-sky-200; }
   .ui-badge-slate   { @apply bg-slate-100 text-slate-600 border-slate-200; }
 
-  /* Tabel data modern kompak */
+  /* Bilah tab standar (kompak & scrollable di HP) */
+  .ui-tabs {
+    @apply inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/80 overflow-x-auto max-w-full;
+  }
+  .ui-tab {
+    @apply inline-flex items-center justify-center gap-1.5 px-3 min-h-[36px] rounded-lg text-xs font-bold whitespace-nowrap transition-all shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40;
+  }
+  .ui-tab-active {
+    @apply bg-emerald-800 text-white shadow-xs;
+  }
+  .ui-tab-inactive {
+    @apply text-slate-600 hover:text-slate-900 hover:bg-white/80;
+  }
+
+  /* Tabel data modern kompak & angka sejajar */
   .ui-table-wrap {
     @apply overflow-x-auto rounded-2xl border border-slate-200/80 bg-white shadow-card;
   }
   .ui-table {
-    @apply w-full text-xs sm:text-sm text-left;
+    @apply w-full text-xs sm:text-[13px] text-left tabular-nums;
   }
   .ui-table thead th {
-    @apply sticky top-0 bg-slate-50/95 backdrop-blur px-3 py-2.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-200;
+    @apply sticky top-0 z-10 bg-slate-50/95 backdrop-blur px-3 py-2 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500 border-b border-slate-200 whitespace-nowrap;
   }
   .ui-table tbody td {
-    @apply px-3 py-2.5 border-b border-slate-100 text-slate-700;
+    @apply px-3 py-2 border-b border-slate-100 text-slate-700 align-middle;
   }
   .ui-table tbody tr {
-    @apply transition-colors hover:bg-emerald-50/50;
+    @apply transition-colors hover:bg-emerald-50/45;
   }
 
   /* Kondisi kosong */
   .ui-empty {
-    @apply flex flex-col items-center justify-center text-center gap-2 py-12 px-6 text-slate-500;
+    @apply flex flex-col items-center justify-center text-center gap-2 py-10 px-5 text-slate-500;
   }
 
   /* Skeleton loading */
@@ -190,12 +221,21 @@
     animation: shimmer 1.4s infinite;
   }
 
-  /* Latar overlay modal standar (responsif HP, tablet & desktop) */
+  /* Latar overlay & kontainer modal standar (responsif 94dvh HP, header & footer sticky) */
   .ui-overlay {
-    @apply fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-slate-950/55 backdrop-blur-sm animate-in fade-in duration-200;
+    @apply fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-950/55 backdrop-blur-sm animate-in fade-in duration-200;
   }
   .ui-modal {
-    @apply bg-white rounded-2xl sm:rounded-3xl shadow-pop border border-slate-200/70 max-h-[94dvh] sm:max-h-[92vh] overflow-hidden animate-in zoom-in-95 fade-in duration-200;
+    @apply bg-white rounded-2xl sm:rounded-3xl shadow-pop border border-slate-200/80 w-full max-h-[94dvh] sm:max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 fade-in duration-200;
+  }
+  .ui-modal-header {
+    @apply sticky top-0 z-20 shrink-0 flex items-center justify-between gap-3 px-4 py-3 sm:px-5 sm:py-3.5 bg-white border-b border-slate-100;
+  }
+  .ui-modal-body {
+    @apply flex-1 min-h-0 overflow-y-auto px-4 py-3.5 sm:px-5 sm:py-4;
+  }
+  .ui-modal-footer {
+    @apply sticky bottom-0 z-20 shrink-0 flex flex-wrap items-center justify-end gap-2 px-4 py-3 sm:px-5 bg-slate-50/95 backdrop-blur-xs border-t border-slate-100;
   }
 }
 

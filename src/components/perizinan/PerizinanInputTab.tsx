@@ -389,9 +389,10 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="ui-label">
-                Tanggal Pulang
+                Tanggal Pulang (DD/MM/YYYY)
               </label>
               <IndoDateInput
+                showCalendarIcon
                 required
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
@@ -400,9 +401,10 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
             </div>
             <div>
               <label className="ui-label">
-                Rencana Balik Pondok
+                Rencana Balik Pondok (DD/MM/YYYY)
               </label>
               <IndoDateInput
+                showCalendarIcon
                 required
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
@@ -447,10 +449,11 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
 
             {showRealization && (
               <div className="bg-amber-50/70 p-3.5 rounded-2xl border border-amber-200 animate-in fade-in duration-200">
-                <label className="block text-xs font-bold text-amber-900 tracking-wide mb-1.5">
-                  Realisasi Kembali Pondok
+                <label className="ui-label text-amber-900">
+                  Realisasi Kembali Pondok (DD/MM/YYYY)
                 </label>
                 <IndoDateInput
+                  showCalendarIcon
                   value={actualReturnDate}
                   onChange={(e) => setActualReturnDate(e.target.value)}
                   className="ui-input border-amber-300"

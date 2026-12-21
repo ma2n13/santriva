@@ -1152,19 +1152,19 @@ export default function DuplicateReviewModal({
         const candidateTargets = group.items.filter(i => i.santri.id !== sourceItem.santri.id);
 
         return (
-          <div className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
-            <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 space-y-4">
-              <div className="flex items-start justify-between border-b pb-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-emerald-100 text-emerald-800 rounded-xl">
-                    <Target className="w-5 h-5" />
+          <div className="ui-overlay !z-[65]">
+            <div className="ui-modal max-w-lg">
+              <div className="ui-modal-header">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="p-2 bg-emerald-100 text-emerald-800 rounded-xl shrink-0">
+                    <Target className="w-4 h-4" />
                   </div>
-                  <div>
-                    <h4 className="font-black text-sm text-gray-900">
+                  <div className="min-w-0">
+                    <h4 className="font-black text-sm text-slate-900 truncate">
                       Pilih Santri Tujuan Penggabungan
                     </h4>
-                    <p className="text-[11px] text-gray-500">
-                      Data "{formatSantriName(sourceItem.santri.nama_lengkap)}" akan digabungkan ke data yang Anda pilih
+                    <p className="text-[11px] text-slate-500 truncate">
+                      Data "{formatSantriName(sourceItem.santri.nama_lengkap)}" akan digabungkan ke data pilihan Anda
                     </p>
                   </div>
                 </div>
@@ -1177,9 +1177,9 @@ export default function DuplicateReviewModal({
                 />
               </div>
 
-              <div className="space-y-2 text-xs">
-                <p className="font-bold text-gray-700">Pilih salah satu santri sebagai penerima (Target):</p>
-                <div className="space-y-2 max-h-60 overflow-y-auto">
+              <div className="ui-modal-body space-y-2 text-xs">
+                <p className="font-bold text-slate-700">Pilih salah satu santri sebagai penerima (Target):</p>
+                <div className="space-y-2">
                   {candidateTargets.map(candidate => {
                     const isSelected = selectedMergeDestinationId === candidate.santri.id;
 
@@ -1190,17 +1190,17 @@ export default function DuplicateReviewModal({
                         className={`p-3 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-3 ${
                           isSelected
                             ? 'bg-emerald-50 border-emerald-400 ring-2 ring-emerald-500/20'
-                            : 'bg-white border-gray-200 hover:border-gray-300'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
                         }`}
                       >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-1.5 font-bold text-gray-900">
-                            <span>{formatSantriName(candidate.santri.nama_lengkap)}</span>
-                            <span className="text-[10px] bg-gray-100 px-1.5 py-0.2 rounded font-mono text-gray-500">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                            <span className="truncate">{formatSantriName(candidate.santri.nama_lengkap)}</span>
+                            <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded font-mono text-slate-500 shrink-0">
                               {candidate.santri.kode_unik}
                             </span>
                           </div>
-                          <div className="text-[11px] text-gray-600 flex items-center gap-2">
+                          <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
                             <span>Status: <strong>{candidate.santri.status}</strong></span>
                             <span>• Kelas: <strong>{candidate.santri.kelas || '-'}</strong></span>
                             <span>• {candidate.logsCount} logs</span>
@@ -1209,11 +1209,11 @@ export default function DuplicateReviewModal({
 
                         <div className="shrink-0">
                           {isSelected ? (
-                            <span className="text-[10px] font-black bg-emerald-600 text-white px-2 py-1 rounded-md">
+                            <span className="ui-badge ui-badge-emerald">
                               Tujuan
                             </span>
                           ) : (
-                            <span className="text-[10px] text-gray-400 font-semibold">
+                            <span className="text-[10px] text-slate-400 font-semibold">
                               Pilih
                             </span>
                           )}
@@ -1224,7 +1224,7 @@ export default function DuplicateReviewModal({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 pt-2 border-t">
+              <div className="ui-modal-footer">
                 <IconButton
                   onClick={() => setMergeTargetModal(null)}
                   label="Batal"
@@ -1237,7 +1237,7 @@ export default function DuplicateReviewModal({
                   onClick={() => handleMergeToTarget(group, sourceItem.santri.id, selectedMergeDestinationId)}
                   disabled={!selectedMergeDestinationId}
                   label="Gabungkan ke Santri Terpilih"
-                  icon={<GitMerge className="w-4 h-4 text-amber-300" />}
+                  icon={<GitMerge className="w-4 h-4" />}
                   variant="emerald"
                   size="sm"
                 />
@@ -1257,14 +1257,14 @@ export default function DuplicateReviewModal({
         const s = detailModalItem.santri;
 
         return (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-5 bg-emerald-950/80 backdrop-blur-md animate-in fade-in">
-            <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-emerald-900/30 overflow-hidden">
+          <div className="ui-overlay !z-[60]">
+            <div className="ui-modal max-w-3xl border-emerald-900/30">
               
-              {/* HEADER DETAIL */}
-              <div className="bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white p-5 sm:p-6 flex items-start justify-between border-b border-emerald-800 shrink-0">
-                <div className="space-y-1.5">
+              {/* HEADER DETAIL STICKY */}
+              <div className="sticky top-0 z-20 bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white px-4 py-3.5 sm:px-5 flex items-start justify-between gap-3 border-b border-emerald-800 shrink-0">
+                <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg sm:text-xl font-black text-white font-display">
+                    <h3 className="text-base sm:text-lg font-black text-white font-display truncate">
                       {formatSantriName(s.nama_lengkap)}
                     </h3>
                     <span className="font-mono text-[10px] bg-white/10 text-emerald-200 px-2 py-0.5 rounded border border-white/20">
@@ -1280,22 +1280,23 @@ export default function DuplicateReviewModal({
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-emerald-200/80 font-medium">
+                  <p className="text-xs text-emerald-200/80 font-medium truncate">
                     Kelompok: <strong>{detailModalGroup.displayName}</strong> • Status: <span className="text-white font-bold">{s.status}</span>
                   </p>
                 </div>
 
                 <IconButton
                   onClick={handleCloseDetail}
-                  icon={<X className="w-5 h-5" />}
+                  icon={<X className="w-4 h-4 text-white" />}
                   label="Tutup"
                   variant="ghost"
+                  className="text-white hover:bg-white/20"
                   size="sm"
                 />
               </div>
 
               {/* BODY DETAIL SANTRI */}
-              <div className="overflow-y-auto p-4 sm:p-6 space-y-4 bg-gray-50 flex-1 text-xs">
+              <div className="ui-modal-body space-y-3.5 bg-canvas text-xs">
                 {/* OPSI PILIH TUJUAN PENGGABUNGAN FLEKSIBEL DI LAYAR DETAIL */}
                 {!isTarget && otherCandidates.length > 0 && (
                   <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2.5 text-amber-950">
@@ -1559,8 +1560,8 @@ export default function DuplicateReviewModal({
                 </div>
               </div>
 
-              {/* FOOTER AKSI DETAIL SANTRI */}
-              <div className="p-4 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              {/* FOOTER AKSI DETAIL SANTRI STICKY */}
+              <div className="ui-modal-footer justify-between">
                 <div className="flex items-center gap-2 flex-nowrap shrink-0">
                   <IconButton
                     onClick={() => {
@@ -1569,7 +1570,7 @@ export default function DuplicateReviewModal({
                     }}
                     title="Jadikan santri ini sebagai target tujuan penggabungan"
                     label="Jadikan Target"
-                    icon={<Target className="w-4 h-4 text-amber-500" />}
+                    icon={<Target className="w-4 h-4" />}
                     variant="amber"
                     size="md"
                   />

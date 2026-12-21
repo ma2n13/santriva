@@ -29,7 +29,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
-import { showToast } from './common/Toast';
+import { showToast } from './common/toastBus';
 import { formatSantriName, normalizeName, levenshtein, findBestFuzzyMatch } from '../utils/nameFormat';
 import { parseTagToKelasAndAsrama } from '../services/santriSyncService';
 import {
@@ -1515,7 +1515,7 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
   };
 
   return (
-    <div className="space-y-4 pb-6">
+    <div className="ui-page pb-4">
       {/* ================================================================= */}
       {/* HEADER HALAMAN KHUSUS SUPER ADMIN                                 */}
       {/* ================================================================= */}

@@ -12,7 +12,7 @@ import {
   type PengaduanRecord,
   type PengaduanTujuan
 } from '../../services/pengaduanService';
-import { showToast } from '../common/Toast';
+import { showToast } from '../common/toastBus';
 
 export default function AdminPengaduanPanel({ currentUser }: { currentUser?: any }) {
   const [list, setList] = useState<PengaduanRecord[]>([]);

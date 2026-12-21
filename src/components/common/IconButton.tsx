@@ -45,8 +45,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, { btn: string; icon: string }> = {
-  sm: { btn: 'p-2 sm:p-1.5 min-h-[40px] min-w-[40px] sm:min-h-[32px] sm:min-w-[32px] rounded-lg text-xs', icon: 'w-4 h-4 sm:w-3.5 sm:h-3.5' },
-  md: { btn: 'p-2.5 sm:p-2 min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs sm:text-sm', icon: 'w-4 h-4' },
+  sm: { btn: 'p-2 sm:p-1.5 min-h-[38px] min-w-[38px] sm:min-h-[34px] sm:min-w-[34px] rounded-xl sm:rounded-lg text-xs', icon: 'w-4 h-4 sm:w-3.5 sm:h-3.5' },
+  md: { btn: 'p-2.5 sm:p-2 min-h-[42px] min-w-[42px] sm:min-h-[38px] sm:min-w-[38px] rounded-xl text-xs sm:text-sm', icon: 'w-4 h-4' },
   lg: { btn: 'p-2.5 min-h-[44px] min-w-[44px] rounded-2xl text-sm font-bold', icon: 'w-5 h-5' }
 };
 
@@ -97,7 +97,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(({
       title={label}
       aria-label={label}
       disabled={disabled}
-      className={`group relative inline-flex items-center justify-center font-bold select-none cursor-pointer whitespace-nowrap transition-all duration-200 ease-out shrink-0 disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:ring-offset-2 ${currentSize.btn} ${variantClass} ${className}`}
+      className={`group relative inline-flex items-center justify-center font-bold select-none cursor-pointer whitespace-nowrap transition-all duration-200 ease-out shrink-0 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:translate-y-0 disabled:hover:shadow-none hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-95 focus-visible:ring-2 focus-visible:ring-emerald-500/60 focus-visible:ring-offset-2 ${currentSize.btn} ${variantClass} ${className}`}
       {...rest}
     >
       {resolvedIcon && (

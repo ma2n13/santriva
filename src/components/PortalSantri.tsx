@@ -479,12 +479,12 @@ export default function PortalSantri() {
   if (fetchError && !santri) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center p-4 font-sans">
-        <div className="bg-white p-8 sm:p-10 rounded-[2rem] shadow-pop max-w-md w-full text-center space-y-4 border border-rose-200/80 animate-in fade-in zoom-in-95 duration-300">
+        <div className="bg-surface p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop max-w-md w-full text-center space-y-4 border border-rose-200/80 animate-in fade-in zoom-in-95 duration-300">
           <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto">
             <AlertTriangle className="w-8 h-8 text-rose-600" />
           </div>
-          <h2 className="text-2xl font-black text-slate-900 font-display">Kendala Koneksi Server</h2>
-          <p className="text-slate-600 text-sm leading-relaxed">{fetchError}</p>
+          <h2 className="text-xl sm:text-2xl font-black text-slate-900 font-display">Kendala Koneksi Server</h2>
+          <p className="text-slate-600 text-xs sm:text-sm leading-relaxed">{fetchError}</p>
           <div className="flex flex-col items-center gap-2 pt-2">
             <IconButton
               onClick={() => setRetryTick(t => t + 1)}
@@ -503,12 +503,12 @@ export default function PortalSantri() {
   if (!santri) {
     return (
       <div className="min-h-screen bg-canvas flex items-center justify-center p-4 font-sans">
-        <div className="bg-white p-8 sm:p-10 rounded-[2rem] shadow-pop max-w-md w-full text-center space-y-4 border border-slate-200/80 animate-in fade-in zoom-in-95 duration-300">
+        <div className="bg-surface p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-pop max-w-md w-full text-center space-y-4 border border-slate-200/80 animate-in fade-in zoom-in-95 duration-300">
           <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mx-auto">
             <AlertTriangle className="w-8 h-8 text-amber-500" />
           </div>
-          <h2 className="text-2xl font-black text-emerald-950 font-display">Akses Tidak Ditemukan</h2>
-          <p className="text-slate-600 text-sm leading-relaxed">
+          <h2 className="text-xl sm:text-2xl font-black text-emerald-950 font-display">Akses Tidak Ditemukan</h2>
+          <p className="text-slate-600 text-xs sm:text-sm leading-relaxed">
             Tautan santri tidak terdaftar atau terjadi pembaruan data. Mohon hubungi pihak pengurus pondok Daruttauhid Al-'Alawiyyah Jepara.
           </p>
         </div>
@@ -517,32 +517,32 @@ export default function PortalSantri() {
   }
 
   return (
-    <div className="min-h-screen bg-canvas pb-16 font-sans selection:bg-amber-200">
+    <div className="min-h-screen bg-canvas pb-12 font-sans selection:bg-amber-200">
       
-      {/* HEADER UTAMA: Identitas Pondok Mewah */}
-      <div className="bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white pt-12 pb-24 px-4 sm:px-6 shadow-2xl relative overflow-hidden border-b-4 border-amber-400">
+      {/* HEADER UTAMA: Identitas Pondok Elegan & Padat */}
+      <div className="bg-gradient-to-b from-[#032219] via-[#043325] to-[#021812] text-white pt-8 pb-20 sm:pt-10 sm:pb-22 px-4 sm:px-6 shadow-2xl relative overflow-hidden border-b-4 border-amber-400">
         <div className="absolute top-0 left-0 w-full h-full overflow-hidden opacity-25 pointer-events-none">
           <div className="absolute -top-20 -right-20 w-72 h-72 bg-amber-400 rounded-full blur-3xl"></div>
           <div className="absolute bottom-0 left-10 w-48 h-48 bg-emerald-500 rounded-full blur-3xl"></div>
         </div>
 
-        <div className="max-w-4xl mx-auto relative z-10 flex flex-col items-center text-center space-y-4">
+        <div className="max-w-4xl mx-auto relative z-10 flex flex-col items-center text-center space-y-3">
           <div className="relative">
             <img 
               src="/logo.jpg" 
               alt="Logo Pondok Daruttauhid" 
-              className="w-24 h-24 rounded-2xl border-2 border-amber-400/90 shadow-[0_0_25px_rgba(251,191,36,0.35)] object-cover bg-white"
+              className="w-20 h-20 sm:w-22 sm:h-22 rounded-2xl border-2 border-amber-400/90 shadow-[0_0_25px_rgba(251,191,36,0.35)] object-cover bg-white"
               onError={(e) => { e.currentTarget.style.display = 'none'; }} 
             />
           </div>
           <div className="flex flex-col items-center">
-            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 bg-emerald-950/80 border border-emerald-700/60 px-3.5 py-1 rounded-full mb-2">
+            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-300 bg-emerald-950/80 border border-emerald-700/60 px-3 py-1 rounded-full mb-1.5">
               Pondok Pesantren &amp; Madrasah
             </span>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-1 text-white font-display">
+            <h1 className="text-xl sm:text-2xl font-black tracking-tight mb-0.5 text-white font-display">
               Daruttauhid Al-'Alawiyyah
             </h1>
-            <p className="text-emerald-300/90 font-bold text-xs tracking-widest uppercase">
+            <p className="text-emerald-300/90 font-bold text-[11px] tracking-widest uppercase">
               Jepara &bull; Portal Santri Terpadu
             </p>
           </div>
@@ -550,42 +550,42 @@ export default function PortalSantri() {
       </div>
 
       {/* KARTU PROFIL SANTRI TERPADU */}
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 -mt-14 relative z-20 mb-6">
-        <div className="bg-white rounded-[2rem] shadow-pop border border-slate-200/80 p-6 sm:p-7 flex flex-col sm:flex-row items-center gap-6 backdrop-blur-xl">
+      <div className="max-w-4xl mx-auto px-3 sm:px-6 -mt-12 relative z-20 mb-4">
+        <div className="ui-card rounded-2xl sm:rounded-3xl shadow-pop p-4 sm:p-6 flex flex-col sm:flex-row items-center gap-4 sm:gap-5 backdrop-blur-xl">
           <div className="relative shrink-0">
             {santri.foto_profil ? (
-              <img src={santri.foto_profil} alt="Foto Profil" className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl object-cover border-4 border-amber-200 shadow-md" />
+              <img src={santri.foto_profil} alt="Foto Profil" className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-4 border-amber-200 shadow-md" />
             ) : (
-              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl bg-gradient-to-tr from-emerald-800 to-emerald-600 text-white border-4 border-amber-200 flex items-center justify-center text-4xl font-black shadow-md">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-tr from-emerald-800 to-emerald-600 text-white border-4 border-amber-200 flex items-center justify-center text-3xl font-black shadow-md">
                 {santri.nama_lengkap.charAt(0)}
               </div>
             )}
             <span className="absolute -bottom-1.5 -right-1.5 bg-amber-500 text-white p-1.5 rounded-xl shadow-md border-2 border-white">
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-3.5 h-3.5" />
             </span>
           </div>
           
           <div className="text-center sm:text-left flex-1 min-w-0">
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-1">
               <span className="text-xs font-bold text-amber-700">Wali dari:</span>
-              <span className="bg-emerald-100 text-emerald-800 text-[10px] font-black px-2 py-0.5 rounded-md uppercase">
+              <span className="ui-badge ui-badge-emerald uppercase">
                 {formatSantriStatus(santri.status)}
               </span>
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-black text-emerald-950 leading-tight truncate">
+            <h2 className="text-xl sm:text-2xl font-black text-emerald-950 leading-tight truncate">
               {formatSantriName(santri.nama_lengkap)}
             </h2>
 
             {/* Pill Labels: Kelas & Asrama */}
-            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-3">
-              <span className="bg-emerald-50 text-emerald-900 text-xs font-bold px-3 py-1.5 rounded-xl border border-emerald-200/80">
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 mt-2.5">
+              <span className="bg-emerald-50 text-emerald-900 text-xs font-bold px-2.5 py-1 rounded-xl border border-emerald-200/80 tabular-nums">
                 NIS: {santri.nis || '-'}
               </span>
-              <span className="bg-emerald-800 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-xs">
+              <span className="bg-emerald-800 text-white text-xs font-bold px-2.5 py-1 rounded-xl shadow-xs">
                 {santri.kelas ? `Kelas: ${santri.kelas}` : 'Kelas: Belum Diatur'}
               </span>
-              <span className="bg-amber-50 text-amber-900 text-xs font-bold px-3 py-1.5 rounded-xl border border-amber-200">
+              <span className="bg-amber-50 text-amber-900 text-xs font-bold px-2.5 py-1 rounded-xl border border-amber-200">
                 {santri.asrama ? `Asrama: ${santri.asrama}` : 'Asrama: Belum Diatur'}
               </span>
             </div>
@@ -595,20 +595,19 @@ export default function PortalSantri() {
           <div className="shrink-0 flex sm:flex-col gap-2">
             <IconButton
               onClick={copyPortalLink}
-              icon={copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-              label={copiedLink ? 'Tautan Disalin!' : 'Salin Tautan'}
-              solid={true}
-              variant="gray"
+              icon={copiedLink ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+              label={copiedLink ? 'Tautan Disalin!' : 'Salin Tautan Portal'}
+              variant={copiedLink ? 'gradient-emerald' : 'gray'}
               size="sm"
             />
           </div>
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
+      <div className="max-w-4xl mx-auto px-3 sm:px-6">
         
-        {/* NAVIGASI TAB TERPADU (Satu Pintu untuk Seluruh Modul) */}
-        <div role="tablist" aria-label="Menu Portal Santri" className="bg-white/95 backdrop-blur-md rounded-2xl shadow-card p-1.5 flex items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none border border-slate-200/80 mb-6 sticky top-3 z-30">
+        {/* NAVIGASI TAB TERPADU */}
+        <div role="tablist" aria-label="Menu Portal Santri" className="bg-white/95 backdrop-blur-md rounded-2xl shadow-card p-1.5 flex items-center gap-1 overflow-x-auto scrollbar-none border border-slate-200/80 mb-4 sticky top-2.5 z-30">
           {[
             { id: 'profil', label: 'Data Santri', icon: User },
             { 
@@ -682,44 +681,45 @@ export default function PortalSantri() {
         {/* TAB 1: DATA SANTRI & USULAN PERUBAHAN WALI               */}
         {/* ========================================================= */}
         {activeTab === 'profil' && (
-          <div className="space-y-6 animate-in fade-in duration-300">
+          <div className="space-y-4 animate-in fade-in duration-300">
             {!isEditing ? (
-              <div className="ui-card rounded-[2rem] p-6 sm:p-8 space-y-6">
-                <div className="flex justify-between items-start border-b border-slate-100 pb-5">
+              <div className="ui-card p-4 sm:p-6 space-y-4">
+                <div className="flex justify-between items-start border-b border-slate-100 pb-3.5">
                   <div>
-                    <h3 className="text-xl font-black text-emerald-950 font-display">Data Administrasi Santri</h3>
-                    <p className="text-xs sm:text-sm text-slate-500 mt-1">Data pokok santri terpusat di Buku Induk Pondok &amp; Madrasah</p>
+                    <h3 className="text-lg font-black text-emerald-950 font-display">Data Administrasi Santri</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">Data pokok santri terpusat di Buku Induk Pondok &amp; Madrasah</p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-6 gap-x-8 text-sm">
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Nama Lengkap</p><p className="font-extrabold text-gray-900 text-base">{formatSantriName(santri.nama_lengkap)}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">NIS / NISN</p><p className="font-bold text-gray-800">{santri.nis || '-'} / {santri.nisn || '-'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Tempat, Tanggal Lahir</p><p className="font-bold text-gray-800">{santri.tempat_lahir || '-'}, {santri.tanggal_lahir ? formatDateLongID(santri.tanggal_lahir) : '-'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Jenis Kelamin</p><p className="font-bold text-gray-800">{santri.jenis_kelamin || 'Laki-laki'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Kelas Binaan</p><p className="font-bold text-emerald-800">{santri.kelas || 'Belum Ditentukan'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Asrama / Kamar</p><p className="font-bold text-amber-800">{santri.asrama || 'Belum Ditentukan'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Nama Orang Tua</p><p className="font-bold text-gray-800">Ayah: {santri.nama_ayah || '-'} <br/>Ibu: {santri.nama_ibu || '-'}</p></div>
-                  <div><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Wali &amp; Kontak WhatsApp</p><p className="font-bold text-gray-800">{santri.nama_wali || 'Wali Santri'}<br/><span className="text-emerald-700 font-extrabold">{santri.no_hp_wali || 'Belum ada nomor WA'}</span></p></div>
-                  <div className="sm:col-span-2"><p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Alamat Rumah Lengkap</p><p className="font-bold text-gray-800 leading-relaxed">{santri.alamat_jalan || '-'}, {santri.desa_kelurahan || ''}, Kec. {santri.kecamatan || ''}, {santri.kabupaten_kota || ''}</p></div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Nama Lengkap</p><p className="font-extrabold text-slate-900 text-sm">{formatSantriName(santri.nama_lengkap)}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">NIS / NISN</p><p className="font-bold text-slate-800 text-xs sm:text-sm tabular-nums">{santri.nis || '-'} / {santri.nisn || '-'}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Tempat, Tanggal Lahir</p><p className="font-bold text-slate-800 text-xs sm:text-sm tabular-nums">{santri.tempat_lahir || '-'}, {santri.tanggal_lahir ? formatDateShortID(santri.tanggal_lahir) : '-'}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Jenis Kelamin</p><p className="font-bold text-slate-800 text-xs sm:text-sm">{santri.jenis_kelamin || 'Laki-laki'}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Kelas Binaan</p><p className="font-bold text-emerald-800 text-xs sm:text-sm">{santri.kelas || 'Belum Ditentukan'}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Asrama / Kamar</p><p className="font-bold text-amber-800 text-xs sm:text-sm">{santri.asrama || 'Belum Ditentukan'}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Nama Orang Tua</p><p className="font-bold text-slate-800 text-xs sm:text-sm">Ayah: {santri.nama_ayah || '-'} <br/>Ibu: {santri.nama_ibu || '-'}</p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Wali &amp; Kontak WhatsApp</p><p className="font-bold text-slate-800 text-xs sm:text-sm">{santri.nama_wali || 'Wali Santri'}<br/><span className="text-emerald-700 font-extrabold tabular-nums">{santri.no_hp_wali || 'Belum ada nomor WA'}</span></p></div>
+                  <div className="p-2.5 rounded-xl bg-slate-50/80 border border-slate-100 sm:col-span-2 lg:col-span-3"><p className="text-slate-500 text-[10.5px] font-bold uppercase tracking-wider mb-0.5">Alamat Rumah Lengkap</p><p className="font-bold text-slate-800 text-xs sm:text-sm leading-relaxed">{santri.alamat_jalan || '-'}, {santri.desa_kelurahan || ''}, Kec. {santri.kecamatan || ''}, {santri.kabupaten_kota || ''}</p></div>
                 </div>
 
-                <div className="pt-6 mt-2 border-t border-gray-100">
+                <div className="pt-4 border-t border-slate-100">
                   {hasPendingRequest ? (
-                    <div className="bg-amber-50 text-amber-900 p-4 rounded-xl flex items-center justify-between text-sm border border-amber-200">
-                      <div className="flex items-center gap-3">
-                        <Clock className="w-5 h-5 text-amber-600 animate-pulse shrink-0" />
+                    <div className="bg-amber-50 text-amber-900 p-3.5 rounded-xl flex items-center justify-between text-xs sm:text-sm border border-amber-200">
+                      <div className="flex items-center gap-2.5">
+                        <Clock className="w-4 h-4 text-amber-600 animate-pulse shrink-0" />
                         <span className="font-bold">Usulan perbaikan data Anda sedang dalam antrean verifikasi pengurus.</span>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex justify-center sm:justify-start">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-xs text-slate-500 font-medium">Ada data yang perlu diperbaiki? Ajukan koreksi ke Admin.</span>
                       <IconButton 
                         onClick={() => setIsEditing(true)} 
                         icon={<Edit className="w-4 h-4"/>}
                         label="Ajukan Koreksi / Perbarui Data"
-                        solid={true}
                         variant="emerald"
+                        size="md"
                       />
                     </div>
                   )}
@@ -727,88 +727,86 @@ export default function PortalSantri() {
               </div>
             ) : (
               /* FORM USULAN PERBAIKAN DATA WALI */
-              <form onSubmit={handleSubmitUsulan} className="bg-white rounded-[2rem] shadow-xl border border-amber-200 p-6 sm:p-8 space-y-6">
-                <div className="flex justify-between items-start border-b border-gray-100 pb-5">
+              <form onSubmit={handleSubmitUsulan} className="ui-card border-amber-200 p-4 sm:p-6 space-y-4">
+                <div className="flex justify-between items-start border-b border-slate-100 pb-3.5">
                   <div>
-                    <h3 className="text-xl font-black text-emerald-950 flex items-center gap-2">
-                      <ShieldCheck className="w-6 h-6 text-amber-500" /> Form Usulan Koreksi Data
+                    <h3 className="text-lg font-black text-emerald-950 flex items-center gap-2">
+                      <ShieldCheck className="w-5 h-5 text-amber-500" /> Form Usulan Koreksi Data
                     </h3>
-                    <p className="text-xs text-gray-500 mt-1">Perubahan akan langsung ditinjau oleh Admin Buku Induk Pondok.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Perubahan akan langsung ditinjau oleh Admin Buku Induk Pondok.</p>
                   </div>
                   <IconButton 
                     type="button" 
                     onClick={() => { setIsEditing(false); initForm(santri); }} 
-                    icon={<X className="w-5 h-5"/>}
+                    icon={<X className="w-4 h-4"/>}
                     label="Tutup"
-                    iconOnly={true}
                     variant="ghost"
+                    size="sm"
                   />
                 </div>
 
                 {/* Upload Foto Profil Ringan */}
-                <div className="flex flex-col sm:flex-row items-center gap-6 bg-[#FDFBF7] p-6 rounded-2xl border border-amber-100">
+                <div className="flex flex-col sm:flex-row items-center gap-4 bg-amber-50/40 p-4 rounded-2xl border border-amber-200/60">
                   <div className="relative group cursor-pointer shrink-0" onClick={() => fileInputRef.current?.click()}>
                      {editForm.foto_profil ? (
-                        <img src={editForm.foto_profil} alt="Preview" className="w-24 h-24 rounded-2xl object-cover border-4 border-white shadow-md group-hover:opacity-80 transition-opacity" />
+                        <img src={editForm.foto_profil} alt="Preview" className="w-20 h-20 rounded-2xl object-cover border-4 border-white shadow-md group-hover:opacity-80 transition-opacity" />
                      ) : (
-                        <div className="w-24 h-24 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center border-4 border-white shadow-md group-hover:bg-emerald-200 transition-colors">
-                          <Camera className="w-8 h-8" />
+                        <div className="w-20 h-20 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center border-4 border-white shadow-md group-hover:bg-emerald-200 transition-colors">
+                          <Camera className="w-7 h-7" />
                         </div>
                      )}
                      <div className="absolute inset-0 bg-black/40 rounded-2xl flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                       <Camera className="w-6 h-6 text-white" />
+                       <Camera className="w-5 h-5 text-white" />
                      </div>
                   </div>
                   <div className="text-center sm:text-left">
                     <h4 className="font-bold text-emerald-950 text-sm">Foto Profil Santri</h4>
-                    <p className="text-xs text-gray-500 mt-1 mb-3">Foto santri otomatis dikompres agar hemat kuota.</p>
+                    <p className="text-xs text-slate-500 mt-0.5 mb-2.5">Foto santri otomatis dikompres agar hemat kuota.</p>
                     <input type="file" id="foto_profil" accept="image/*" ref={fileInputRef} onChange={handlePhotoUpload} className="hidden" />
                     <IconButton 
                       type="button" 
                       onClick={() => fileInputRef.current?.click()} 
                       icon={<Camera className="w-4 h-4"/>}
-                      label="Pilih Foto Baru..."
-                      solid={true}
+                      label="Pilih Foto Baru"
                       variant="emerald"
                       size="sm"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  <div className="sm:col-span-2 lg:col-span-3">
+                    <label className="ui-label uppercase">Nama Lengkap Sesuai KK <span className="text-rose-500">*</span></label>
+                    <input required type="text" value={editForm.nama_lengkap} onChange={e => setEditForm({...editForm, nama_lengkap: e.target.value})} className="ui-input" />
+                  </div>
+                  <div>
+                    <label className="ui-label uppercase">Tempat Lahir</label>
+                    <input type="text" value={editForm.tempat_lahir} onChange={e => setEditForm({...editForm, tempat_lahir: e.target.value})} className="ui-input" />
+                  </div>
+                  <div>
+                    <label className="ui-label uppercase">Tanggal Lahir (DD/MM/YYYY)</label>
+                    <IndoDateInput showCalendarIcon value={editForm.tanggal_lahir} onChange={e => setEditForm({...editForm, tanggal_lahir: e.target.value})} className="ui-input" />
+                  </div>
+                  <div>
+                    <label className="ui-label uppercase">Nama Wali Utama</label>
+                    <input type="text" value={editForm.nama_wali} onChange={e => setEditForm({...editForm, nama_wali: e.target.value})} className="ui-input" />
+                  </div>
+                  <div>
+                    <label className="ui-label uppercase">No. WhatsApp Wali</label>
+                    <input type="tel" inputMode="tel" value={editForm.no_hp_wali} onChange={e => setEditForm({...editForm, no_hp_wali: e.target.value})} className="ui-input tabular-nums" placeholder="08xxxxxxxxxx" />
+                  </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Nama Lengkap Sesuai KK <span className="text-red-500">*</span></label>
-                    <input required type="text" value={editForm.nama_lengkap} onChange={e => setEditForm({...editForm, nama_lengkap: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Tempat Lahir</label>
-                    <input type="text" value={editForm.tempat_lahir} onChange={e => setEditForm({...editForm, tempat_lahir: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Tanggal Lahir</label>
-                    <IndoDateInput value={editForm.tanggal_lahir} onChange={e => setEditForm({...editForm, tanggal_lahir: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Nama Wali Utama</label>
-                    <input type="text" value={editForm.nama_wali} onChange={e => setEditForm({...editForm, nama_wali: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">No. WhatsApp Wali</label>
-                    <input type="text" value={editForm.no_hp_wali} onChange={e => setEditForm({...editForm, no_hp_wali: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" placeholder="08xxxxxxxxxx" />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="block text-xs font-bold text-emerald-950 mb-1 uppercase">Alamat Rumah Lengkap</label>
-                    <input required type="text" value={editForm.alamat_jalan} onChange={e => setEditForm({...editForm, alamat_jalan: e.target.value})} className="w-full border border-gray-200 p-3 rounded-xl bg-gray-50 outline-none focus:ring-2 focus:ring-amber-500 font-medium text-sm text-gray-800" placeholder="Dusun / RT / RW / Jalan" />
+                    <label className="ui-label uppercase">Alamat Rumah Lengkap</label>
+                    <input required type="text" value={editForm.alamat_jalan} onChange={e => setEditForm({...editForm, alamat_jalan: e.target.value})} className="ui-input" placeholder="Dusun / RT / RW / Jalan" />
                   </div>
                 </div>
 
-                <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
+                <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
                   <IconButton 
                     type="button" 
                     onClick={() => { setIsEditing(false); initForm(santri); }} 
                     icon={<X className="w-4 h-4" />}
                     label="Batalkan"
-                    solid={true}
                     variant="gray"
                   />
                   <IconButton 
@@ -816,8 +814,7 @@ export default function PortalSantri() {
                     disabled={isSaving} 
                     icon={<Save className="w-4 h-4" />}
                     label={isSaving ? 'Mengirim...' : 'Kirim Usulan Koreksi'}
-                    solid={true}
-                    variant="dark"
+                    variant="emerald"
                   />
                 </div>
               </form>
@@ -829,36 +826,36 @@ export default function PortalSantri() {
         {/* TAB 2: KEUANGAN & PEMBAYARAN (Terintegrasi bayarSupabase) */}
         {/* ========================================================= */}
         {activeTab === 'keuangan' && (
-          <div className="space-y-6 animate-in fade-in duration-300">
+          <div className="space-y-4 animate-in fade-in duration-300">
             {/* Kartu Ringkasan Metrik Keuangan */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-2xs">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wide">Total Kewajiban</span>
-                <p className="text-xl sm:text-2xl font-black text-gray-900 mt-1">{formatRupiah(totalTagihan)}</p>
-                <span className="text-[10px] text-gray-400 font-semibold">{bills.length} Pos Tagihan Terdata</span>
+              <div className="ui-card p-4">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Total Kewajiban</span>
+                <p className="text-lg sm:text-xl font-black text-slate-900 mt-1 tabular-nums">{formatRupiah(totalTagihan)}</p>
+                <span className="text-[10.5px] text-slate-500 font-semibold">{bills.length} Pos Tagihan Terdata</span>
               </div>
-              <div className="bg-white p-5 rounded-2xl border border-emerald-200 shadow-2xs bg-emerald-50/30">
-                <span className="text-xs font-bold text-emerald-700 uppercase tracking-wide">Sudah Dibayar</span>
-                <p className="text-xl sm:text-2xl font-black text-emerald-700 mt-1">{formatRupiah(totalTerbayar)}</p>
-                <span className="text-[10px] text-emerald-600 font-semibold">Tercatat di Kas Pondok</span>
+              <div className="ui-card p-4 border-emerald-200 bg-emerald-50/35">
+                <span className="text-[11px] font-bold text-emerald-700 uppercase tracking-wide">Sudah Dibayar</span>
+                <p className="text-lg sm:text-xl font-black text-emerald-700 mt-1 tabular-nums">{formatRupiah(totalTerbayar)}</p>
+                <span className="text-[10.5px] text-emerald-600 font-semibold">Tercatat di Kas Pondok</span>
               </div>
-              <div className={`p-5 rounded-2xl border shadow-2xs ${hasTunggakan ? 'bg-rose-50/50 border-rose-200' : 'bg-emerald-50/50 border-emerald-200'}`}>
-                <span className={`text-xs font-bold uppercase tracking-wide ${hasTunggakan ? 'text-rose-700' : 'text-emerald-700'}`}>
+              <div className={`ui-card p-4 ${hasTunggakan ? 'bg-rose-50/50 border-rose-200' : 'bg-emerald-50/50 border-emerald-200'}`}>
+                <span className={`text-[11px] font-bold uppercase tracking-wide ${hasTunggakan ? 'text-rose-700' : 'text-emerald-700'}`}>
                   {hasTunggakan ? 'Sisa Tunggakan' : 'Status Tagihan'}
                 </span>
-                <p className={`text-xl sm:text-2xl font-black mt-1 ${hasTunggakan ? 'text-rose-700' : 'text-emerald-700'}`}>
+                <p className={`text-lg sm:text-xl font-black mt-1 tabular-nums ${hasTunggakan ? 'text-rose-700' : 'text-emerald-700'}`}>
                   {hasTunggakan ? formatRupiah(totalTunggakan) : 'Alhamdulillah Lunas'}
                 </p>
-                <span className="text-[10px] text-gray-500 font-semibold">
+                <span className="text-[10.5px] text-slate-500 font-semibold">
                   {hasTunggakan ? 'Perlu Diselesaikan' : 'Semua Tagihan Tertib'}
                 </span>
               </div>
             </div>
 
             {/* Banner Kontak Bendahara Kelas Binaan */}
-            <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-[#021812] text-white p-5 rounded-2xl shadow-md border border-emerald-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
+            <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-[#021812] text-white p-4 sm:p-5 rounded-2xl shadow-md border border-emerald-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-bold bg-amber-400 text-emerald-950 px-2 py-0.5 rounded uppercase">
                     Bendahara Pengampu
                   </span>
@@ -866,39 +863,39 @@ export default function PortalSantri() {
                     {matchedBendahara[0]?.name || 'Ustadz Fahrudin (Bendahara)'}
                   </p>
                 </div>
-                <p className="text-xs text-emerald-200/80">
+                <p className="text-xs text-emerald-200/85">
                   Untuk konfirmasi transfer, pertanyaan rincian SPP, atau keringanan biaya, silakan hubungi langsung bendahara kelas ananda.
                 </p>
               </div>
 
               <IconButton
                 onClick={() => handleKonfirmasiWa()}
-                icon={<MessageCircle className="w-4 h-4 text-emerald-400" />}
-                label="Hubungi Bendahara via WA"
-                solid={true}
-                variant="gradient-emerald"
+                icon={<MessageCircle className="w-4 h-4" />}
+                label="Hubungi Bendahara via WhatsApp"
+                variant="whatsapp"
                 size="md"
               />
             </div>
 
             {/* Daftar Tagihan */}
-            <div className="bg-white rounded-[2rem] shadow-xs border border-emerald-100 p-6 sm:p-8 space-y-5">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-gray-100 pb-4">
+            <div className="ui-card p-4 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 pb-3.5">
                 <div>
-                  <h3 className="text-lg font-black text-emerald-950 flex items-center gap-2">
-                    <Receipt className="w-5 h-5 text-emerald-700" />
+                  <h3 className="text-base sm:text-lg font-black text-emerald-950 flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-emerald-700" />
                     Rincian Pos Tagihan &amp; Riwayat
                   </h3>
-                  <p className="text-xs text-gray-500 mt-0.5">Daftar kewajiban syahriyah, seragam, kitab, dan kegiatan</p>
+                  <p className="text-xs text-slate-500 mt-0.5">Daftar kewajiban syahriyah, seragam, kitab, dan kegiatan</p>
                 </div>
 
                 {kategoriOptions.length > 2 && (
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400 font-bold">Filter:</span>
+                    <span className="text-xs text-slate-500 font-bold">Filter:</span>
                     <select
                       value={kategoriFilter}
                       onChange={e => setKategoriFilter(e.target.value)}
-                      className="text-xs border border-gray-200 rounded-xl px-2.5 py-1.5 bg-gray-50 font-bold text-gray-700 outline-none"
+                      aria-label="Filter kategori tagihan"
+                      className="ui-input !w-auto !py-1.5 text-xs font-bold"
                     >
                       {kategoriOptions.map(k => <option key={k} value={k}>{k}</option>)}
                     </select>
@@ -907,13 +904,13 @@ export default function PortalSantri() {
               </div>
 
               {filteredBills.length === 0 ? (
-                <div className="text-center py-16 bg-[#FDFBF7] rounded-2xl border border-dashed border-emerald-200">
-                  <CheckCircle2 className="w-12 h-12 text-emerald-500 mx-auto mb-2 opacity-80" />
-                  <p className="font-extrabold text-emerald-950 text-base">Tidak Ada Tagihan Aktif</p>
-                  <p className="text-xs text-gray-500 mt-1">Seluruh tagihan ananda saat ini telah tercatat tertib.</p>
+                <div className="ui-empty bg-emerald-50/30 rounded-2xl border border-dashed border-emerald-200">
+                  <CheckCircle2 className="w-10 h-10 text-emerald-500 opacity-80" />
+                  <p className="font-extrabold text-emerald-950 text-sm">Tidak Ada Tagihan Aktif</p>
+                  <p className="text-xs text-slate-500">Seluruh tagihan ananda saat ini telah tercatat tertib.</p>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {filteredBills.map((b: any) => {
                     const amount = Number(b.amount) || 0;
                     const paid = Number(b.paid_amount) || 0;
@@ -924,30 +921,30 @@ export default function PortalSantri() {
                     return (
                       <div
                         key={b.id}
-                        className={`p-4 rounded-2xl border transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 ${
+                        className={`p-3.5 rounded-2xl border transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 ${
                           isLunas 
                             ? 'bg-emerald-50/40 border-emerald-200' 
                             : isCicil 
                             ? 'bg-amber-50/40 border-amber-200' 
-                            : 'bg-white border-gray-200 hover:border-gray-300'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
                         }`}
                       >
-                        <div className="space-y-1 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className={`text-[10px] font-black px-2 py-0.5 rounded-md uppercase ${
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className={`ui-badge ${
                               isLunas 
-                                ? 'bg-emerald-200 text-emerald-900' 
+                                ? 'ui-badge-emerald' 
                                 : isCicil 
-                                ? 'bg-amber-200 text-amber-900' 
-                                : 'bg-rose-100 text-rose-800'
+                                ? 'ui-badge-amber' 
+                                : 'ui-badge-rose'
                             }`}>
                               {isLunas ? 'Lunas' : isCicil ? 'Cicilan' : 'Belum Bayar'}
                             </span>
-                            <h4 className="font-extrabold text-sm text-gray-900">{b.title}</h4>
+                            <h4 className="font-extrabold text-sm text-slate-900">{b.title}</h4>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 font-semibold pt-1">
-                            <span>Nominal: <strong className="text-gray-900 font-bold">{formatRupiah(amount)}</strong></span>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 font-semibold pt-0.5 tabular-nums">
+                            <span>Nominal: <strong className="text-slate-900 font-bold">{formatRupiah(amount)}</strong></span>
                             <span>Terbayar: <strong className="text-emerald-700 font-bold">{formatRupiah(paid)}</strong></span>
                             {sisa > 0 && (
                               <span>Sisa: <strong className="text-rose-600 font-black">{formatRupiah(sisa)}</strong></span>
@@ -959,9 +956,8 @@ export default function PortalSantri() {
                           <IconButton
                             onClick={() => handleKonfirmasiWa(b)}
                             icon={<MessageCircle className="w-3.5 h-3.5" />}
-                            label="Konfirmasi Bayar"
-                            solid={true}
-                            variant={isCicil ? 'amber' : 'emerald'}
+                            label="Konfirmasi Pembayaran via WhatsApp"
+                            variant="whatsapp"
                             size="sm"
                           />
                         )}
@@ -990,25 +986,25 @@ export default function PortalSantri() {
         {/* TAB 4: PERIZINAN PULANG SANTRI                            */}
         {/* ========================================================= */}
         {activeTab === 'perizinan' && (
-          <div className="bg-white rounded-[2rem] shadow-xs border border-emerald-100 p-6 sm:p-8 animate-in fade-in duration-300 space-y-5">
-            <div className="flex justify-between items-center border-b border-gray-100 pb-4">
+          <div className="ui-card p-4 sm:p-6 animate-in fade-in duration-300 space-y-4">
+            <div className="flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 pb-3.5">
               <div>
-                <h3 className="text-xl font-black text-emerald-950">Riwayat Perizinan Pulang</h3>
-                <p className="text-xs text-gray-500 mt-0.5">Catatan izin keluar/pulang pondok dan ketertiban waktu kembali</p>
+                <h3 className="text-lg font-black text-emerald-950">Riwayat Perizinan Pulang</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Catatan izin keluar/pulang pondok dan ketertiban waktu kembali</p>
               </div>
-              <span className="bg-emerald-100 text-emerald-950 font-black text-xs px-3.5 py-1 rounded-full border border-emerald-300">
+              <span className="ui-badge ui-badge-emerald">
                 {perizinanLogs.length} Riwayat Izin
               </span>
             </div>
 
             {perizinanLogs.length === 0 ? (
-              <div className="text-center py-16 bg-[#FDFBF7] rounded-2xl border border-dashed border-emerald-200">
-                <LogOut className="w-12 h-12 text-emerald-600 rotate-180 mx-auto mb-2 opacity-70" />
-                <p className="font-black text-emerald-950 text-base">Belum Ada Riwayat Perizinan</p>
-                <p className="text-xs text-gray-500 mt-1">Ananda menetap tertib di asrama pondok pesantren.</p>
+              <div className="ui-empty bg-emerald-50/30 rounded-2xl border border-dashed border-emerald-200">
+                <LogOut className="w-10 h-10 text-emerald-600 rotate-180 opacity-70" />
+                <p className="font-black text-emerald-950 text-sm">Belum Ada Riwayat Perizinan</p>
+                <p className="text-xs text-slate-500">Ananda menetap tertib di asrama pondok pesantren.</p>
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {perizinanLogs.map((pLog: any) => {
                   const hasReturned = !!pLog.actualReturnDate;
                   const isLate = hasReturned 
@@ -1016,37 +1012,37 @@ export default function PortalSantri() {
                     : new Date() > new Date(pLog.endDate);
 
                   return (
-                    <div key={pLog.id} className="p-4 rounded-2xl border border-gray-200 bg-gray-50/70 hover:bg-white transition-all space-y-2">
+                    <div key={pLog.id} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 hover:bg-white transition-all space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase ${
+                        <span className={`ui-badge ${
                           hasReturned 
-                            ? (isLate ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-emerald-100 text-emerald-900 border border-emerald-300')
-                            : 'bg-sky-100 text-sky-900 border border-sky-300'
+                            ? (isLate ? 'ui-badge-amber' : 'ui-badge-emerald')
+                            : 'ui-badge-sky'
                         }`}>
                           {hasReturned ? (isLate ? 'Kembali (Terlambat)' : 'Kembali (Tepat Waktu)') : 'Sedang Izin Pulang'}
                         </span>
-                        <span className="text-xs font-bold text-gray-500">
+                        <span className="text-xs font-semibold text-slate-500">
                           Dicatat: {pLog.createdBy || 'Pengurus'}
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs pt-0.5 tabular-nums">
                         <div>
-                          <p className="text-gray-400 font-bold uppercase text-[10px]">Tanggal Keluar</p>
-                          <p className="font-extrabold text-gray-800">{pLog.startDate ? formatDateShortID(pLog.startDate) : '-'}</p>
+                          <p className="text-slate-400 font-bold uppercase text-[10px]">Tanggal Keluar</p>
+                          <p className="font-extrabold text-slate-800">{pLog.startDate ? formatDateShortID(pLog.startDate) : '-'}</p>
                         </div>
                         <div>
-                          <p className="text-gray-400 font-bold uppercase text-[10px]">Rencana Kembali</p>
-                          <p className="font-extrabold text-gray-800">{pLog.endDate ? formatDateShortID(pLog.endDate) : '-'}</p>
+                          <p className="text-slate-400 font-bold uppercase text-[10px]">Rencana Kembali</p>
+                          <p className="font-extrabold text-slate-800">{pLog.endDate ? formatDateShortID(pLog.endDate) : '-'}</p>
                         </div>
                         <div>
-                          <p className="text-gray-400 font-bold uppercase text-[10px]">Realisasi Kembali</p>
+                          <p className="text-slate-400 font-bold uppercase text-[10px]">Realisasi Kembali</p>
                           <p className="font-extrabold text-emerald-800">{pLog.actualReturnDate ? formatDateShortID(pLog.actualReturnDate) : 'Masih di Rumah'}</p>
                         </div>
                       </div>
 
                       {pLog.reason && (
-                        <p className="text-xs text-gray-600 italic bg-white p-2 rounded-lg border border-gray-100">
+                        <p className="text-xs text-slate-600 italic bg-white p-2 rounded-lg border border-slate-100">
                           Keperluan: "{pLog.reason}"
                         </p>
                       )}
@@ -1062,26 +1058,26 @@ export default function PortalSantri() {
         {/* TAB 5: PRESTASI & CATATAN KHUSUS                          */}
         {/* ========================================================= */}
         {activeTab === 'prestasi' && (
-          <div className="bg-white rounded-[2rem] shadow-xs border border-emerald-100 p-6 sm:p-8 animate-in fade-in duration-300 space-y-5">
-            <div className="border-b border-gray-100 pb-4">
-              <h3 className="text-xl font-black text-emerald-950">Prestasi &amp; Catatan Khusus</h3>
-              <p className="text-xs text-gray-500 mt-0.5">Penghargaan, capaian hafalan, dan catatan pembina untuk ananda</p>
+          <div className="ui-card p-4 sm:p-6 animate-in fade-in duration-300 space-y-4">
+            <div className="border-b border-slate-100 pb-3.5">
+              <h3 className="text-lg font-black text-emerald-950">Prestasi &amp; Catatan Khusus</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Penghargaan, capaian hafalan, dan catatan pembina untuk ananda</p>
             </div>
 
             {/* PRESTASI */}
             <div>
-              <h4 className="font-extrabold text-sm text-emerald-900 uppercase tracking-wide mb-3 flex items-center gap-2">
+              <h4 className="font-extrabold text-xs sm:text-sm text-emerald-900 uppercase tracking-wide mb-2.5 flex items-center gap-2">
                 <Award className="w-4 h-4 text-amber-500" /> Prestasi &amp; Penghargaan
               </h4>
               {prestasiList.length === 0 ? (
-                <div className="p-6 bg-gray-50 rounded-2xl text-center text-xs text-gray-500 italic border border-gray-100">
+                <div className="p-5 bg-slate-50 rounded-2xl text-center text-xs text-slate-500 italic border border-slate-100">
                   Belum ada catatan prestasi yang dicatat sistem.
                 </div>
               ) : (
                 <div className="space-y-2">
                   {prestasiList.map((pr: any) => (
-                    <div key={pr.id} className="p-3.5 bg-amber-50/60 rounded-xl border border-amber-200 flex items-center gap-3">
-                      <Award className="w-5 h-5 text-amber-600 shrink-0" />
+                    <div key={pr.id} className="p-3 bg-amber-50/60 rounded-xl border border-amber-200 flex items-center gap-2.5">
+                      <Award className="w-4 h-4 text-amber-600 shrink-0" />
                       <span className="font-extrabold text-xs sm:text-sm text-amber-950">{pr.prestasi}</span>
                     </div>
                   ))}
@@ -1090,21 +1086,21 @@ export default function PortalSantri() {
             </div>
 
             {/* CATATAN PEMBINA */}
-            <div className="pt-4 border-t border-gray-100">
-              <h4 className="font-extrabold text-sm text-emerald-900 uppercase tracking-wide mb-3 flex items-center gap-2">
+            <div className="pt-3.5 border-t border-slate-100">
+              <h4 className="font-extrabold text-xs sm:text-sm text-emerald-900 uppercase tracking-wide mb-2.5 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-emerald-600" /> Catatan Pembina
               </h4>
               {catatanList.length === 0 ? (
-                <div className="p-6 bg-gray-50 rounded-2xl text-center text-xs text-gray-500 italic border border-gray-100">
+                <div className="p-5 bg-slate-50 rounded-2xl text-center text-xs text-slate-500 italic border border-slate-100">
                   Belum ada catatan khusus dari pembina asrama.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {catatanList.map((c: any) => (
-                    <div key={c.id} className="p-4 bg-emerald-50/40 rounded-xl border border-emerald-200">
-                      <div className="text-xs text-gray-700 leading-relaxed font-medium" dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.isi) }} />
-                      <span className="text-[10px] text-gray-400 block mt-2 font-bold">
-                        {formatDateLongID(c.created_at)}
+                    <div key={c.id} className="p-3.5 bg-emerald-50/40 rounded-xl border border-emerald-200">
+                      <div className="text-xs text-slate-700 leading-relaxed font-medium rich-text-display" dangerouslySetInnerHTML={{ __html: sanitizeHtml(c.isi) }} />
+                      <span className="text-[10.5px] text-slate-400 block mt-1.5 font-bold tabular-nums">
+                        {formatDateShortID(c.created_at)} ({formatDateLongID(c.created_at)})
                       </span>
                     </div>
                   ))}

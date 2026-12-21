@@ -132,7 +132,7 @@ function markUserDeleted(email?: string | null, id?: string | null) {
     const toAdd = [email, id].filter(Boolean).map(x => String(x).toLowerCase().trim());
     const updated = Array.from(new Set([...current, ...toAdd]));
     localStorage.setItem(DELETED_USERS_KEY, JSON.stringify(updated));
-  } catch {}
+  } catch { /* ignore */ }
 }
 
 function isUserDeleted(emailOrId?: string | null): boolean {
@@ -413,7 +413,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
       // Ambil dari cache jika ada
       const cached = sessionStorage.getItem('santriva_cached_labels');
       if (cached) {
-        try { setAllLabels(JSON.parse(cached)); } catch {}
+        try { setAllLabels(JSON.parse(cached)); } catch { /* ignore */ }
       }
 
       // Ambil kelas lokal santriva dengan cepat
@@ -457,7 +457,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
             setUsers(parsed);
           }
         }
-      } catch {}
+      } catch { /* ignore */ }
 
       // Query database lokal dan remote secara paralel dengan batas waktu timeout
       const [
@@ -759,7 +759,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
       // Simpan ke cache sesi agar load berikutnya instan
       try {
         sessionStorage.setItem('santriva_cached_users', JSON.stringify(finalActiveUsers));
-      } catch {}
+      } catch { /* ignore */ }
 
       setUsers(finalActiveUsers);
     } catch (e) {
@@ -1308,7 +1308,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
         try {
           await bayarSupabase.from('user_roles').delete().eq('email', userObj.email);
           await bayarSupabase.from('bendahara').delete().eq('email', userObj.email);
-        } catch {}
+        } catch { /* ignore */ }
       }
 
       // 4. Hapus kontak lokal
@@ -1660,32 +1660,31 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                   icon={<Save className="w-4 h-4"/>}
                   label={isSaving ? 'Menyimpan...' : 'Simpan Role'}
                   solid={true}
-                  variant="dark"
+                  variant="emerald"
                   size="md"
                 />
               </div>
             </form>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {roles.map(r => (
-                <div key={r.id} className="border border-gray-100 bg-gray-50 p-5 rounded-2xl flex flex-col justify-between">
+                <div key={r.id} className="ui-card p-4 flex flex-col justify-between bg-slate-50/60">
                   <div>
-                    <h3 className="font-black text-lg text-emerald-950">{r.nama_role}</h3>
-                    <div className="flex flex-wrap gap-1.5 mt-3">
+                    <h3 className="font-black text-base text-emerald-950">{r.nama_role}</h3>
+                    <div className="flex flex-wrap gap-1.5 mt-2.5">
                       {r.permissions?.length > 0 ? r.permissions.map((p: string) => (
-                        <span key={p} className="bg-white border border-emerald-100 text-emerald-700 text-[10px] font-bold px-2 py-1 rounded-md">
+                        <span key={p} className="bg-white border border-emerald-200/80 text-emerald-800 text-[10.5px] font-bold px-2 py-0.5 rounded-md">
                           {PERMISSIONS_LIST.find(x => x.id === p)?.label || p}
                         </span>
-                      )) : <span className="text-xs text-gray-400 italic">Tidak memiliki hak akses apa pun.</span>}
+                      )) : <span className="text-xs text-slate-400 italic">Tidak memiliki hak akses apa pun.</span>}
                     </div>
                   </div>
-                  <div className="flex justify-end gap-2 mt-5 pt-4 border-t border-gray-200">
+                  <div className="flex justify-end gap-1.5 mt-4 pt-3 border-t border-slate-200/80">
                     <IconButton 
                       onClick={() => openForm(r)} 
                       icon={<Edit3 className="w-4 h-4"/>}
                       label="Edit Role"
-                      iconOnly={true}
-                      variant="sky"
+                      variant="amber"
                       size="sm"
                     />
                     {r.nama_role !== 'Super Admin' && (
@@ -1693,7 +1692,6 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                         onClick={() => handleDeleteRole(r.id, r.nama_role)} 
                         icon={<Trash2 className="w-4 h-4"/>}
                         label="Hapus Role"
-                        iconOnly={true}
                         variant="rose"
                         size="sm"
                       />
@@ -1707,7 +1705,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
       )}
 
       {activeTab === 'pengguna' && (
-        <div className="bg-white rounded-[2rem] shadow-xs border border-emerald-100 p-6 sm:p-8 space-y-6">
+        <div className="space-y-4">
           {/* BANNER RINGKASAN INTEGRASI PENGGUNA (santri-app & santri-bayar) */}
           {showSyncBanner && (
             <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-emerald-950 text-white rounded-2xl p-5 shadow-md border border-emerald-800 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 animate-in fade-in">
@@ -2249,29 +2247,30 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
 
       {/* Modal Edit / Tambah Seluruh Data Pengguna */}
       {isEditUserModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 md:p-8 w-full max-w-lg shadow-2xl overflow-y-auto max-h-[92vh] border-t-8 border-emerald-600">
-            <div className="flex justify-between items-center mb-6">
-              <div>
-                <h3 className="font-black text-xl text-slate-800">
+        <div className="ui-overlay">
+          <div className="ui-modal max-w-lg border-t-4 border-t-emerald-700">
+            <div className="ui-modal-header">
+              <div className="min-w-0">
+                <h3 className="font-black text-base sm:text-lg text-slate-900 truncate">
                   {isAddMode ? 'Tambah User Baru' : 'Edit Informasi Pengguna'}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {isAddMode ? 'Tambahkan pengguna staf pondok baru ke sistem' : editUserForm.originalEmail || editUserForm.email}
                 </p>
               </div>
               <IconButton 
                 label="Tutup" 
-                icon={<X size={18}/>} 
-                iconOnly={true} 
+                icon={<X className="w-4 h-4"/>} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsEditUserModalOpen(false)} 
               />
             </div>
 
-            <form onSubmit={handleSaveUserFull} className="space-y-4">
+            <form onSubmit={handleSaveUserFull} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
+                <label className="ui-label uppercase">
                   Nama Lengkap Pengguna <span className="text-rose-500">*</span>
                 </label>
                 <input 
@@ -2279,12 +2278,12 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                   value={editUserForm.nama_lengkap} 
                   onChange={e => setEditUserForm({ ...editUserForm, nama_lengkap: e.target.value })} 
                   placeholder="Contoh: Fahrudin Muhammad, Ustadz Ahmad..."
-                  className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-800 text-sm transition" 
+                  className="ui-input font-semibold" 
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
+                <label className="ui-label uppercase">
                   Alamat Email (Login Google/Email) <span className="text-rose-500">*</span>
                 </label>
                 <input 
@@ -2293,12 +2292,12 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                   value={editUserForm.email} 
                   onChange={e => setEditUserForm({ ...editUserForm, email: e.target.value })} 
                   placeholder="Contoh: nama@gmail.com"
-                  className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500/20 font-mono text-slate-800 text-xs transition" 
+                  className="ui-input font-mono text-xs" 
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
+                <label className="ui-label uppercase">
                   Nomor WhatsApp / Kontak HP
                 </label>
                 <div className="flex gap-2">
@@ -2307,7 +2306,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                     value={editUserForm.phone} 
                     onChange={e => setEditUserForm({ ...editUserForm, phone: e.target.value })} 
                     placeholder="Contoh: 62812345678" 
-                    className="flex-1 border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-800 text-sm transition" 
+                    className="ui-input flex-1 font-mono tabular-nums" 
                   />
                   <IconButton 
                     type="button" 
@@ -2550,12 +2549,13 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-4 border-t border-slate-100 mt-6">
+              </div>
+
+              <div className="ui-modal-footer justify-between">
                 {!isAddMode && editUserForm.email && (
                   <IconButton
                     type="button"
                     label="Hapus Akun Pengguna"
-                    solid={true}
                     variant="rose"
                     size="md"
                     icon={<Trash2 className="w-4 h-4" />}
@@ -2569,7 +2569,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                   <IconButton
                     type="button"
                     label="Batal"
-                    solid={true}
+                    icon={<X className="w-4 h-4" />}
                     variant="gray"
                     size="md"
                     onClick={() => setIsEditUserModalOpen(false)}
@@ -2577,8 +2577,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                   <IconButton
                     disabled={isSavingUser}
                     type="submit"
+                    icon={isSavingUser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                     label={isSavingUser ? "Menyimpan..." : (isAddMode ? "Tambah User" : "Simpan Perubahan")}
-                    solid={true}
                     variant="emerald"
                     size="md"
                   />

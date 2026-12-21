@@ -5,6 +5,7 @@ import { formatSantriName } from '../utils/nameFormat';
 import { formatDateShortID } from '../utils/dateFormat';
 import { generateKodeUnik } from '../utils/kodeUnik';
 import { IconButton, IconButtonLink } from './common/IconButton';
+import { IndoDateInput, IndoDateTimeInput } from './common/IndoDateInput';
 import AdminPengaduanPanel from './portal/AdminPengaduanPanel';
 
 // Mendefinisikan urutan dan ejaan label yang benar, termasuk huruf kapital untuk singkatan
@@ -198,166 +199,193 @@ export default function AdminReview({ currentUser }: { currentUser?: any }) {
   };
 
   return (
-    <div className="max-w-7xl mx-auto p-4 sm:p-6 ui-card min-h-screen page-enter">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-6">
-        <div className="flex items-center gap-3">
-          <IconButtonLink to="/" label="Kembali" icon={<ArrowLeft className="w-5 h-5"/>} variant="gray" size="sm" />
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Review Pengajuan &amp; Pengaduan</h2>
+    <div className="ui-page page-enter">
+      <div className="ui-card ui-card-body">
+        <div className="ui-page-header border-b border-slate-100 pb-3.5 mb-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <IconButtonLink to="/" label="Kembali ke Beranda" icon={<ArrowLeft className="w-4 h-4"/>} variant="gray" size="sm" />
+            <div className="min-w-0">
+              <h2 className="ui-page-title truncate">Review Pengajuan &amp; Pengaduan</h2>
+              <p className="ui-page-subtitle">Validasi pendaftaran santri baru, usulan pembaruan, dan pengaduan wali.</p>
+            </div>
+          </div>
+          <div role="tablist" aria-label="Kategori Review" className="ui-tabs">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'pengajuan'}
+              onClick={() => setActiveTab('pengajuan')}
+              className={`ui-tab ${activeTab === 'pengajuan' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
+            >
+              Pengajuan Data ({pengajuanList.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'pengaduan'}
+              onClick={() => setActiveTab('pengaduan')}
+              className={`ui-tab ${
+                activeTab === 'pengaduan' ? 'bg-rose-700 text-white shadow-xs' : 'ui-tab-inactive'
+              }`}
+            >
+              <ShieldAlert className="w-3.5 h-3.5" /> Pengaduan Wali
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-2xl border border-slate-200">
-          <button
-            type="button"
-            onClick={() => setActiveTab('pengajuan')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition ${
-              activeTab === 'pengajuan' ? 'bg-emerald-800 text-white shadow-xs' : 'text-slate-600 hover:bg-white'
-            }`}
-          >
-            Pengajuan Data ({pengajuanList.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('pengaduan')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold transition inline-flex items-center gap-1.5 ${
-              activeTab === 'pengaduan' ? 'bg-rose-700 text-white shadow-xs' : 'text-slate-600 hover:bg-white'
-            }`}
-          >
-            <ShieldAlert className="w-3.5 h-3.5" /> Pengaduan Wali
-          </button>
-        </div>
+
+        {activeTab === 'pengaduan' ? (
+          <AdminPengaduanPanel currentUser={currentUser} />
+        ) : loading ? (
+          <div className="ui-empty">
+            <div className="w-8 h-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" />
+            <p className="text-sm font-medium">Memuat antrean pengajuan...</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            {/* Daftar Tunggu (Kiri) */}
+            <div className="lg:col-span-4 lg:border-r lg:border-slate-100 lg:pr-4 space-y-2.5 max-h-[76vh] overflow-y-auto">
+              {pengajuanList.length === 0 && (
+                <div className="text-center py-10 px-4 bg-emerald-50/70 rounded-2xl border border-emerald-100">
+                  <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto mb-2"/>
+                  <p className="text-emerald-800 text-sm font-semibold">Alhamdulillah, tidak ada antrean.<br/>Semua data sudah direview!</p>
+                </div>
+              )}
+              {pengajuanList.map((p) => (
+                <div 
+                  key={p.id} 
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleSelectItem(p)} 
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectItem(p); } }}
+                  className={`p-3.5 rounded-2xl cursor-pointer border transition-all ${selectedItem?.id === p.id ? 'bg-emerald-50 border-emerald-400 shadow-soft ring-2 ring-emerald-500/20' : 'bg-white border-slate-200/80 hover:bg-slate-50 hover:border-emerald-200 hover:shadow-soft'}`}
+                >
+                  <div className="flex justify-between items-center gap-2 mb-1.5">
+                    <span className={`ui-badge ${p.jenis_pengajuan === 'Baru' ? 'ui-badge-emerald' : 'ui-badge-amber'}`}>
+                      {p.jenis_pengajuan}
+                    </span>
+                    <span className="text-[11px] text-slate-500 tabular-nums flex items-center gap-1"><Clock className="w-3 h-3"/> {formatDateShortID(p.created_at)}</span>
+                  </div>
+                  <h4 className="font-bold text-slate-900 text-sm truncate">
+                    {p.data_pengajuan?.nama_lengkap ? formatSantriName(p.data_pengajuan.nama_lengkap) : '(Tanpa Nama)'}
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{p.data_pengajuan.alamat_jalan || p.data_pengajuan.desa_kelurahan || 'Alamat tidak diisi'}</p>
+                </div>
+              ))}
+            </div>
+
+            {/* Panel Detail & Edit (Kanan) */}
+            <div className="lg:col-span-8">
+              {!selectedItem || !editData ? (
+                <div className="h-full flex flex-col items-center justify-center text-center px-6 text-slate-500 bg-slate-50/70 rounded-2xl border border-dashed border-slate-300 min-h-[260px] lg:min-h-[380px]">
+                  <Eye className="w-10 h-10 mb-2.5 text-slate-300"/> 
+                  <p className="text-sm font-medium text-slate-500">Pilih daftar pengajuan di sebelah kiri untuk meninjau dan memvalidasi.</p>
+                </div>
+              ) : (
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-card flex flex-col max-h-[78vh] overflow-hidden">
+                  <div className="px-4 py-3 sm:px-5 border-b border-slate-100 bg-white shrink-0">
+                    <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                      <Edit3 className="w-4 h-4 text-emerald-700"/> Edit &amp; Validasi Data
+                    </h3>
+                    <div className="flex items-start gap-2 mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5"/>
+                      <span>Pastikan kolom unik (NIS/NIK) tidak bentrok dengan data santri yang sudah ada!</span>
+                    </div>
+                  </div>
+                  
+                  {/* Scrollable Form Area */}
+                  <div className="overflow-y-auto flex-1 px-4 py-3.5 sm:px-5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-sm">
+                      {REVIEW_FIELDS.map((field) => {
+                        const val = editData[field.key] || '';
+                        
+                        return (
+                          <div key={field.key} className={`flex flex-col ${field.key === 'catatan' || field.key === 'alamat_jalan' ? 'sm:col-span-2 lg:col-span-3' : ''}`}>
+                            <label className="ui-label">
+                              {field.label}
+                            </label>
+                            {field.key === 'catatan' ? (
+                              <textarea
+                                value={val}
+                                onChange={(e) => handleEditChange(field.key, e.target.value)}
+                                rows={2}
+                                className="ui-input"
+                              />
+                            ) : field.key === 'jenis_kelamin' ? (
+                              <select
+                                value={val}
+                                onChange={(e) => handleEditChange(field.key, e.target.value)}
+                                className="ui-input"
+                              >
+                                <option value="Laki-laki">Laki-laki</option>
+                                <option value="Perempuan">Perempuan</option>
+                              </select>
+                            ) : field.key === 'status' ? (
+                              <select
+                                value={val}
+                                onChange={(e) => handleEditChange(field.key, e.target.value)}
+                                className="ui-input"
+                              >
+                                <option value="Aktif">Aktif</option>
+                                <option value="Alumni/Lulus">Alumni / Lulus</option>
+                                <option value="Keluar/Pindah">Keluar/Pindah</option>
+                              </select>
+                            ) : field.key === 'tanggal_masuk' ? (
+                              <IndoDateTimeInput
+                                showCalendarIcon
+                                value={getSafeDatetimeLocal(val)}
+                                onChange={(e) => handleEditChange(field.key, e.target.value)}
+                                className="ui-input"
+                              />
+                            ) : field.key.includes('tanggal') ? (
+                              <IndoDateInput
+                                showCalendarIcon
+                                value={val}
+                                onChange={(e) => handleEditChange(field.key, e.target.value)}
+                                className="ui-input"
+                              />
+                            ) : (
+                              <input
+                                type="text"
+                                value={val}
+                                onChange={(e) => handleEditChange(field.key, e.target.value)}
+                                className="ui-input"
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Sticky Action Buttons Footer */}
+                  <div className="ui-modal-footer justify-between">
+                    <span className="text-[11px] font-medium text-slate-500">Periksa data sebelum menyetujui ke Buku Induk.</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <IconButton
+                        disabled={isSubmitting}
+                        onClick={handleReject}
+                        label="Tolak Pengajuan"
+                        icon={<XCircle className="w-4 h-4"/>}
+                        variant="rose"
+                        size="md"
+                      />
+                      <IconButton
+                        disabled={isSubmitting}
+                        onClick={handleApprove}
+                        label={isSubmitting ? 'Menyimpan...' : 'Setujui & Simpan ke Buku Induk'}
+                        icon={<CheckCircle className="w-4 h-4"/>}
+                        variant="emerald"
+                        size="md"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
-
-      {activeTab === 'pengaduan' ? (
-        <AdminPengaduanPanel currentUser={currentUser} />
-      ) : loading ? <div className="ui-empty"><div className="w-8 h-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" /><p className="text-sm font-medium">Memuat antrean pengajuan...</p></div> : (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          
-          {/* Daftar Tunggu (Kiri) */}
-          <div className="lg:col-span-1 lg:border-r lg:border-slate-100 lg:pr-4 space-y-3 max-h-[80vh] overflow-y-auto">
-            {pengajuanList.length === 0 && (
-              <div className="text-center py-10 px-4 bg-emerald-50/70 rounded-2xl border border-emerald-100">
-                <CheckCircle className="w-10 h-10 text-emerald-500 mx-auto mb-2"/>
-                <p className="text-emerald-800 text-sm font-semibold">Alhamdulillah, tidak ada antrean.<br/>Semua data sudah direview!</p>
-              </div>
-            )}
-            {pengajuanList.map((p) => (
-              <div 
-                key={p.id} 
-                role="button"
-                tabIndex={0}
-                onClick={() => handleSelectItem(p)} 
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectItem(p); } }}
-                className={`p-4 rounded-2xl cursor-pointer border transition-all ${selectedItem?.id === p.id ? 'bg-emerald-50 border-emerald-400 shadow-soft ring-2 ring-emerald-500/20' : 'bg-white border-slate-200/80 hover:bg-slate-50 hover:border-emerald-200 hover:shadow-soft'}`}
-              >
-                <div className="flex justify-between items-start mb-2">
-                  <span className={`ui-badge ${p.jenis_pengajuan === 'Baru' ? 'ui-badge-emerald' : 'ui-badge-amber'}`}>
-                    {p.jenis_pengajuan}
-                  </span>
-                  <span className="text-xs text-slate-500 flex items-center gap-1"><Clock className="w-3 h-3"/> {formatDateShortID(p.created_at)}</span>
-                </div>
-                <h4 className="font-bold text-slate-900 text-sm">
-                  {p.data_pengajuan?.nama_lengkap ? formatSantriName(p.data_pengajuan.nama_lengkap) : '(Tanpa Nama)'}
-                </h4>
-                <p className="text-xs text-slate-500 mt-1 line-clamp-2">{p.data_pengajuan.alamat_jalan || p.data_pengajuan.desa_kelurahan || 'Alamat tidak diisi'}</p>
-              </div>
-            ))}
-          </div>
-
-          {/* Panel Detail & Edit (Kanan) */}
-          <div className="lg:col-span-2">
-            {!selectedItem || !editData ? (
-              <div className="h-full flex flex-col items-center justify-center text-center px-6 text-slate-500 bg-slate-50/70 rounded-2xl border border-dashed border-slate-300 min-h-[280px] lg:min-h-[400px]">
-                <Eye className="w-12 h-12 mb-3 text-slate-300"/> 
-                <p className="text-sm font-medium text-slate-500">Pilih daftar pengajuan di sebelah kiri untuk meninjau dan memvalidasi.</p>
-              </div>
-            ) : (
-              <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-card flex flex-col h-full max-h-[80vh]">
-                <div className="border-b border-slate-100 pb-3 mb-4">
-                  <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                    <Edit3 className="w-5 h-5 text-emerald-700"/> Edit & Validasi Data
-                  </h3>
-                  <div className="flex items-start gap-2 mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
-                    <AlertTriangle className="w-4 h-4 shrink-0"/>
-                    Pastikan kolom unik (NIS/NIK) tidak bentrok dengan data santri yang sudah ada!
-                  </div>
-                </div>
-                
-                {/* Scrollable Form Area */}
-                <div className="overflow-y-auto flex-1 pr-2 mb-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                    {REVIEW_FIELDS.map((field) => {
-                      const val = editData[field.key] || '';
-                      
-                      return (
-                        <div key={field.key} className="flex flex-col">
-                          <label className="ui-label">
-                            {field.label}
-                          </label>
-                          {field.key === 'catatan' ? (
-                            <textarea
-                              value={val}
-                              onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              rows={2}
-                              className="ui-input"
-                            />
-                          ) : field.key === 'jenis_kelamin' ? (
-                            <select
-                              value={val}
-                              onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              className="ui-input"
-                            >
-                              <option value="Laki-laki">Laki-laki</option>
-                              <option value="Perempuan">Perempuan</option>
-                            </select>
-                          ) : field.key === 'status' ? (
-                            <select
-                              value={val}
-                              onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              className="ui-input"
-                            >
-                              <option value="Aktif">Aktif</option>
-                              <option value="Alumni/Lulus">Alumni / Lulus</option>
-                              <option value="Keluar/Pindah">Keluar/Pindah</option>
-                            </select>
-                          ) : (
-                            <input
-                              type={field.key === 'tanggal_masuk' ? 'datetime-local' : field.key.includes('tanggal') ? 'date' : 'text'}
-                              value={field.key === 'tanggal_masuk' ? getSafeDatetimeLocal(val) : val}
-                              onChange={(e) => handleEditChange(field.key, e.target.value)}
-                              className="ui-input"
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Action Buttons Pinned at Bottom */}
-                <div className="flex gap-3 border-t border-slate-100 pt-4 bg-white justify-end">
-                  <IconButton
-                    disabled={isSubmitting}
-                    onClick={handleReject}
-                    label="Tolak Data"
-                    solid={true}
-                    icon={<XCircle className="w-5 h-5"/>}
-                    variant="rose"
-                    size="lg"
-                  />
-                  <IconButton
-                    disabled={isSubmitting}
-                    onClick={handleApprove}
-                    label={isSubmitting ? 'Menyimpan...' : 'Setujui & Simpan ke Induk'}
-                    solid={true}
-                    icon={<CheckCircle className="w-5 h-5"/>}
-                    variant="emerald"
-                    size="lg"
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

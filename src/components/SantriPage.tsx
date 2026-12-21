@@ -344,10 +344,10 @@ const FormFields = ({
     onTagsUpdated?.(finalTag);
   };
 
-  const cardStyle = "bg-white p-4 sm:p-5 rounded-3xl border border-gray-200/80 shadow-xs space-y-4 hover:border-emerald-200 transition-all";
-  const cardHeaderStyle = "flex items-center gap-2.5 pb-3 border-b border-gray-100 text-xs sm:text-sm font-black text-gray-900 tracking-tight uppercase";
-  const inputStyle = "w-full border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-gray-900 bg-gray-50/60 focus:bg-white focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 outline-none transition-all placeholder:text-gray-400 placeholder:font-normal";
-  const labelStyle = "block text-xs font-bold text-gray-700 mb-1";
+  const cardStyle = "ui-card p-3.5 sm:p-4 space-y-3 hover:border-emerald-200 transition-all";
+  const cardHeaderStyle = "flex items-center gap-2 pb-2.5 border-b border-slate-100 text-xs sm:text-sm font-black text-slate-900 tracking-tight uppercase";
+  const inputStyle = "ui-input";
+  const labelStyle = "ui-label";
 
   return (
     <div className="space-y-4 text-sm font-sans">
@@ -919,20 +919,20 @@ const SantriTableRow = React.memo(({
   onOpenWa?: (s: Santri & { catatan?: string }) => void
 }) => {
   return (
-    <tr className={`transition-colors ${isSelected ? 'bg-emerald-100/50' : 'hover:bg-emerald-50'}`}>
-      <td className="p-3 text-center"><input type="checkbox" className="w-4 h-4 cursor-pointer" checked={isSelected} onChange={() => onSelect(s.id)} /></td>
-      <td className="p-3 whitespace-nowrap">
-        <div className="flex items-center gap-2 flex-nowrap shrink-0">
+    <tr className={`transition-colors ${isSelected ? 'bg-emerald-100/50' : 'hover:bg-emerald-50/50'}`}>
+      <td className="px-2.5 py-2 text-center"><input type="checkbox" aria-label={`Pilih ${formatSantriName(s.nama_lengkap)}`} className="w-4 h-4 cursor-pointer" checked={isSelected} onChange={() => onSelect(s.id)} /></td>
+      <td className="px-2.5 py-2 whitespace-nowrap">
+        <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
           <button
             type="button"
             onClick={() => onEdit(s)}
-            className="font-bold text-emerald-700 hover:underline text-left cursor-pointer"
+            className="font-bold text-emerald-800 hover:underline text-left cursor-pointer"
           >
             {formatSantriName(s.nama_lengkap)}
           </button>
           <IconButton 
             onClick={() => onOpenWa?.(s)} 
-            icon={<MessageCircle className="w-4 h-4 text-emerald-600"/>}
+            icon={<MessageCircle className="w-3.5 h-3.5 text-emerald-600"/>}
             title={s.no_hp_wali || s.no_hp_santri ? `Kirim WhatsApp (${s.no_hp_wali || s.no_hp_santri})` : "Kirim WhatsApp (Isi nomor terlebih dahulu)"}
             aria-label="Kirim WhatsApp ke santri atau wali"
             label="WhatsApp"
@@ -942,7 +942,7 @@ const SantriTableRow = React.memo(({
           />
           <IconButton 
             onClick={() => onCopyLink(s.kode_unik || '')} 
-            icon={<LinkIcon className="w-4 h-4"/>}
+            icon={<LinkIcon className="w-3.5 h-3.5"/>}
             title="Salin Link Portal Santri"
             aria-label="Salin Link Portal Santri"
             label="Salin Link"
@@ -952,33 +952,33 @@ const SantriTableRow = React.memo(({
           />
         </div>
       </td>
-      <td className="p-3">{s.nis || '-'}</td>
-      <td className="p-3"><span className="bg-gray-100 px-2 py-1 rounded">{s.kelas || '-'}</span></td>
-      <td className="p-3">
+      <td className="px-2.5 py-2 font-mono tabular-nums">{s.nis || '-'}</td>
+      <td className="px-2.5 py-2"><span className="bg-slate-100 text-slate-800 border border-slate-200/80 px-2 py-0.5 rounded-lg font-semibold">{s.kelas || '-'}</span></td>
+      <td className="px-2.5 py-2">
         {s.asrama ? (
           <div className="flex flex-wrap gap-1 max-w-[200px]">
             {s.asrama.split(',').map((tag: string) => formatSingleTagLabel(tag)).filter(Boolean).map((tag: string, i: number) => (
-              <span key={i} className="inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span key={i} className="inline-block px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                 {tag}
               </span>
             ))}
           </div>
         ) : (
-          <span className="text-gray-400">-</span>
+          <span className="text-slate-400">-</span>
         )}
       </td>
-      <td className="p-3"><span className={`px-2 py-1 rounded text-[10px] font-bold uppercase ${formatSantriStatus(s.status) === 'Aktif' ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>{formatSantriStatus(s.status)}</span></td>
-      <td className="p-3">{s.jenis_kelamin === 'Laki-laki' ? 'L' : 'P'}</td>
-      <td className="p-3 font-semibold text-emerald-700">{formatDateDisplay(s.tahun_masuk)}</td>
-      <td className="p-3 font-semibold text-rose-700">{formatDateDisplay(s.tahun_keluar)}</td>
-      <td className="p-3">{s.tempat_lahir || '-'}</td>
-      <td className="p-3">{formatDateDisplay(s.tanggal_lahir)}</td>
-      <td className="p-3">
+      <td className="px-2.5 py-2"><span className={`ui-badge uppercase ${formatSantriStatus(s.status) === 'Aktif' ? 'ui-badge-emerald' : 'ui-badge-rose'}`}>{formatSantriStatus(s.status)}</span></td>
+      <td className="px-2.5 py-2 font-semibold">{s.jenis_kelamin === 'Laki-laki' ? 'L' : 'P'}</td>
+      <td className="px-2.5 py-2 font-semibold text-emerald-700 tabular-nums">{formatDateDisplay(s.tahun_masuk)}</td>
+      <td className="px-2.5 py-2 font-semibold text-rose-700 tabular-nums">{formatDateDisplay(s.tahun_keluar)}</td>
+      <td className="px-2.5 py-2">{s.tempat_lahir || '-'}</td>
+      <td className="px-2.5 py-2 tabular-nums">{formatDateDisplay(s.tanggal_lahir)}</td>
+      <td className="px-2.5 py-2">
         {s.no_hp_santri ? (
           <button 
             type="button" 
             onClick={() => onOpenWa?.(s)}
-            className="hover:underline flex items-center gap-1 text-emerald-800 font-mono transition-colors"
+            className="hover:underline flex items-center gap-1 text-emerald-800 font-mono tabular-nums transition-colors"
             title="Kirim pesan WhatsApp ke santri"
           >
             <span>{s.no_hp_santri}</span>
@@ -988,30 +988,30 @@ const SantriTableRow = React.memo(({
           <button
             type="button"
             onClick={() => onOpenWa?.(s)}
-            className="text-[10px] text-gray-400 hover:text-emerald-700 hover:underline"
+            className="text-[10px] text-slate-400 hover:text-emerald-700 hover:underline"
             title="Klik untuk isi nomor HP Santri dan kirim WhatsApp"
           >
             + No HP
           </button>
         )}
       </td>
-      <td className="p-3">{s.provinsi || '-'}</td>
-      <td className="p-3">{s.kabupaten_kota || '-'}</td>
-      <td className="p-3">{s.kecamatan || '-'}</td>
-      <td className="p-3">{s.desa_kelurahan || '-'}</td>
-      <td className="p-3 truncate max-w-[150px]" title={s.alamat_jalan || ''}>{s.alamat_jalan || '-'}</td>
-      <td className="p-3">{s.kode_pos || '-'}</td>
-      <td className="p-3">{s.nama_ayah || '-'}</td>
-      <td className="p-3">{s.pekerjaan_ayah || '-'}</td>
-      <td className="p-3">{s.nama_ibu || '-'}</td>
-      <td className="p-3">{s.pekerjaan_ibu || '-'}</td>
-      <td className="p-3">{s.nama_wali || '-'}</td>
-      <td className="p-3">
+      <td className="px-2.5 py-2">{s.provinsi || '-'}</td>
+      <td className="px-2.5 py-2">{s.kabupaten_kota || '-'}</td>
+      <td className="px-2.5 py-2">{s.kecamatan || '-'}</td>
+      <td className="px-2.5 py-2">{s.desa_kelurahan || '-'}</td>
+      <td className="px-2.5 py-2 truncate max-w-[150px]" title={s.alamat_jalan || ''}>{s.alamat_jalan || '-'}</td>
+      <td className="px-2.5 py-2 font-mono tabular-nums">{s.kode_pos || '-'}</td>
+      <td className="px-2.5 py-2">{s.nama_ayah || '-'}</td>
+      <td className="px-2.5 py-2">{s.pekerjaan_ayah || '-'}</td>
+      <td className="px-2.5 py-2">{s.nama_ibu || '-'}</td>
+      <td className="px-2.5 py-2">{s.pekerjaan_ibu || '-'}</td>
+      <td className="px-2.5 py-2">{s.nama_wali || '-'}</td>
+      <td className="px-2.5 py-2">
         {s.no_hp_wali ? (
           <button 
             type="button" 
             onClick={() => onOpenWa?.(s)}
-            className="hover:underline flex items-center gap-1 text-emerald-800 font-mono transition-colors"
+            className="hover:underline flex items-center gap-1 text-emerald-800 font-mono tabular-nums transition-colors"
             title="Kirim pesan WhatsApp ke wali santri"
           >
             <span>{s.no_hp_wali}</span>
@@ -1021,14 +1021,14 @@ const SantriTableRow = React.memo(({
           <button
             type="button"
             onClick={() => onOpenWa?.(s)}
-            className="text-[10px] text-gray-400 hover:text-emerald-700 hover:underline"
+            className="text-[10px] text-slate-400 hover:text-emerald-700 hover:underline"
             title="Klik untuk isi nomor HP Wali dan kirim WhatsApp"
           >
             + No Wali
           </button>
         )}
       </td>
-      <td className="p-3 truncate max-w-[180px]">
+      <td className="px-2.5 py-2 truncate max-w-[180px]">
         {(() => {
           const dual = parseDualCatatanPayload(s.catatan);
           const internalPlain = dual.internal.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
@@ -1050,13 +1050,13 @@ const SantriTableRow = React.memo(({
                   <Globe2 className="w-2.5 h-2.5 text-emerald-700" /> Umum
                 </span>
               )}
-              <span className="truncate max-w-[85px] text-xs text-gray-600">{internalPlain || publicPlain}</span>
+              <span className="truncate max-w-[85px] text-xs text-slate-600">{internalPlain || publicPlain}</span>
             </div>
           );
         })()}
       </td>
-      <td className="p-3 font-medium text-emerald-900">{formatDateDisplay(s.tanggal_masuk)}</td>
-      <td className="p-3"><span className={`px-2 py-1 rounded text-[10px] font-bold ${s.status_sinkronisasi === 'Tersinkron' ? 'bg-blue-100 text-blue-700' : s.status_sinkronisasi === 'Dimodifikasi Manual' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>{s.status_sinkronisasi || 'Belum Sinkron'}</span></td>
+      <td className="px-2.5 py-2 font-medium text-emerald-900 tabular-nums">{formatDateDisplay(s.tanggal_masuk)}</td>
+      <td className="px-2.5 py-2"><span className={`ui-badge ${s.status_sinkronisasi === 'Tersinkron' ? 'ui-badge-sky' : s.status_sinkronisasi === 'Dimodifikasi Manual' ? 'ui-badge-amber' : 'ui-badge-slate'}`}>{s.status_sinkronisasi || 'Belum Sinkron'}</span></td>
     </tr>
   );
 });
@@ -2054,11 +2054,11 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       </div>
 
       {/* TABEL UTAMA (27 KOLOM KEMBALI) */}
-      <div className="overflow-x-auto border border-slate-200/80 rounded-2xl max-h-[70vh] shadow-soft bg-white">
-        <table className="w-full text-xs text-left whitespace-nowrap">
-          <thead className="bg-slate-50/95 backdrop-blur text-slate-600 font-extrabold uppercase tracking-wider text-[11px] sticky top-0 z-10">
+      <div className="ui-table-wrap max-h-[72vh]">
+        <table className="ui-table text-xs whitespace-nowrap">
+          <thead>
             <tr>
-              <th className="p-3 border-b border-slate-200 text-center w-10">
+              <th className="!px-2.5 !py-2.5 text-center w-10">
                 <input type="checkbox" aria-label="Pilih semua santri pada halaman ini" className="w-4 h-4 cursor-pointer" checked={paginatedData.length > 0 && paginatedData.every(s => selectedIds.includes(s.id))} onChange={handleSelectAll} />
               </th>
               {[
@@ -2071,7 +2071,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 };
                 const sortKey = keys[col];
                 return (
-                  <th key={idx} className="p-3 border-b border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors" onClick={() => sortKey && handleSort(sortKey)}>
+                  <th key={idx} className="!px-2.5 !py-2.5 cursor-pointer hover:bg-slate-100 transition-colors" onClick={() => sortKey && handleSort(sortKey)}>
                     <div className="flex items-center gap-1">{col} {sortConfig?.key === sortKey && (sortConfig.direction === 'asc' ? <ChevronUp className="w-3.5 h-3.5 text-emerald-700"/> : <ChevronDown className="w-3.5 h-3.5 text-emerald-700"/>)}</div>
                   </th>
                 )
@@ -2130,63 +2130,64 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
 
       {/* MODAL UBAH MASSAL */}
       {isBulkEditModalOpen && (
-        <div {...bulkEditDialogProps} aria-label="Edit Massal Santri" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-md flex flex-col rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b flex justify-between items-center bg-amber-50">
-              <h3 className="text-lg font-bold text-amber-800 flex items-center gap-2"><Edit className="w-5 h-5"/> Ubah {selectedIds.length} Data Massal</h3>
+        <div {...bulkEditDialogProps} aria-label="Edit Massal Santri" className="ui-overlay">
+          <div className="ui-modal max-w-md">
+            <div className="ui-modal-header bg-amber-50/70">
+              <h3 className="text-base font-extrabold text-amber-900 flex items-center gap-2"><Edit className="w-4 h-4"/> Ubah {selectedIds.length} Data Massal</h3>
               <IconButton 
                 type="button" 
                 onClick={() => setIsBulkEditModalOpen(false)} 
-                icon={<X className="w-5 h-5"/>}
+                icon={<X className="w-4 h-4"/>}
                 label="Tutup"
-                iconOnly={true}
                 variant="ghost"
                 size="sm"
               />
             </div>
-            <form onSubmit={handleBulkEditSubmit} className="p-6">
-              <div className="mb-4">
-                <label className="block text-sm font-bold text-gray-700 mb-2">Pilih Kolom yang akan diseragamkan:</label>
-                <select value={bulkEditField} onChange={(e) => {setBulkEditField(e.target.value); setBulkEditValue('');}} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500 bg-gray-50 max-h-48 overflow-y-auto">
-                  {BULK_EDIT_FIELDS.map(field => (
-                    <option key={field.key} value={field.key}>{field.label}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="mb-4 relative">
-                <label className="flex justify-between items-center text-sm font-bold text-gray-700 mb-2">
-                  <span>Ketik / Pilih Nilai Baru:</span>
-                  {bulkEditField === 'tanggal_masuk' && (
-                    <IconButton 
-                      type="button" 
-                      onClick={() => setBulkEditValue(getCurrentDateTimeLocal())} 
-                      icon={<Clock className="w-3 h-3"/>}
-                      label="Saat Ini"
-                      variant="emerald"
-                      size="sm"
-                    />
+            <form onSubmit={handleBulkEditSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-3.5">
+                <div>
+                  <label className="ui-label">Pilih Kolom yang akan diseragamkan</label>
+                  <select value={bulkEditField} onChange={(e) => {setBulkEditField(e.target.value); setBulkEditValue('');}} className="ui-input">
+                    {BULK_EDIT_FIELDS.map(field => (
+                      <option key={field.key} value={field.key}>{field.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="relative">
+                  <div className="flex justify-between items-center mb-1">
+                    <label className="ui-label !mb-0">Ketik / Pilih Nilai Baru</label>
+                    {bulkEditField === 'tanggal_masuk' && (
+                      <IconButton 
+                        type="button" 
+                        onClick={() => setBulkEditValue(getCurrentDateTimeLocal())} 
+                        icon={<Clock className="w-3.5 h-3.5"/>}
+                        label="Gunakan Waktu Saat Ini"
+                        variant="emerald"
+                        size="sm"
+                      />
+                    )}
+                  </div>
+                  {bulkEditField === 'status' ? (
+                     <select required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input"><option value="">-- Pilih Status --</option><option value="Aktif">Aktif</option><option value="Alumni/Lulus">Alumni / Lulus</option><option value="Keluar/Pindah">Keluar/Pindah</option></select>
+                  ) : bulkEditField === 'jenis_kelamin' ? (
+                     <select required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input"><option value="">-- Pilih --</option><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select>
+                  ) : bulkEditField === 'tanggal_masuk' ? (
+                     <IndoDateTimeInput showCalendarIcon required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input" />
+                  ) : bulkEditField === 'tanggal_lahir' ? (
+                     <IndoDateInput showCalendarIcon required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input" />
+                  ) : bulkEditField === 'catatan' ? (
+                     <textarea required rows={3} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder="Tulis catatan..." className="ui-input"></textarea>
+                  ) : (
+                    <>
+                      <input required type="text" list={`suggestions-${bulkEditField}`} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder={`Pilih/ketik ${bulkEditField.replace('_',' ')} baru...`} className="ui-input" />
+                      <datalist id={`suggestions-${bulkEditField}`}>
+                        {getUniqueValuesFor(bulkEditField).map(val => <option key={String(val)} value={String(val)} />)}
+                      </datalist>
+                    </>
                   )}
-                </label>
-                {bulkEditField === 'status' ? (
-                   <select required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500 bg-white"><option value="">-- Pilih Status --</option><option value="Aktif">Aktif</option><option value="Alumni/Lulus">Alumni / Lulus</option><option value="Keluar/Pindah">Keluar/Pindah</option></select>
-                ) : bulkEditField === 'jenis_kelamin' ? (
-                   <select required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500 bg-white"><option value="">-- Pilih --</option><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select>
-                ) : bulkEditField === 'tanggal_masuk' ? (
-                   <input required type="datetime-local" value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500" />
-                ) : bulkEditField === 'tanggal_lahir' ? (
-                   <IndoDateInput required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500" />
-                ) : bulkEditField === 'catatan' ? (
-                   <textarea required rows={3} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder="Tulis catatan..." className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500"></textarea>
-                ) : (
-                  <>
-                    <input required type="text" list={`suggestions-${bulkEditField}`} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder={`Pilih/ketik ${bulkEditField.replace('_',' ')} baru...`} className="w-full border p-2 rounded focus:ring-2 focus:ring-amber-500" />
-                    <datalist id={`suggestions-${bulkEditField}`}>
-                      {getUniqueValuesFor(bulkEditField).map(val => <option key={String(val)} value={String(val)} />)}
-                    </datalist>
-                  </>
-                )}
+                </div>
               </div>
-              <div className="flex justify-end gap-2 mt-6">
+              <div className="ui-modal-footer">
                 <IconButton 
                   type="button" 
                   disabled={isBulkSubmitting}
@@ -2200,7 +2201,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                   disabled={isBulkSubmitting}
                   label={isBulkSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
                   icon={isBulkSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  variant="amber"
+                  variant="emerald"
                 />
               </div>
             </form>
@@ -2210,16 +2211,19 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
 
       {/* MODAL MAPPING & IMPORT */}
       {isMappingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b bg-blue-50 flex justify-between items-center"><h3 className="text-lg font-bold text-blue-800">Pencocokan Kolom Excel</h3></div>
-            <div className="p-6 overflow-y-auto flex-1 bg-gray-50 text-sm">
-              <div className="grid grid-cols-1 gap-3">
+        <div className="ui-overlay">
+          <div className="ui-modal max-w-2xl">
+            <div className="ui-modal-header bg-sky-50/70">
+              <h3 className="text-base font-extrabold text-sky-900">Pencocokan Kolom Excel</h3>
+              <IconButton type="button" onClick={() => setIsMappingModalOpen(false)} icon={<X className="w-4 h-4"/>} label="Tutup" variant="ghost" size="sm" />
+            </div>
+            <div className="ui-modal-body bg-canvas text-xs sm:text-sm">
+              <div className="grid grid-cols-1 gap-2">
                 {DB_MAP_FIELDS.map(dbField => (
-                  <div key={dbField.key} className="flex items-center gap-4 bg-white p-2 rounded border">
-                    <div className="w-1/2 font-semibold text-gray-700">{dbField.label}</div>
-                    <div className="w-1/2">
-                      <select value={columnMapping[dbField.key] || ''} onChange={(e) => setColumnMapping({...columnMapping, [dbField.key]: e.target.value})} className="w-full border p-1.5 rounded focus:ring-1 focus:ring-blue-500 bg-gray-50">
+                  <div key={dbField.key} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 bg-white p-2.5 rounded-xl border border-slate-200/80">
+                    <div className="sm:w-1/2 font-bold text-slate-700 text-xs">{dbField.label}</div>
+                    <div className="sm:w-1/2">
+                      <select value={columnMapping[dbField.key] || ''} onChange={(e) => setColumnMapping({...columnMapping, [dbField.key]: e.target.value})} className="ui-input !py-1.5">
                         <option value="">-- Abaikan --</option>{csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
                       </select>
                     </div>
@@ -2227,20 +2231,18 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 ))}
               </div>
             </div>
-            <div className="px-6 py-4 border-t bg-white flex justify-end gap-3">
+            <div className="ui-modal-footer">
               <IconButton 
                 type="button" 
                 onClick={() => setIsMappingModalOpen(false)} 
                 label="Batal"
-                solid={true}
                 icon={<X className="w-4 h-4" />}
                 variant="gray"
               />
               <IconButton 
                 type="button" 
                 onClick={processMappingAndShowConflicts} 
-                label="Lanjut"
-                solid={true}
+                label="Lanjutkan ke Review Import"
                 icon={<ChevronRight className="w-4 h-4" />}
                 variant="sky"
               />
@@ -2250,28 +2252,31 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       )}
 
       {isImportWizardOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-6 py-4 border-b flex justify-between items-center bg-blue-50"><h3 className="text-lg font-bold text-blue-800 flex items-center gap-2"><FileText className="w-5 h-5"/> Review Import Data Santri</h3><IconButton onClick={() => setIsImportWizardOpen(false)} label="Tutup Review Import" icon={<X className="w-5 h-5"/>} variant="ghost" size="sm" /></div>
-            <div className="p-6 overflow-y-auto flex-1 bg-gray-50">
-              <div className="flex gap-4 mb-6">
-                <div className="flex-1 bg-white p-4 rounded-xl border border-gray-200 shadow-sm"><p className="text-sm text-gray-500">Data Baru (Aman diimpor)</p><p className="text-3xl font-bold text-emerald-600">{importReady.length}</p></div>
-                <div className="flex-1 p-4 rounded-xl border border-amber-200 shadow-sm bg-amber-50"><p className="text-sm text-amber-700">Duplikat Nama Ditemukan</p><p className="text-3xl font-bold text-amber-600 flex items-center gap-2"><AlertTriangle className="w-6 h-6"/> {importConflicts.length}</p></div>
+        <div className="ui-overlay">
+          <div className="ui-modal max-w-5xl">
+            <div className="ui-modal-header bg-sky-50/70">
+              <h3 className="text-base font-extrabold text-sky-900 flex items-center gap-2"><FileText className="w-4 h-4"/> Review Import Data Santri</h3>
+              <IconButton onClick={() => setIsImportWizardOpen(false)} label="Tutup Review Import" icon={<X className="w-4 h-4"/>} variant="ghost" size="sm" />
+            </div>
+            <div className="ui-modal-body bg-canvas space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="ui-card p-3.5"><p className="text-xs font-bold text-slate-500">Data Baru (Aman diimpor)</p><p className="text-2xl font-black text-emerald-600 tabular-nums mt-0.5">{importReady.length}</p></div>
+                <div className="ui-card p-3.5 border-amber-200 bg-amber-50/70"><p className="text-xs font-bold text-amber-700">Duplikat Nama Ditemukan</p><p className="text-2xl font-black text-amber-600 tabular-nums flex items-center gap-2 mt-0.5"><AlertTriangle className="w-5 h-5"/> {importConflicts.length}</p></div>
               </div>
               {importConflicts.length > 0 && (
-                <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                  <div className="px-4 py-3 bg-gray-100 border-b font-bold text-gray-700 text-sm">Tindakan untuk Data Duplikat</div>
-                  <div className="divide-y max-h-96 overflow-y-auto">
+                <div className="ui-card overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-extrabold text-slate-700 text-xs uppercase tracking-wide">Tindakan untuk Data Duplikat</div>
+                  <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
                     {importConflicts.map((conflict) => (
-                      <div key={conflict.id} className="p-4 flex flex-col md:flex-row gap-4 justify-between items-start md:items-center hover:bg-gray-50">
-                        <div className="flex-1">
-                          <p className="font-bold text-gray-800 text-base">{conflict.importedData.nama_lengkap}</p>
-                          <div className="text-xs text-gray-500 mt-1 space-y-1"><p><span className="font-semibold">DB Lama:</span> NIS: {conflict.existingData.nis || '-'} | Alamat: {conflict.existingData.alamat_jalan || '-'}</p><p><span className="font-semibold text-blue-600">File Baru:</span> NIS: {conflict.importedData.nis || '-'} | Alamat: {conflict.importedData.alamat_jalan || '-'}</p></div>
+                      <div key={conflict.id} className="p-3.5 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center hover:bg-slate-50">
+                        <div className="flex-1 min-w-0">
+                          <p className="font-bold text-slate-900 text-sm">{conflict.importedData.nama_lengkap}</p>
+                          <div className="text-xs text-slate-500 mt-1 space-y-0.5"><p><span className="font-semibold">DB Lama:</span> NIS: {conflict.existingData.nis || '-'} | Alamat: {conflict.existingData.alamat_jalan || '-'}</p><p><span className="font-semibold text-sky-700">File Baru:</span> NIS: {conflict.importedData.nis || '-'} | Alamat: {conflict.importedData.alamat_jalan || '-'}</p></div>
                         </div>
-                        <div className="flex bg-gray-100 p-1 rounded-lg border">
-                          <label className={`cursor-pointer px-3 py-1.5 text-xs font-semibold rounded-md ${conflict.action === 'skip' ? 'bg-white shadow text-gray-800' : 'text-gray-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'skip'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'skip' } : c))} />Abaikan</label>
-                          <label className={`cursor-pointer px-3 py-1.5 text-xs font-semibold rounded-md ${conflict.action === 'replace' ? 'bg-amber-100 shadow text-amber-800' : 'text-gray-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'replace'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'replace' } : c))} />Timpa</label>
-                          <label className={`cursor-pointer px-3 py-1.5 text-xs font-semibold rounded-md ${conflict.action === 'keep_both' ? 'bg-blue-100 shadow text-blue-800' : 'text-gray-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'keep_both'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'keep_both' } : c))} />Simpan Keduanya</label>
+                        <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
+                          <label className={`cursor-pointer px-2.5 py-1 text-xs font-bold rounded-lg ${conflict.action === 'skip' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'skip'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'skip' } : c))} />Abaikan</label>
+                          <label className={`cursor-pointer px-2.5 py-1 text-xs font-bold rounded-lg ${conflict.action === 'replace' ? 'bg-amber-100 shadow-xs text-amber-900' : 'text-slate-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'replace'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'replace' } : c))} />Timpa</label>
+                          <label className={`cursor-pointer px-2.5 py-1 text-xs font-bold rounded-lg ${conflict.action === 'keep_both' ? 'bg-sky-100 shadow-xs text-sky-900' : 'text-slate-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'keep_both'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'keep_both' } : c))} />Simpan Keduanya</label>
                         </div>
                       </div>
                     ))}
@@ -2279,7 +2284,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 </div>
               )}
             </div>
-            <div className="px-6 py-4 border-t bg-white flex justify-end gap-3">
+            <div className="ui-modal-footer">
               <IconButton 
                 disabled={isImporting} 
                 onClick={() => setIsImportWizardOpen(false)} 
@@ -2292,7 +2297,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 onClick={executeImport} 
                 label={isImporting ? 'Memproses Data...' : 'Mulai Eksekusi Import'}
                 icon={isImporting ? <RefreshCw className="w-4 h-4 animate-spin"/> : <Upload className="w-4 h-4"/>}
-                variant="sky"
+                variant="emerald"
               />
             </div>
           </div>
@@ -2300,16 +2305,20 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       )}
 
       {failedImports.length > 0 && (
-        <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-xl flex flex-col rounded-2xl shadow-2xl overflow-hidden ring-4 ring-rose-500/30">
-            <div className="px-6 py-4 border-b flex justify-between items-center bg-rose-50"><h3 className="text-lg font-bold text-rose-800 flex items-center gap-2"><AlertTriangle className="w-6 h-6"/> {failedImports.length} Data Ditolak Server</h3></div>
-            <div className="p-6 overflow-y-auto max-h-[60vh]">
-              <p className="text-gray-700 mb-4 leading-relaxed text-sm">Server menolak <b>{failedImports.length} baris data</b> karena alasan teknis berikut (misalnya format tanggal tidak valid atau batasan kolom):</p>
-              <div className="bg-rose-50 border border-rose-200 rounded p-3 text-xs mb-4 max-h-40 overflow-y-auto"><ul className="list-disc pl-4 text-rose-800 space-y-1">{failedImports.slice(0, 15).map((f, i) => (<li key={i}><b>{f.payload.nama_lengkap}</b> (NIS: {f.payload.nis || '-'}, NIK: {f.payload.nik || '-'})<br/><span className="text-[11px] text-rose-600 font-mono">Pesan DB: {f.error}</span></li>))}{failedImports.length > 15 && <li className="font-bold">...dan {failedImports.length - 15} baris lainnya</li>}</ul></div>
-              <div className="space-y-2">
-                <button onClick={handleCopyFailedReport} className="w-full text-left px-4 py-3 bg-blue-50 border border-blue-300 hover:bg-blue-100 rounded-lg transition-colors group"><span className="block font-bold text-blue-800 group-hover:text-blue-900">1. Salin Rincian Error ke Clipboard</span><span className="text-xs text-blue-600 block mt-1">Gunakan untuk memeriksa dan memperbaiki data pada file Excel/CSV sumber Anda.</span></button>
-                <button onClick={() => setFailedImports([])} className="w-full text-left px-4 py-3 bg-gray-50 border border-gray-300 hover:bg-gray-100 rounded-lg transition-colors group"><span className="block font-bold text-gray-700 group-hover:text-gray-900">2. Tutup Notifikasi</span><span className="text-xs text-gray-500 block mt-1">Data lain yang tidak bermasalah telah berhasil tersimpan di sistem.</span></button>
-              </div>
+        <div className="ui-overlay !z-[60]">
+          <div className="ui-modal max-w-xl ring-4 ring-rose-500/20">
+            <div className="ui-modal-header bg-rose-50/80">
+              <h3 className="text-base font-extrabold text-rose-800 flex items-center gap-2"><AlertTriangle className="w-5 h-5"/> {failedImports.length} Data Ditolak Server</h3>
+              <IconButton onClick={() => setFailedImports([])} label="Tutup Notifikasi" icon={<X className="w-4 h-4"/>} variant="ghost" size="sm" />
+            </div>
+            <div className="ui-modal-body space-y-3">
+              <p className="text-slate-700 leading-relaxed text-xs sm:text-sm">Server menolak <b>{failedImports.length} baris data</b> karena alasan teknis berikut (misalnya format tanggal tidak valid atau batasan kolom):</p>
+              <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs max-h-48 overflow-y-auto"><ul className="list-disc pl-4 text-rose-800 space-y-1">{failedImports.slice(0, 15).map((f, i) => (<li key={i}><b>{f.payload.nama_lengkap}</b> (NIS: {f.payload.nis || '-'}, NIK: {f.payload.nik || '-'})<br/><span className="text-[11px] text-rose-600 font-mono">Pesan DB: {f.error}</span></li>))}{failedImports.length > 15 && <li className="font-bold">...dan {failedImports.length - 15} baris lainnya</li>}</ul></div>
+              <p className="text-xs text-slate-500">Data lain yang tidak bermasalah telah berhasil tersimpan di sistem. Anda dapat menyalin rincian error ke clipboard untuk perbaikan file sumber.</p>
+            </div>
+            <div className="ui-modal-footer">
+              <IconButton onClick={handleCopyFailedReport} icon={<FileText className="w-4 h-4" />} label="Salin Rincian Error ke Clipboard" variant="sky" />
+              <IconButton onClick={() => setFailedImports([])} icon={<X className="w-4 h-4" />} label="Tutup Notifikasi" variant="gray" />
             </div>
           </div>
         </div>
@@ -2319,19 +2328,19 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       {/* MODAL TAMBAH SANTRI BARU                                 */}
       {/* ======================================================== */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in">
-          <div className="bg-white w-full max-w-5xl max-h-[92vh] flex flex-col rounded-3xl shadow-2xl overflow-hidden border border-emerald-100 ring-4 ring-emerald-500/10 animate-in zoom-in-95">
-            {/* Header Modern */}
-            <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex justify-between items-center shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs">
-                  <UserPlus className="w-6 h-6 text-emerald-300" />
+        <div className="ui-overlay">
+          <div className="ui-modal max-w-5xl border-emerald-100 ring-4 ring-emerald-500/10">
+            {/* Header Sticky */}
+            <div className="sticky top-0 z-20 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex justify-between items-center gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs shrink-0">
+                  <UserPlus className="w-5 h-5 text-emerald-300" />
                 </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black font-display tracking-tight text-white">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black font-display tracking-tight text-white truncate">
                     Tambah Data Santri Baru
                   </h3>
-                  <p className="text-xs text-emerald-200/90 font-medium">
+                  <p className="text-xs text-emerald-200/90 font-medium truncate">
                     Masukkan data lengkap santri baru ke dalam Buku Induk.
                   </p>
                 </div>
@@ -2340,9 +2349,8 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
               <IconButton 
                 type="button" 
                 onClick={() => setIsAddModalOpen(false)} 
-                icon={<X className="w-5 h-5 text-white"/>}
-                label="Tutup"
-                title="Tutup Modal"
+                icon={<X className="w-4 h-4 text-white"/>}
+                label="Tutup Modal"
                 variant="ghost"
                 className="text-white hover:bg-white/20"
                 size="sm"
@@ -2350,7 +2358,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
             </div>
 
             {/* Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto bg-[#F8FAF9] scrollbar-thin">
+            <div className="ui-modal-body bg-canvas scrollbar-thin">
               <form id="addForm" onSubmit={handleSubmitAdd}>
                 <FormFields 
                   dataTarget={formData} 
@@ -2364,9 +2372,9 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
               </form>
             </div>
 
-            {/* Footer */}
-            <div className="px-5 sm:px-6 py-3.5 border-t border-gray-100 bg-white flex items-center justify-between shrink-0">
-              <span className="text-xs text-gray-400 font-medium hidden sm:inline">
+            {/* Footer Sticky */}
+            <div className="ui-modal-footer justify-between">
+              <span className="text-xs text-slate-500 font-medium hidden sm:inline">
                 Tanda bintang (*) menandakan kolom wajib diisi.
               </span>
               <div className="flex items-center gap-2 ml-auto">
@@ -2374,7 +2382,6 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                   type="button" 
                   onClick={() => setIsAddModalOpen(false)} 
                   label="Batal"
-                  solid={true}
                   icon={<X className="w-4 h-4" />}
                   variant="gray"
                 />
@@ -2382,7 +2389,6 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                   type="submit" 
                   form="addForm" 
                   label="Simpan Santri"
-                  solid={true}
                   icon={<Save className="w-4 h-4"/>}
                   variant="emerald"
                 />
@@ -2396,17 +2402,17 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       {/* MODAL DETAIL & EDIT DATA SANTRI                          */}
       {/* ======================================================== */}
       {selectedSantri && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 animate-in fade-in">
-          <div className="bg-white w-full max-w-5xl max-h-[92vh] flex flex-col rounded-3xl shadow-2xl overflow-hidden border border-emerald-100 ring-4 ring-emerald-500/10 animate-in zoom-in-95">
-            {/* Header Modern */}
-            <div className="px-5 sm:px-6 py-4 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex justify-between items-center shrink-0">
+        <div className="ui-overlay">
+          <div className="ui-modal max-w-5xl border-emerald-100 ring-4 ring-emerald-500/10">
+            {/* Header Sticky */}
+            <div className="sticky top-0 z-20 px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-900 via-emerald-800 to-teal-900 text-white flex justify-between items-center gap-3 shrink-0">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs shrink-0">
-                  <User className="w-6 h-6 text-emerald-300" />
+                <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shadow-xs shrink-0">
+                  <User className="w-5 h-5 text-emerald-300" />
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base sm:text-lg font-black font-display tracking-tight text-white">
+                    <h3 className="text-sm sm:text-base font-black font-display tracking-tight text-white">
                       {isDetailEditMode ? 'Edit Data Santri' : 'Detail Data Santri'}
                     </h3>
                     {selectedSantri.status && (
@@ -2419,7 +2425,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-emerald-200/90 font-medium truncate max-w-[280px] sm:max-w-md">
+                  <p className="text-xs text-emerald-200/90 font-medium truncate max-w-[240px] sm:max-w-md">
                     {formatSantriName(selectedSantri.nama_lengkap)}
                     {selectedSantri.nis ? ` • NIS: ${selectedSantri.nis}` : ''}
                     {selectedSantri.kelas ? ` • ${selectedSantri.kelas}` : ''}
@@ -2453,9 +2459,8 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 <IconButton 
                   type="button" 
                   onClick={handleCloseDetailModal} 
-                  icon={<X className="w-5 h-5 text-white"/>}
-                  label="Tutup"
-                  title="Tutup Modal"
+                  icon={<X className="w-4 h-4 text-white"/>}
+                  label="Tutup Modal"
                   variant="ghost"
                   className="text-white hover:bg-white/20"
                   size="sm"
@@ -2464,7 +2469,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
             </div>
 
             {/* Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto bg-[#F8FAF9] scrollbar-thin">
+            <div className="ui-modal-body bg-canvas scrollbar-thin">
               {isDetailEditMode ? (
                 <form id="editForm" onSubmit={handleSubmitEdit}>
                   <FormFields 
@@ -2482,9 +2487,9 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
               )}
             </div>
 
-            {/* Footer */}
-            <div className="px-5 sm:px-6 py-3.5 border-t border-gray-100 bg-white flex items-center justify-between shrink-0">
-              <span className="text-xs text-gray-400 font-medium hidden sm:inline">
+            {/* Footer Sticky */}
+            <div className="ui-modal-footer justify-between">
+              <span className="text-xs text-slate-500 font-medium hidden sm:inline">
                 {isDetailEditMode
                   ? 'Pastikan data telah diperiksa dengan benar sebelum menyimpan perubahan.'
                   : 'Menampilkan kolom yang terisi dalam mode baca-saja.'}
@@ -2578,23 +2583,23 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
         <div
           {...exportDialogProps}
           aria-labelledby="export-buku-induk-title"
-          className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+          className="ui-overlay"
           onClick={() => { if (!isExportingExcel) setIsExportModalOpen(false); }}
         >
           <div
-            className="bg-white w-full max-w-lg max-h-[90dvh] flex flex-col rounded-3xl shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-200"
+            className="ui-modal max-w-lg"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 sm:px-6 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-50/80 via-white to-white shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-800 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <FileSpreadsheet className="w-5 h-5" />
+            <div className="ui-modal-header bg-gradient-to-r from-emerald-50/80 via-white to-white">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <FileSpreadsheet className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 id="export-buku-induk-title" className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                  <h3 id="export-buku-induk-title" className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
                     Ekspor Buku Induk Santri
                   </h3>
-                  <p className="text-xs text-slate-600 truncate">
+                  <p className="text-xs text-slate-500 truncate">
                     Mencakup seluruh halaman data yang sedang ditampilkan
                   </p>
                 </div>
@@ -2609,7 +2614,8 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
               />
             </div>
 
-            <form onSubmit={handleExecuteExport} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
+            <form onSubmit={handleExecuteExport} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-3.5">
               {/* Ringkasan Cakupan Data */}
               <div className={`p-3.5 rounded-2xl border ${
                 exportRecommendation.isFiltered
@@ -2701,8 +2707,10 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
                 </label>
               )}
 
-              {/* Footer Aksi */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+              </div>
+
+              {/* Footer Aksi Sticky */}
+              <div className="ui-modal-footer justify-between">
                 <span className="text-xs text-slate-600 truncate" title={normalizeExportFilename(exportFilename, exportRecommendation.baseName, exportFormat)}>
                   File: <strong className="text-slate-900">{normalizeExportFilename(exportFilename, exportRecommendation.baseName, exportFormat)}</strong>
                 </span>

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { formatFriendlyError } from '../utils/security';
 import { normalizeAuthPassword } from '../utils/authPassword';
+import { IconButton } from './common/IconButton';
 
 const FEATURES = [
   { icon: Users, title: 'Buku Induk Santri', desc: 'Data santri terpusat, rapi, dan mudah dicari.' },
@@ -173,7 +174,7 @@ export default function LoginPage() {
         </div>
 
         <div className="relative w-full max-w-md animate-in fade-in slide-in-from-bottom-4 duration-500">
-          <div className="rounded-[2rem] border border-slate-200/80 bg-white/95 p-6 sm:p-8 shadow-pop backdrop-blur-xl">
+          <div className="rounded-2xl sm:rounded-3xl border border-slate-200/80 bg-white/95 p-5 sm:p-7 shadow-pop backdrop-blur-xl">
             <div className="text-center">
               <div className="relative mx-auto mb-4 w-fit">
                 <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-amber-400 via-amber-300 to-amber-500 p-1 shadow-lg shadow-amber-500/25">
@@ -201,7 +202,7 @@ export default function LoginPage() {
             <div
               role="tablist"
               aria-label="Metode Login"
-              className="mt-5 grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-2xl border border-slate-200/80"
+              className="mt-5 grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200/80"
             >
               {[
                 { id: 'username' as const, label: 'Username & Password', icon: User },
@@ -218,21 +219,21 @@ export default function LoginPage() {
                       setMethod(tab.id);
                       setErrorMsg(null);
                     }}
-                    className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-extrabold transition-all ${
+                    className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-lg text-xs font-extrabold transition-all ${
                       active
-                        ? 'bg-emerald-800 text-white shadow-sm'
+                        ? 'bg-emerald-800 text-white shadow-xs'
                         : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                     }`}
                   >
                     <tab.icon className="w-3.5 h-3.5 shrink-0" />
-                    <span>{tab.label}</span>
+                    <span className="truncate">{tab.label}</span>
                   </button>
                 );
               })}
             </div>
 
             {errorMsg && (
-              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
+              <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2" role="alert">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
@@ -240,65 +241,67 @@ export default function LoginPage() {
 
             {/* MODE 1: USERNAME & PASSWORD */}
             {method === 'username' && (
-              <form onSubmit={handleUsernameLogin} className="mt-5 space-y-3.5">
+              <form onSubmit={handleUsernameLogin} className="mt-4 space-y-3.5">
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wide mb-1">
+                  <label htmlFor="login-identifier" className="ui-label uppercase">
                     Username (5 Angka) atau Email
                   </label>
                   <div className="relative">
-                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="login-identifier"
                       type="text"
                       required
                       autoComplete="username"
                       value={identifier}
                       onChange={e => setIdentifier(e.target.value)}
                       placeholder="Contoh: 30001"
-                      className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none text-sm font-mono font-bold text-slate-800"
+                      className="ui-input pl-9 py-2.5 bg-slate-50/70 focus:bg-white font-mono font-bold"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-600 uppercase tracking-wide mb-1">
+                  <label htmlFor="login-password" className="ui-label uppercase">
                     Password
                   </label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
+                      id="login-password"
                       type={showPass ? 'text' : 'password'}
                       required
                       autoComplete="current-password"
                       value={password}
                       onChange={e => setPassword(e.target.value)}
                       placeholder="Password default: 12345"
-                      className="w-full pl-9 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none text-sm font-semibold text-slate-800"
+                      className="ui-input pl-9 pr-11 py-2.5 bg-slate-50/70 focus:bg-white font-semibold"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPass(s => !s)}
                       title={showPass ? 'Sembunyikan Password' : 'Lihat Password'}
                       aria-label={showPass ? 'Sembunyikan Password' : 'Lihat Password'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center min-h-[34px] min-w-[34px] rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
                     >
                       {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-1">
-                  <p className="text-[11px] text-slate-500 leading-snug max-w-[235px]">
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <p className="text-[11px] text-slate-500 leading-snug">
                     Gunakan username 5 angka &amp; password awal (12345) dari Admin. Setelah masuk, Anda dapat mengubah password &amp; menautkan Akun Google di menu Edit Profil.
                   </p>
-                  <button
+                  <IconButton
                     type="submit"
                     disabled={loading}
-                    title="Masuk dengan Username & Password"
-                    aria-label="Masuk dengan Username & Password"
-                    className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-b from-emerald-700 to-emerald-800 hover:from-emerald-800 hover:to-emerald-900 text-white shadow-md transition active:scale-95 disabled:opacity-60 shrink-0"
-                  >
-                    {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <LogIn className="w-5 h-5" />}
-                  </button>
+                    icon={loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <LogIn className="w-5 h-5" />}
+                    label="Masuk dengan Username & Password"
+                    variant="emerald"
+                    size="lg"
+                    className="h-12 w-12 shrink-0"
+                  />
                 </div>
               </form>
             )}

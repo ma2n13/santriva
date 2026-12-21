@@ -13,7 +13,7 @@ import {
   fetchTeacherAttendance 
 } from '../../services/jadwalPelajaranService';
 import { fetchDayAttendance, fetchAttendanceRange, extractKelasSortRank } from '../../services/kbmAbsensiService';
-import { formatDateShortID } from '../../utils/dateFormat';
+import { formatDateLongID, formatDateShortID } from '../../utils/dateFormat';
 import { 
   type JadwalSlot, 
   type DayOfWeek,
@@ -294,12 +294,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
     }
   };
 
-  const todayLabel = new Date().toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const todayLabel = formatDateLongID(new Date(), { withWeekday: true });
 
   // Segmen donut (pathLength = 100)
   const donutSegments = [
@@ -560,7 +555,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
         </div>
 
         {/* Komposisi Kehadiran */}
-        <div className="ui-card space-y-5 p-5 sm:p-6">
+        <div className="ui-card space-y-4 p-4 sm:p-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-slate-900">Komposisi Kehadiran Santri</h3>
@@ -678,10 +673,10 @@ export default function DashboardSantriva({ userProfile }: Props) {
       {/* ========================================================= */}
       {/* JADWAL KBM HARI INI & PINTASAN                            */}
       {/* ========================================================= */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
 
         {/* Jadwal Hari Ini */}
-        <div className="ui-card min-w-0 space-y-4 p-5 sm:p-6 lg:col-span-2">
+        <div className="ui-card min-w-0 space-y-3.5 p-4 sm:p-5 lg:col-span-2">
           <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
@@ -764,7 +759,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
 
         {/* Jurnal & Pintasan */}
         <div className="space-y-4">
-          <div className="relative overflow-hidden rounded-2xl border border-amber-200/70 bg-gradient-to-br from-amber-50 to-white p-5 shadow-card sm:p-6">
+          <div className="relative overflow-hidden rounded-2xl border border-amber-200/70 bg-gradient-to-br from-amber-50 to-white p-4 sm:p-5 shadow-card">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-2">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
