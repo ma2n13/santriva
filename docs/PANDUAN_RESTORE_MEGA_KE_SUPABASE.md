@@ -6,38 +6,44 @@ Dokumen ini menjelaskan struktur folder backup bulanan Santriva di **Mega.nz** s
 
 ## 1. Struktur Folder Backup di Mega.nz
 
-Setiap tanggal 1 pukul 02:00 WIB (otomatis via Vercel Schedule), sistem mengunggah backup ke folder terstruktur di akun Mega.nz Anda:
+Santriva menjalankan **2 jadwal backup otomatis** ke Mega.nz (ditambah upload manual dari **Pengaturan Sistem → AI & Backup Cloud**):
+
+### A. Backup Bulanan — Full Keseluruhan Database (Tiap Tanggal 1, 02:00 WIB)
 
 ```text
-/Santriva_Backups/
+/Santriva_Backups/Bulanan_Full/
 └── 2026-12/
     ├── 00_Panduan_dan_Manifest/
-    │   ├── manifest_2026-12.json.gz                  (Daftar file, jumlah baris, rentang semester, SHA-256)
-    │   └── PANDUAN_RESTORE_MEGA_KE_SUPABASE.md       (Panduan restore tersimpan langsung di Mega.nz)
+    │   ├── manifest_full_2026-12.json.gz                  (Daftar file, jumlah baris semua tabel, SHA-256)
+    │   └── PANDUAN_RESTORE_MEGA_KE_SUPABASE.md            (Panduan restore tersimpan langsung di Mega.nz)
     ├── 01_PDF_Laporan/
-    │   ├── Absen_Harian_Per_Kelas/
-    │   │   ├── Absen_Kelas_7_PUTRA_2026-12.html.gz   (Laporan absen bulanan per kelas siap cetak PDF)
-    │   │   ├── Absen_Kelas_7_PUTRI_2026-12.html.gz
-    │   │   └── ...
-    │   ├── Rekap_Absen_Bulanan_2026-12.html.gz       (Rekap absen bulanan seluruh kelas)
-    │   └── Raport_Per_Santri/
-    │       ├── Raport_Kelas_7_PUTRA_2026-12.html.gz  (Arsip raport per kelas siap cetak PDF)
-    │       └── ...
-    ├── 02_Database_Absensi/
-    │   ├── kbm_absensi_2026-12.json.gz
-    │   ├── kbm_agenda_hari_2026-12.json.gz
-    │   └── kbm_santri_split_2026-12.json.gz
-    ├── 03_Database_Takziran_Semester/
-    │   ├── log_pelanggaran_semester_2026-12.json.gz  (1 semester penuh mengikuti rentang semester aktif)
-    │   └── master_jenis_2026-12.json.gz
-    ├── 04_Database_Raport_Nilai/
-    │   ├── raport_semester_2026-12.json.gz
-    │   └── nilai_pelajaran_2026-12.json.gz
-    └── 05_Database_Pembayaran_Full/
-        ├── bayar_santri_2026-12.json.gz              (Tabel santri di santri-bayar)
-        ├── bayar_bills_2026-12.json.gz               (Seluruh tagihan di santri-bayar)
-        ├── bayar_payments_2026-12.json.gz            (Seluruh transaksi pembayaran di santri-bayar)
-        └── santri_tagihan_2026-12.json.gz            (Tabel santri_tagihan di Santriva Utama)
+    │   ├── Absen_Harian_Per_Kelas/                        (Laporan absen bulanan per kelas siap cetak PDF)
+    │   ├── Rekap_Absen_Bulanan_2026-12.html.gz            (Rekap absen bulanan seluruh kelas)
+    │   └── Raport_Per_Santri/                             (Arsip raport per kelas siap cetak PDF)
+    ├── 02_Database_Master_dan_Sistem/                     (santri, pengguna, master_role, manage_users, pengajuan_santri, pengaduan_wali, academic_settings, app_settings, user_activity_logs)
+    ├── 03_Database_Akademik_dan_KBM/                      (master_guru, master_guru_mapel, jadwal_pelajaran, absensi_guru, izin_guru, kbm_absensi FULL, kbm_agenda_hari FULL, kbm_santri_split, nilai_pelajaran, raport_semester)
+    ├── 04_Database_Kesantrian_dan_Takziran/               (master_jenis, log_pelanggaran FULL, santri_catatan, santri_prestasi, perizinan_pulang)
+    └── 05_Database_Pembayaran_Full/                       (bayar_santri, bayar_tagihan_rutin, bayar_bills, bayar_payments, bayar_bendahara, bayar_user_roles, santri_tagihan)
+```
+
+### B. Backup Mingguan — Khusus Pembayaran & Keuangan (Tiap Hari Minggu, 02:00 WIB)
+
+```text
+/Santriva_Backups/Mingguan_Keuangan/
+└── 2026-12-21/
+    ├── 00_Panduan_dan_Manifest/
+    │   ├── manifest_keuangan_2026-12-21.json.gz
+    │   └── PANDUAN_RESTORE_KEUANGAN.md
+    ├── 01_Laporan_Keuangan/
+    │   └── Ringkasan_Keuangan_2026-12-21.html.gz
+    └── 02_Database_Keuangan/
+        ├── bayar_santri_2026-12-21.json.gz
+        ├── bayar_tagihan_rutin_2026-12-21.json.gz
+        ├── bayar_bills_2026-12-21.json.gz
+        ├── bayar_payments_2026-12-21.json.gz
+        ├── bayar_bendahara_2026-12-21.json.gz
+        ├── bayar_user_roles_2026-12-21.json.gz
+        └── santri_tagihan_2026-12-21.json.gz
 ```
 
 > **Antisipasi Limit Transfer Mega.nz:**

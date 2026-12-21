@@ -63,8 +63,9 @@ Dokumen ini merupakan **Peta Situs (Sitemap)** lengkap aplikasi **Santriva** (Si
 | Endpoint | Pemicu | Fungsi |
 | :--- | :--- | :--- |
 | `api/keep-supabase-alive.ts` | Otomatis tiap 3 hari pukul 07:00 WIB (`0 7 */3 * *`) | Ping ringan ke Supabase Utama & Santri-Bayar agar Free Tier tidak pause. |
-| `api/monthly-mega-backup.ts` | Otomatis tiap tanggal 1 pukul 02:00 WIB (`0 2 1 * *`) | Backup GZIP level 9 ke Mega.nz dalam struktur folder rapi (`00_Panduan_dan_Manifest` s.d. `05_Database_Pembayaran_Full`). |
-| `api/manual-mega-backup.ts` | HTTP `GET` / `POST` (khusus JWT Admin) | Cek kesiapan 4 Env Var Vercel (`GET`) dan unggah backup manual langsung ke Cloud Mega.nz (`POST`). |
+| `api/monthly-mega-backup.ts` | Otomatis tiap tanggal 1 pukul 02:00 WIB (`0 2 1 * *`) | Backup **FULL keseluruhan database** (Santriva Utama + Santri-Bayar + Laporan PDF) ke `/Santriva_Backups/Bulanan_Full/YYYY-MM/`. |
+| `api/weekly-finance-mega-backup.ts` | Otomatis tiap hari Minggu pukul 02:00 WIB (`0 2 * * 0`) | Backup **khusus pembayaran & keuangan** (seluruh tabel `santri-bayar` + `santri_tagihan` + ringkasan laporan) ke `/Santriva_Backups/Mingguan_Keuangan/YYYY-MM-DD/`. |
+| `api/manual-mega-backup.ts` | HTTP `GET` / `POST` (khusus JWT Admin) | Cek kesiapan 4 Env Var Vercel (`GET`) dan unggah backup manual (`mode: 'full'` atau `'finance'`) langsung ke Cloud Mega.nz (`POST`). |
 | `api/admin-provision-user.ts` | HTTP `POST` (khusus JWT Admin) | Membuat/memperbarui user di Supabase Auth menggunakan preset username 5 angka & password `12345`. |
 | `api/send-wa.ts` | HTTP `POST` (server-side Fonnte token) | Pengiriman pesan WhatsApp resmi melalui gateway Fonnte. |
 

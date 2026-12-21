@@ -1,7 +1,12 @@
 /// <reference types="node" />
 import { createClient } from '@supabase/supabase-js';
 import { metric } from '@vercel/functions';
-import { getMegaEnvStatus, runMonthlyMegaBackup } from './_lib/megaBackupCore.js';
+import {
+  getMegaEnvStatus,
+  runMonthlyMegaBackup,
+  runWeeklyFinanceMegaBackup,
+  type BackupScope
+} from './_lib/megaBackupCore.js';
 
 const PERMANENT_ADMINS = ['daruttauhidpotroyudan@gmail.com', 'ma2n13@gmail.com'];
 const SANTRIVA_URL = (process.env.VITE_SUPABASE_URL || 'https://ubhvbkuwvzxaefcmuoas.supabase.co').replace(/\/$/, '');
@@ -78,7 +83,9 @@ export async function GET(request: Request): Promise<Response> {
 
 /**
  * POST /api/manual-mega-backup
- * Memicu backup manual langsung ke Cloud Mega.nz dengan struktur folder /Santriva_Backups/YYYY-MM/.
+ * Body opsional: { mode?: 'full' | 'finance', month?: 'YYYY-MM', date?: 'YYYY-MM-DD' }
+ * - mode 'full' (default): Backup keseluruhan database ke /Santriva_Backups/Bulanan_Full/YYYY-MM/
+ * - mode 'finance': Backup khusus pembayaran/keuangan ke /Santriva_Backups/Mingguan_Keuangan/YYYY-MM-DD/
  */
 export async function POST(request: Request): Promise<Response> {
   const startedAt = performance.now();
@@ -87,19 +94,22 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ error: auth.error }, auth.status);
   }
 
+  let mode: BackupScope = 'full';
   let targetMonth: string | undefined;
+  let targetDate: string | undefined;
+
   try {
-    const body = (await request.json()) as { month?: string };
-    if (body?.month && /^\d{4}-\d{2}$/.test(body.month)) {
-      targetMonth = body.month;
-    }
+    const body = (await request.json()) as { mode?: string; month?: string; date?: string };
+    if (body?.mode === 'finance') mode = 'finance';
+    if (body?.month && /^\d{4}-\d{2}$/.test(body.month)) targetMonth = body.month;
+    if (body?.date && /^\d{4}-\d{2}-\d{2}$/.test(body.date)) targetDate = body.date;
   } catch {
-    // body kosong -> gunakan bulan berjalan
+    // body kosong -> default full bulan berjalan
   }
 
   const envCheck = getMegaEnvStatus();
   if (!envCheck.env.MEGA_EMAIL || !envCheck.env.MEGA_PASSWORD) {
-    metric('manual_mega_backup.runs', 1, { outcome: 'missing_env' });
+    metric('manual_mega_backup.runs', 1, { scope: mode, outcome: 'missing_env' });
     return jsonResponse(
       {
         ok: false,
@@ -112,11 +122,14 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
-    const summary = await runMonthlyMegaBackup(targetMonth);
-    const durationMs = Math.round(performance.now() - startedAt);
+    const summary =
+      mode === 'finance'
+        ? await runWeeklyFinanceMegaBackup(targetDate)
+        : await runMonthlyMegaBackup(targetMonth);
 
-    metric('manual_mega_backup.runs', 1, { outcome: summary.megaUploaded ? 'success' : 'partial' });
-    metric('manual_mega_backup.duration_ms', durationMs, { outcome: summary.megaUploaded ? 'success' : 'partial' });
+    const durationMs = Math.round(performance.now() - startedAt);
+    metric('manual_mega_backup.runs', 1, { scope: mode, outcome: summary.megaUploaded ? 'success' : 'partial' });
+    metric('manual_mega_backup.duration_ms', durationMs, { scope: mode, outcome: summary.megaUploaded ? 'success' : 'partial' });
 
     return jsonResponse(
       {
@@ -128,8 +141,8 @@ export async function POST(request: Request): Promise<Response> {
     );
   } catch (err: any) {
     const durationMs = Math.round(performance.now() - startedAt);
-    metric('manual_mega_backup.runs', 1, { outcome: 'error' });
-    metric('manual_mega_backup.duration_ms', durationMs, { outcome: 'error' });
+    metric('manual_mega_backup.runs', 1, { scope: mode, outcome: 'error' });
+    metric('manual_mega_backup.duration_ms', durationMs, { scope: mode, outcome: 'error' });
     return jsonResponse(
       {
         ok: false,

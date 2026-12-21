@@ -1,18 +1,20 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
   CloudUpload, Download, RefreshCw, CheckCircle2, AlertTriangle,
-  HardDrive, ShieldCheck, BookOpen, ChevronUp, X, Server, XCircle
+  HardDrive, ShieldCheck, BookOpen, ChevronUp, X, Server, XCircle,
+  CalendarClock, Wallet
 } from 'lucide-react';
 import { IconButton } from './IconButton';
 import { supabase } from '../../lib/supabase';
 import { bayarSupabase } from '../../lib/bayarSupabase';
-import { fetchAttendanceRange } from '../../services/kbmAbsensiService';
-import { getSemesterPeriodConfig } from '../../services/academicSettingsService';
 import { formatDateLongID, formatDateTimeShortID } from '../../utils/dateFormat';
 import { showToast } from './Toast';
 
+type BackupScope = 'full' | 'finance';
+
 interface BackupHistoryItem {
   timestamp: string;
+  scope?: BackupScope;
   month: string;
   mode: 'mega_cloud' | 'local_archive';
   totalKb: number;
@@ -38,7 +40,8 @@ interface ServerEnvCheck {
 
 interface CloudRunResult {
   ok: boolean;
-  month: string;
+  scope: BackupScope;
+  period: string;
   targetFolder?: string;
   filesCount?: number;
   totalKb?: number;
@@ -69,10 +72,20 @@ function saveBackupHistory(item: BackupHistoryItem) {
   }
 }
 
+async function fetchAllClientRows(client: typeof supabase, table: string): Promise<any[]> {
+  const { data } = await client.from(table).select('*').limit(10000);
+  return Array.isArray(data) ? data : [];
+}
+
 export default function MegaBackupManager() {
+  const [selectedScope, setSelectedScope] = useState<BackupScope>('full');
   const [selectedMonth, setSelectedMonth] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   });
   const [runningCloud, setRunningCloud] = useState(false);
   const [runningLocal, setRunningLocal] = useState(false);
@@ -152,7 +165,12 @@ export default function MegaBackupManager() {
   const handleManualMegaCloudBackup = async () => {
     setRunningCloud(true);
     setLastCloudResult(null);
-    setProgressMsg(`Menghubungkan ke server Vercel & mengunggah folder /Santriva_Backups/${selectedMonth}/ ke Mega.nz...`);
+    const targetFolderPreview =
+      selectedScope === 'finance'
+        ? `/Santriva_Backups/Mingguan_Keuangan/${selectedDate}/`
+        : `/Santriva_Backups/Bulanan_Full/${selectedMonth}/`;
+
+    setProgressMsg(`Menghubungkan ke server Vercel & mengunggah ${selectedScope === 'finance' ? 'Backup Keuangan' : 'Full Keseluruhan Database'} ke ${targetFolderPreview}...`);
 
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -168,14 +186,24 @@ export default function MegaBackupManager() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({ month: selectedMonth })
+        body: JSON.stringify({
+          mode: selectedScope,
+          month: selectedMonth,
+          date: selectedDate
+        })
       });
 
       const ct = res.headers.get('content-type') || '';
       if (!ct.includes('application/json')) {
         const msg =
           'Endpoint server /api/manual-mega-backup tidak aktif di mode localhost. Buka aplikasi dari URL Vercel produksi (yang sudah diisi Environment Variables Mega.nz).';
-        setLastCloudResult({ ok: false, month: selectedMonth, warnings: [], error: msg });
+        setLastCloudResult({
+          ok: false,
+          scope: selectedScope,
+          period: selectedScope === 'finance' ? selectedDate : selectedMonth,
+          warnings: [],
+          error: msg
+        });
         showToast(msg, 'error');
         return;
       }
@@ -185,7 +213,8 @@ export default function MegaBackupManager() {
         const errMsg = data?.error || `Upload Mega.nz gagal (HTTP ${res.status})`;
         setLastCloudResult({
           ok: false,
-          month: selectedMonth,
+          scope: selectedScope,
+          period: selectedScope === 'finance' ? selectedDate : selectedMonth,
           warnings: Array.isArray(data?.warnings) ? data.warnings : [],
           error: errMsg
         });
@@ -197,11 +226,13 @@ export default function MegaBackupManager() {
       const filesCount = Array.isArray(data.filesUploaded) ? data.filesUploaded.length : 0;
       const warnings: string[] = Array.isArray(data.warnings) ? data.warnings : [];
       const uploadedOk = Boolean(data.megaUploaded);
+      const period = data.period || (selectedScope === 'finance' ? selectedDate : selectedMonth);
 
       setLastCloudResult({
         ok: uploadedOk,
-        month: data.month || selectedMonth,
-        targetFolder: data.targetFolder || `/Santriva_Backups/${selectedMonth}/`,
+        scope: data.scope || selectedScope,
+        period,
+        targetFolder: data.targetFolder || targetFolderPreview,
         filesCount,
         totalKb,
         durationMs: data.durationMs,
@@ -211,7 +242,8 @@ export default function MegaBackupManager() {
 
       const updatedHistory = saveBackupHistory({
         timestamp: new Date().toISOString(),
-        month: data.month || selectedMonth,
+        scope: data.scope || selectedScope,
+        month: period,
         mode: 'mega_cloud',
         totalKb,
         filesCount,
@@ -232,7 +264,13 @@ export default function MegaBackupManager() {
       checkServerStatus();
     } catch (err: any) {
       const msg = err?.message || 'Gagal menghubungi server backup Mega.nz.';
-      setLastCloudResult({ ok: false, month: selectedMonth, warnings: [], error: msg });
+      setLastCloudResult({
+        ok: false,
+        scope: selectedScope,
+        period: selectedScope === 'finance' ? selectedDate : selectedMonth,
+        warnings: [],
+        error: msg
+      });
       showToast(msg, 'error');
     } finally {
       setRunningCloud(false);
@@ -243,59 +281,113 @@ export default function MegaBackupManager() {
   // 2. CADANGAN OFFLINE: UNDUH ARSIP LOKAL (.json.gz) KE KOMPUTER
   const handleManualLocalBackup = async () => {
     setRunningLocal(true);
-    setProgressMsg('Mengumpulkan absensi KBM, takziran 1 semester, raport, dan seluruh database pembayaran untuk arsip lokal...');
+    const period = selectedScope === 'finance' ? selectedDate : selectedMonth;
+    setProgressMsg(
+      selectedScope === 'finance'
+        ? 'Mengumpulkan seluruh database pembayaran & keuangan untuk arsip lokal...'
+        : 'Mengumpulkan keseluruhan database Santriva & Santri-Bayar untuk arsip lokal...'
+    );
     try {
-      const [y, m] = selectedMonth.split('-').map(Number);
-      const monthStart = `${selectedMonth}-01`;
-      const lastDay = new Date(y, m, 0).getDate();
-      const monthEnd = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
+      let bundle: Record<string, any>;
+      let counts: Record<string, number> = {};
 
-      const semType = m >= 7 ? 'Ganjil' : 'Genap';
-      const ta = m >= 7 ? `${y}/${y + 1}` : `${y - 1}/${y}`;
-      const semCfg = getSemesterPeriodConfig(ta, semType);
+      if (selectedScope === 'finance') {
+        const [bayarSantri, bayarTagihanRutin, bayarBills, bayarPayments, bayarBendahara, bayarUserRoles, santriTagihan] =
+          await Promise.all([
+            fetchAllClientRows(bayarSupabase, 'santri'),
+            fetchAllClientRows(bayarSupabase, 'tagihan_rutin'),
+            fetchAllClientRows(bayarSupabase, 'bills'),
+            fetchAllClientRows(bayarSupabase, 'payments'),
+            fetchAllClientRows(bayarSupabase, 'bendahara'),
+            fetchAllClientRows(bayarSupabase, 'user_roles'),
+            fetchAllClientRows(supabase, 'santri_tagihan')
+          ]);
 
-      const kbmRecords = await fetchAttendanceRange(monthStart, monthEnd);
-
-      const { data: takziranLogs } = await supabase
-        .from('log_pelanggaran')
-        .select('*')
-        .gte('tgl_melanggar', semCfg.periode_mulai)
-        .lte('tgl_melanggar', semCfg.periode_selesai);
-
-      const [{ data: raportData }, { data: nilaiData }] = await Promise.all([
-        supabase.from('raport_semester').select('*'),
-        supabase.from('nilai_pelajaran').select('*')
-      ]);
-
-      const [{ data: bayarSantri }, { data: bayarBills }, { data: bayarPayments }, { data: santriTagihan }] =
-        await Promise.all([
-          bayarSupabase.from('santri').select('*'),
-          bayarSupabase.from('bills').select('*'),
-          bayarSupabase.from('payments').select('*'),
-          supabase.from('santri_tagihan').select('*')
+        bundle = {
+          meta: { app: 'Santriva', scope: 'finance', period, generated_at: new Date().toISOString() },
+          keuangan: {
+            bayar_santri: bayarSantri,
+            bayar_tagihan_rutin: bayarTagihanRutin,
+            bayar_bills: bayarBills,
+            bayar_payments: bayarPayments,
+            bayar_bendahara: bayarBendahara,
+            bayar_user_roles: bayarUserRoles,
+            santri_tagihan: santriTagihan
+          }
+        };
+        counts = {
+          bayar_bills: bayarBills.length,
+          bayar_payments: bayarPayments.length,
+          santri_tagihan: santriTagihan.length
+        };
+      } else {
+        const [
+          santri, pengguna, masterRole, manageUsers, pengajuanSantri, pengaduanWali,
+          academicSettings, appSettings, masterGuru, masterGuruMapel, jadwalPelajaran,
+          absensiGuru, izinGuru, kbmAbsensi, kbmAgenda, kbmSplit, nilaiPelajaran, raportSemester,
+          masterJenis, logPelanggaran, santriCatatan, santriPrestasi, perizinanPulang, santriTagihan,
+          bayarSantri, bayarTagihanRutin, bayarBills, bayarPayments, bayarBendahara, bayarUserRoles
+        ] = await Promise.all([
+          fetchAllClientRows(supabase, 'santri'),
+          fetchAllClientRows(supabase, 'pengguna'),
+          fetchAllClientRows(supabase, 'master_role'),
+          fetchAllClientRows(supabase, 'manage_users'),
+          fetchAllClientRows(supabase, 'pengajuan_santri'),
+          fetchAllClientRows(supabase, 'pengaduan_wali'),
+          fetchAllClientRows(supabase, 'academic_settings'),
+          fetchAllClientRows(supabase, 'app_settings'),
+          fetchAllClientRows(supabase, 'master_guru'),
+          fetchAllClientRows(supabase, 'master_guru_mapel'),
+          fetchAllClientRows(supabase, 'jadwal_pelajaran'),
+          fetchAllClientRows(supabase, 'absensi_guru'),
+          fetchAllClientRows(supabase, 'izin_guru'),
+          fetchAllClientRows(supabase, 'kbm_absensi'),
+          fetchAllClientRows(supabase, 'kbm_agenda_hari'),
+          fetchAllClientRows(supabase, 'kbm_santri_split'),
+          fetchAllClientRows(supabase, 'nilai_pelajaran'),
+          fetchAllClientRows(supabase, 'raport_semester'),
+          fetchAllClientRows(supabase, 'master_jenis'),
+          fetchAllClientRows(supabase, 'log_pelanggaran'),
+          fetchAllClientRows(supabase, 'santri_catatan'),
+          fetchAllClientRows(supabase, 'santri_prestasi'),
+          fetchAllClientRows(supabase, 'perizinan_pulang'),
+          fetchAllClientRows(supabase, 'santri_tagihan'),
+          fetchAllClientRows(bayarSupabase, 'santri'),
+          fetchAllClientRows(bayarSupabase, 'tagihan_rutin'),
+          fetchAllClientRows(bayarSupabase, 'bills'),
+          fetchAllClientRows(bayarSupabase, 'payments'),
+          fetchAllClientRows(bayarSupabase, 'bendahara'),
+          fetchAllClientRows(bayarSupabase, 'user_roles')
         ]);
 
+        bundle = {
+          meta: { app: 'Santriva', scope: 'full', period, generated_at: new Date().toISOString() },
+          santriva_utama: {
+            santri, pengguna, master_role: masterRole, manage_users: manageUsers,
+            pengajuan_santri: pengajuanSantri, pengaduan_wali: pengaduanWali,
+            academic_settings: academicSettings, app_settings: appSettings,
+            master_guru: masterGuru, master_guru_mapel: masterGuruMapel, jadwal_pelajaran: jadwalPelajaran,
+            absensi_guru: absensiGuru, izin_guru: izinGuru, kbm_absensi: kbmAbsensi,
+            kbm_agenda_hari: kbmAgenda, kbm_santri_split: kbmSplit, nilai_pelajaran: nilaiPelajaran,
+            raport_semester: raportSemester, master_jenis: masterJenis, log_pelanggaran: logPelanggaran,
+            santri_catatan: santriCatatan, santri_prestasi: santriPrestasi, perizinan_pulang: perizinanPulang,
+            santri_tagihan: santriTagihan
+          },
+          santri_bayar: {
+            santri: bayarSantri, tagihan_rutin: bayarTagihanRutin, bills: bayarBills,
+            payments: bayarPayments, bendahara: bayarBendahara, user_roles: bayarUserRoles
+          }
+        };
+        counts = {
+          santri: santri.length,
+          kbm_absensi: kbmAbsensi.length,
+          log_pelanggaran: logPelanggaran.length,
+          raport_semester: raportSemester.length,
+          bayar_payments: bayarPayments.length
+        };
+      }
+
       setProgressMsg('Mengemas arsip lokal terkompresi (.json.gz)...');
-
-      const bundle = {
-        meta: {
-          app: 'Santriva',
-          backup_month: selectedMonth,
-          semester_range: { mulai: semCfg.periode_mulai, selesai: semCfg.periode_selesai, ta, semester: semType },
-          generated_at: new Date().toISOString()
-        },
-        absensi_kbm_bulanan: kbmRecords || [],
-        takziran_semester: takziranLogs || [],
-        raport_semester: raportData || [],
-        nilai_pelajaran: nilaiData || [],
-        pembayaran_full: {
-          santri: bayarSantri || [],
-          bills: bayarBills || [],
-          payments: bayarPayments || [],
-          santri_tagihan: santriTagihan || []
-        }
-      };
-
       const jsonStr = JSON.stringify(bundle);
       let blob: Blob;
       let ext = 'json';
@@ -314,23 +406,20 @@ export default function MegaBackupManager() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Santriva_Backup_${selectedMonth}.${ext}`;
+      a.download =
+        selectedScope === 'finance'
+          ? `Santriva_Backup_Keuangan_${period}.${ext}`
+          : `Santriva_Backup_FullDB_${period}.${ext}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
 
-      const counts = {
-        kbm_absensi: (kbmRecords || []).length,
-        takziran_semester: (takziranLogs || []).length,
-        raport: (raportData || []).length,
-        pembayaran_bills: (bayarBills || []).length + (santriTagihan || []).length,
-        pembayaran_payments: (bayarPayments || []).length
-      };
       const totalKb = Math.max(1, Math.round(blob.size / 1024));
       const updatedHistory = saveBackupHistory({
         timestamp: new Date().toISOString(),
-        month: selectedMonth,
+        scope: selectedScope,
+        month: period,
         mode: 'local_archive',
         totalKb,
         counts,
@@ -357,10 +446,10 @@ export default function MegaBackupManager() {
           </div>
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              Backup Otomatis Bulanan &amp; Upload Manual ke Cloud Mega.nz
+              Backup Cloud Mega.nz — Full Bulanan &amp; Keuangan Mingguan
             </h3>
             <p className="text-[11px] text-slate-500">
-              Otomatis tiap tanggal 1 pukul 02:00 WIB (Vercel Schedule) + tombol upload manual langsung ke akun Mega.nz Anda.
+              Keseluruhan database di-backup otomatis <strong>1× sebulan</strong>, khusus pembayaran/keuangan di-backup otomatis <strong>1× seminggu</strong>.
             </p>
           </div>
         </div>
@@ -393,12 +482,41 @@ export default function MegaBackupManager() {
         </div>
       </div>
 
+      {/* 2 Jadwal Otomatis Aktif */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+        <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 flex items-start gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+            <CalendarClock className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-extrabold text-emerald-950">Backup Full Keseluruhan Database — 1× Sebulan</div>
+            <div className="text-[11px] text-emerald-800 font-semibold">Otomatis tiap tanggal 1 pukul 02:00 WIB</div>
+            <div className="text-[10.5px] text-slate-600 mt-0.5">
+              Seluruh 31 tabel Supabase Utama + Santri-Bayar + Laporan PDF (Absen &amp; Raport) ke <code>/Santriva_Backups/Bulanan_Full/YYYY-MM/</code>.
+            </div>
+          </div>
+        </div>
+
+        <div className="p-3 rounded-xl bg-amber-50/60 border border-amber-200 flex items-start gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+            <Wallet className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-extrabold text-amber-950">Backup Khusus Pembayaran / Keuangan — 1× Seminggu</div>
+            <div className="text-[11px] text-amber-800 font-semibold">Otomatis tiap hari Minggu pukul 02:00 WIB</div>
+            <div className="text-[10.5px] text-slate-600 mt-0.5">
+              Seluruh tabel <code>santri-bayar</code> (<code>santri</code>, <code>tagihan_rutin</code>, <code>bills</code>, <code>payments</code>, <code>bendahara</code>, <code>user_roles</code>) + <code>santri_tagihan</code> ke <code>/Santriva_Backups/Mingguan_Keuangan/YYYY-MM-DD/</code>.
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Status 4 Environment Variable Server Vercel */}
       {envStatus.checked && (
         <div
           className={`p-3 rounded-xl border text-[11px] space-y-2 ${
             envStatus.ready
-              ? 'bg-emerald-50/50 border-emerald-200 text-emerald-950'
+              ? 'bg-emerald-50/40 border-emerald-200 text-emerald-950'
               : 'bg-amber-50/70 border-amber-200 text-amber-950'
           }`}
         >
@@ -432,44 +550,39 @@ export default function MegaBackupManager() {
           ) : (
             <p className="text-[11px] font-medium">{envStatus.error}</p>
           )}
-          {!envStatus.ready && envStatus.env && (
-            <p className="text-[10.5px] text-amber-900">
-              Tambahkan variabel yang bertanda merah di <strong>Vercel Dashboard → Settings → Environment Variables</strong>, lalu klik <strong>Deployments → Redeploy</strong> agar tombol Upload Langsung ke Mega.nz aktif.
-            </p>
-          )}
         </div>
       )}
 
-      {/* Cakupan Data Backup */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px]">
-        {[
-          'PDF/HTML Absen KBM Semua Kelas (1 Bulan)',
-          'PDF/HTML Rekap Absensi Bulanan (H/T/S/I/A)',
-          'Arsip Raport & Nilai Tiap Santri',
-          'Database Absensi KBM & Agenda Hari',
-          'Takziran 1 Semester Terakhir (Sesuai Rentang Semester)',
-          'Seluruh Database Pembayaran (Santri-Bayar & Tagihan)'
-        ].map(item => (
-          <div key={item} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center gap-2 font-semibold text-slate-700">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>{item}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Kontrol Backup Manual: Utama = Upload Langsung ke Mega.nz, Sekunder = Unduh Lokal */}
+      {/* Kontrol Backup Manual */}
       <div className="p-3.5 rounded-2xl bg-sky-50/50 border border-sky-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <label className="text-xs font-extrabold text-sky-950">Bulan Target Backup:</label>
-          <input
-            type="month"
-            value={selectedMonth}
-            onChange={e => setSelectedMonth(e.target.value)}
+          <label className="text-xs font-extrabold text-sky-950">Jenis Backup:</label>
+          <select
+            value={selectedScope}
+            onChange={e => setSelectedScope(e.target.value as BackupScope)}
             className="px-3 py-1.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold text-slate-800 outline-none"
-          />
-          <span className="text-[11px] text-sky-800 font-medium">
-            Awan Hijau = Upload langsung ke Mega.nz • Panah Bawah = Unduh salinan lokal (.json.gz)
-          </span>
+          >
+            <option value="full">Full Keseluruhan Database (Bulanan)</option>
+            <option value="finance">Khusus Pembayaran &amp; Keuangan (Mingguan)</option>
+          </select>
+
+          {selectedScope === 'full' ? (
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={e => setSelectedMonth(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold text-slate-800 outline-none"
+              title="Bulan Target Backup Full"
+            />
+          ) : (
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={e => setSelectedDate(e.target.value)}
+              className="px-3 py-1.5 rounded-xl border border-sky-300 bg-white text-xs font-extrabold text-slate-800 outline-none"
+              title="Tanggal Target Backup Keuangan"
+            />
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -477,7 +590,13 @@ export default function MegaBackupManager() {
             onClick={handleManualMegaCloudBackup}
             disabled={busy}
             icon={runningCloud ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CloudUpload className="w-4 h-4" />}
-            label={runningCloud ? 'Mengunggah ke Mega.nz...' : 'Upload Backup Langsung ke Cloud Mega.nz Sekarang'}
+            label={
+              runningCloud
+                ? 'Mengunggah ke Mega.nz...'
+                : selectedScope === 'finance'
+                  ? 'Upload Backup Keuangan Langsung ke Cloud Mega.nz Sekarang'
+                  : 'Upload Backup Full Database Langsung ke Cloud Mega.nz Sekarang'
+            }
             variant="emerald"
             size="md"
           />
@@ -485,7 +604,11 @@ export default function MegaBackupManager() {
             onClick={handleManualLocalBackup}
             disabled={busy}
             icon={runningLocal ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-            label={runningLocal ? 'Menyiapkan Arsip Lokal...' : 'Unduh Salinan Arsip Lokal (.json.gz) ke Komputer'}
+            label={
+              runningLocal
+                ? 'Menyiapkan Arsip Lokal...'
+                : 'Unduh Salinan Arsip Lokal (.json.gz) ke Komputer'
+            }
             variant="gray"
             size="md"
           />
@@ -525,7 +648,7 @@ export default function MegaBackupManager() {
               <span>
                 {lastCloudResult.ok
                   ? `Berhasil diunggah langsung ke Mega.nz (${lastCloudResult.targetFolder})`
-                  : `Upload Mega.nz gagal / belum lengkap (${lastCloudResult.month})`}
+                  : `Upload Mega.nz gagal / belum lengkap (${lastCloudResult.period})`}
               </span>
             </div>
             <IconButton
@@ -556,14 +679,26 @@ export default function MegaBackupManager() {
 
       {/* Struktur Folder Rapi di Mega.nz */}
       <div className="p-3 rounded-2xl bg-slate-900 text-emerald-100 font-mono text-[10.5px] leading-relaxed overflow-x-auto">
-        <div className="text-amber-300 font-bold mb-1">Struktur Folder Otomatis di Mega.nz:</div>
-        <div>/Santriva_Backups/{selectedMonth}/</div>
-        <div>├── 00_Panduan_dan_Manifest/ &nbsp;&nbsp;(manifest.json.gz + PANDUAN_RESTORE_MEGA_KE_SUPABASE.md)</div>
-        <div>├── 01_PDF_Laporan/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(Absen_Harian_Per_Kelas/, Rekap_Absen_Bulanan, Raport_Per_Santri/)</div>
-        <div>├── 02_Database_Absensi/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(kbm_absensi, kbm_agenda_hari, kbm_santri_split)</div>
-        <div>├── 03_Database_Takziran_Semester/ (log_pelanggaran 1 semester + master_jenis)</div>
-        <div>├── 04_Database_Raport_Nilai/ (raport_semester + nilai_pelajaran)</div>
-        <div>└── 05_Database_Pembayaran_Full/ &nbsp;(bayar_santri, bayar_bills, bayar_payments, santri_tagihan)</div>
+        {selectedScope === 'full' ? (
+          <>
+            <div className="text-amber-300 font-bold mb-1">Struktur Folder Backup Bulanan (Full Database) di Mega.nz:</div>
+            <div>/Santriva_Backups/Bulanan_Full/{selectedMonth}/</div>
+            <div>├── 00_Panduan_dan_Manifest/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(manifest_full.json.gz + PANDUAN_RESTORE_MEGA_KE_SUPABASE.md)</div>
+            <div>├── 01_PDF_Laporan/ &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(Absen_Harian_Per_Kelas/, Rekap_Absen_Bulanan, Raport_Per_Santri/)</div>
+            <div>├── 02_Database_Master_dan_Sistem/ &nbsp;&nbsp;(santri, pengguna, master_role, manage_users, pengajuan, pengaduan, settings, logs)</div>
+            <div>├── 03_Database_Akademik_dan_KBM/ &nbsp;&nbsp;&nbsp;(master_guru, jadwal, absensi_guru, kbm_absensi FULL, nilai, raport)</div>
+            <div>├── 04_Database_Kesantrian_dan_Takziran/ (master_jenis, log_pelanggaran FULL, catatan, prestasi, perizinan_pulang)</div>
+            <div>└── 05_Database_Pembayaran_Full/ &nbsp;&nbsp;&nbsp;&nbsp;(bayar_santri, tagihan_rutin, bills, payments, bendahara, user_roles, santri_tagihan)</div>
+          </>
+        ) : (
+          <>
+            <div className="text-amber-300 font-bold mb-1">Struktur Folder Backup Mingguan (Khusus Keuangan) di Mega.nz:</div>
+            <div>/Santriva_Backups/Mingguan_Keuangan/{selectedDate}/</div>
+            <div>├── 00_Panduan_dan_Manifest/ (manifest_keuangan.json.gz + PANDUAN_RESTORE_KEUANGAN.md)</div>
+            <div>├── 01_Laporan_Keuangan/ &nbsp;&nbsp;&nbsp;&nbsp;(Ringkasan_Keuangan_{selectedDate}.html.gz)</div>
+            <div>└── 02_Database_Keuangan/ &nbsp;&nbsp;&nbsp;(bayar_santri, tagihan_rutin, bills, payments, bendahara, user_roles, santri_tagihan)</div>
+          </>
+        )}
       </div>
 
       {/* Panduan Langkah-Langkah Restore Mega -> Supabase */}
@@ -583,11 +718,11 @@ export default function MegaBackupManager() {
             />
           </div>
           <ol className="list-decimal pl-5 space-y-1.5 leading-relaxed">
-            <li><strong>Unduh Arsip dari Mega.nz:</strong> Masuk ke <code>mega.nz</code> → buka folder <code>/Santriva_Backups/YYYY-MM/</code> → unduh file <code>.json.gz</code> (absensi, takziran, raport, pembayaran) serta <code>manifest.json.gz</code>.</li>
+            <li><strong>Pilih Sumber Backup di Mega.nz:</strong> Untuk pemulihan penuh gunakan <code>/Santriva_Backups/Bulanan_Full/YYYY-MM/</code>; untuk data pembayaran terbaru gunakan <code>/Santriva_Backups/Mingguan_Keuangan/YYYY-MM-DD/</code>.</li>
             <li><strong>Ekstrak File GZIP:</strong> Gunakan 7-Zip / WinRAR atau perintah <code>gunzip</code> sehingga menjadi file <code>.json</code> (dan <code>.html</code> untuk dokumen cetak PDF).</li>
             <li><strong>Siapkan Secret Key:</strong> Buka Supabase Dashboard → Settings → API Keys → salin <code>Secret keys</code> (<code>sb_secret_...</code>) untuk Santriva Utama dan Santri-Bayar.</li>
-            <li><strong>Jalankan Upsert Berurutan (Foreign Key Safe):</strong> Masukkan tabel master terlebih dahulu (<code>santri</code>, <code>master_jenis</code>), baru tabel transaksi (<code>kbm_agenda_hari</code>, <code>kbm_absensi</code>, <code>log_pelanggaran</code>, <code>nilai_pelajaran</code>, <code>raport_semester</code>, serta <code>bills</code> &amp; <code>payments</code> di Santri-Bayar) dengan batch 500 baris per request.</li>
-            <li><strong>Verifikasi Jumlah Baris:</strong> Cocokkan total baris tiap tabel di Supabase dengan catatan pada <code>manifest.json</code>. Panduan lengkap beserta skrip siap pakai tersimpan di file <code>docs/PANDUAN_RESTORE_MEGA_KE_SUPABASE.md</code>.</li>
+            <li><strong>Jalankan Upsert Berurutan (Foreign Key Safe):</strong> Masukkan tabel master terlebih dahulu (<code>master_role</code>, <code>pengguna</code>, <code>santri</code>, <code>master_guru</code>, <code>master_jenis</code>), baru tabel transaksi (<code>jadwal_pelajaran</code>, <code>kbm_agenda_hari</code>, <code>kbm_absensi</code>, <code>log_pelanggaran</code>, <code>nilai_pelajaran</code>, <code>raport_semester</code>, serta <code>tagihan_rutin</code> → <code>bills</code> → <code>payments</code> di Santri-Bayar) dengan batch 500 baris per request.</li>
+            <li><strong>Verifikasi Jumlah Baris:</strong> Cocokkan total baris tiap tabel di Supabase dengan file <code>manifest_*.json</code>. Panduan lengkap tersimpan di <code>docs/PANDUAN_RESTORE_MEGA_KE_SUPABASE.md</code>.</li>
           </ol>
         </div>
       )}
@@ -597,19 +732,24 @@ export default function MegaBackupManager() {
         <div className="space-y-1.5">
           <h4 className="text-[11px] font-extrabold text-slate-600 uppercase">Riwayat Backup Terbaru</h4>
           <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden text-xs">
-            {history.slice(0, 5).map((h, i) => (
+            {history.slice(0, 6).map((h, i) => (
               <div key={`${h.timestamp}_${i}`} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-white">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                      h.mode === 'mega_cloud'
-                        ? 'bg-sky-100 text-sky-800'
-                        : 'bg-slate-100 text-slate-700'
+                      h.mode === 'mega_cloud' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-700'
                     }`}
                   >
                     {h.mode === 'mega_cloud' ? 'Cloud Mega.nz' : 'Arsip Lokal'}
                   </span>
-                  <span className="font-extrabold text-slate-800">Periode {h.month}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      h.scope === 'finance' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {h.scope === 'finance' ? 'Keuangan' : 'Full DB'}
+                  </span>
+                  <span className="font-extrabold text-slate-800">{h.month}</span>
                   <span className="text-[11px] text-slate-500">
                     ({formatDateTimeShortID(h.timestamp)} • {h.totalKb} KB
                     {h.filesCount ? ` • ${h.filesCount} file` : ''})

@@ -5,17 +5,20 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { Storage } from 'megajs';
 import { metric } from '@vercel/functions';
 
+export type BackupScope = 'full' | 'finance';
+
 export interface UploadItem {
-  folderPath: string[]; // sub-folder di bawah /Santriva_Backups/YYYY-MM/
+  folderPath: string[]; // sub-folder di bawah root backup
   name: string;
   buf: Buffer;
   sha256: string;
 }
 
 export interface BackupPayloadSummary {
-  month: string;
+  scope: BackupScope;
+  period: string; // YYYY-MM untuk full bulanan, YYYY-MM-DD untuk mingguan keuangan
+  month: string; // kompatibilitas UI
   targetFolder: string;
-  semesterRange: { mulai: string; selesai: string };
   counts: Record<string, number>;
   filesUploaded: Array<{ path: string; bytes: number; sha256: string }>;
   totalBytes: number;
@@ -64,7 +67,7 @@ async function fetchTablePaginated(
   const pageSize = 1000;
   let from = 0;
 
-  while (from < 50_000) {
+  while (from < 200_000) {
     let q = client.from(table).select('*').range(from, from + pageSize - 1);
     if (filter) {
       q = q.gte(filter.col, filter.gte).lte(filter.col, filter.lte);
@@ -79,26 +82,6 @@ async function fetchTablePaginated(
   return all;
 }
 
-function resolveCurrentSemesterRange(settingsRows: any[]): { mulai: string; selesai: string } {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const configs = settingsRows
-    .filter(r => typeof r.setting_key === 'string' && r.setting_key.startsWith('semester_config_'))
-    .map(r => r.setting_value)
-    .filter(v => v && v.periode_mulai && v.periode_selesai);
-
-  const todayIso = now.toISOString().split('T')[0];
-  const matching = configs.find(c => todayIso >= c.periode_mulai && todayIso <= c.periode_selesai);
-  if (matching) {
-    return { mulai: matching.periode_mulai, selesai: matching.periode_selesai };
-  }
-  if (m >= 7) {
-    return { mulai: `${y}-07-01`, selesai: `${y}-12-31` };
-  }
-  return { mulai: `${y}-01-01`, selesai: `${y}-06-30` };
-}
-
 function safeFileSegment(str: string): string {
   return (
     String(str || 'Umum')
@@ -108,6 +91,11 @@ function safeFileSegment(str: string): string {
   );
 }
 
+function formatRupiah(amount: number): string {
+  const n = Number(amount) || 0;
+  return `Rp ${n.toLocaleString('id-ID')}`;
+}
+
 function buildPrintableHtml(title: string, subtitle: string, headers: string[], rows: string[][]): string {
   const esc = (s: string) =>
     String(s ?? '')
@@ -115,7 +103,7 @@ function buildPrintableHtml(title: string, subtitle: string, headers: string[], 
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;');
   return `<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>${esc(title)}</title>
-<style>@page{size:A4 portrait;margin:12mm}body{font-family:system-ui,sans-serif;color:#0f172a;margin:0}h1{font-size:15px;color:#064e3b;margin:0}p{font-size:11px;color:#475569;margin:4px 0 10px}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#064e3b;color:#fff;padding:5px;border:1px solid #065f46}td{padding:4px 5px;border:1px solid #e2e8f0}tr:nth-child(even){background:#f8fafc}</style>
+<style>@page{size:A4 portrait;margin:12mm}body{font-family:system-ui,sans-serif;color:#0f172a;margin:0}h1{font-size:15px;color:#064e3b;margin:0}p{font-size:11px;color:#475569;margin:4px 0 10px}table{width:100%;border-collapse:collapse;font-size:10px}th{background:#064e3b;color:#fff;padding:5px;border:1px solid #065f46;text-align:left}td{padding:4px 5px;border:1px solid #e2e8f0}tr:nth-child(even){background:#f8fafc}</style>
 </head><body><h1>${esc(title)}</h1><p>${esc(subtitle)}</p><table><thead><tr>${headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></body></html>`;
 }
 
@@ -132,27 +120,55 @@ function plainWithChecksum(content: string): { buf: Buffer; sha256: string } {
   return { buf, sha256 };
 }
 
-function buildInlineRestoreGuide(monthStr: string, sem: { mulai: string; selesai: string }): string {
-  return `# Panduan Restore Backup Santriva (${monthStr}) dari Mega.nz ke Supabase
+function buildFullRestoreGuide(monthStr: string): string {
+  return `# Panduan Restore FULL Database Santriva (${monthStr}) dari Mega.nz ke Supabase
 
-Rentang Semester Takziran: ${sem.mulai} s.d. ${sem.selesai}
+Backup ini berisi **KESELURUHAN DATABASE** Santriva Utama dan Santri-Bayar (backup bulanan).
 
-## Struktur Folder Backup Ini
-- 00_Panduan_dan_Manifest/       -> Manifest checksum & panduan ini
-- 01_PDF_Laporan/                -> Dokumen HTML siap cetak PDF (buka di Chrome -> Ctrl+P -> Save as PDF)
-  - Absen_Harian_Per_Kelas/      -> Absensi harian tiap kelas selama bulan ${monthStr}
+## Struktur Folder (/Santriva_Backups/Bulanan_Full/${monthStr}/)
+- 00_Panduan_dan_Manifest/           -> Manifest checksum & panduan ini
+- 01_PDF_Laporan/                    -> Dokumen HTML siap cetak PDF (buka di Chrome -> Ctrl+P -> Save as PDF)
+  - Absen_Harian_Per_Kelas/          -> Absensi KBM bulan ${monthStr} per kelas
   - Rekap_Absen_Bulanan_${monthStr}.html.gz
-  - Raport_Per_Santri/           -> Arsip raport dikelompokkan per kelas
-- 02_Database_Absensi/           -> kbm_absensi, kbm_agenda_hari, kbm_santri_split
-- 03_Database_Takziran_Semester/ -> log_pelanggaran (1 semester) & master_jenis
-- 04_Database_Raport_Nilai/      -> raport_semester & nilai_pelajaran
-- 05_Database_Pembayaran_Full/   -> Seluruh tabel santri-bayar (santri, bills, payments) + santri_tagihan
+  - Raport_Per_Santri/               -> Arsip raport dikelompokkan per kelas
+- 02_Database_Master_dan_Sistem/     -> santri, pengguna, master_role, manage_users, pengajuan_santri, pengaduan_wali, academic_settings, app_settings, user_activity_logs
+- 03_Database_Akademik_dan_KBM/      -> master_guru, master_guru_mapel, jadwal_pelajaran, absensi_guru, izin_guru, kbm_absensi (FULL), kbm_agenda_hari (FULL), kbm_santri_split, nilai_pelajaran, raport_semester
+- 04_Database_Kesantrian_dan_Takziran/ -> master_jenis, log_pelanggaran (FULL), santri_catatan, santri_prestasi, perizinan_pulang
+- 05_Database_Pembayaran_Full/       -> bayar_santri, bayar_bills, bayar_payments, bayar_tagihan_rutin, bayar_bendahara, bayar_user_roles, santri_tagihan
 
-## Langkah Cepat Restore ke Supabase
-1. Unduh folder ${monthStr} dari Mega.nz lalu ekstrak file .gz (7-Zip / WinRAR / gunzip).
-2. Siapkan Secret Key (sb_secret_... atau service_role) dari Supabase Dashboard -> Settings -> API Keys.
-3. Restore tabel master lebih dulu (santri, master_jenis), lalu tabel transaksi (kbm_agenda_hari -> kbm_absensi, log_pelanggaran, nilai_pelajaran -> raport_semester, bills -> payments) menggunakan upsert batch 500 baris.
-4. Cocokkan jumlah baris di Supabase dengan manifest_${monthStr}.json.
+## Urutan Restore (Foreign Key Safe)
+1. Unduh folder ${monthStr} dari Mega.nz lalu ekstrak seluruh file .gz (7-Zip / WinRAR / gunzip).
+2. Siapkan Secret Key (sb_secret_... atau service_role) dari Supabase Santriva Utama dan Santri-Bayar.
+3. Restore tabel master terlebih dahulu:
+   - Santriva Utama: master_role -> pengguna & manage_users -> santri -> master_guru -> master_guru_mapel -> master_jenis -> academic_settings & app_settings
+   - Lalu tabel transaksi: jadwal_pelajaran -> absensi_guru & izin_guru -> kbm_agenda_hari -> kbm_absensi & kbm_santri_split -> nilai_pelajaran -> raport_semester -> log_pelanggaran, santri_catatan, santri_prestasi, perizinan_pulang, pengajuan_santri, pengaduan_wali, santri_tagihan, user_activity_logs
+   - Santri-Bayar: user_roles & bendahara -> santri -> tagihan_rutin -> bills -> payments
+4. Cocokkan jumlah baris dengan manifest_full_${monthStr}.json.
+`;
+}
+
+function buildFinanceRestoreGuide(dateStr: string): string {
+  return `# Panduan Restore Backup Mingguan Keuangan Santriva (${dateStr})
+
+Backup ini khusus berisi **seluruh database pembayaran & keuangan** (dijadwalkan otomatis tiap hari Minggu pukul 02:00 WIB).
+
+## Struktur Folder (/Santriva_Backups/Mingguan_Keuangan/${dateStr}/)
+- 00_Panduan_dan_Manifest/   -> manifest_keuangan_${dateStr}.json.gz & panduan ini
+- 01_Laporan_Keuangan/       -> Ringkasan_Keuangan_${dateStr}.html.gz (buka di Chrome -> Ctrl+P -> Save as PDF)
+- 02_Database_Keuangan/
+  - bayar_santri_${dateStr}.json.gz        (Tabel santri di Supabase santri-bayar)
+  - bayar_tagihan_rutin_${dateStr}.json.gz (Tabel tagihan_rutin di santri-bayar)
+  - bayar_bills_${dateStr}.json.gz         (Seluruh tagihan di santri-bayar)
+  - bayar_payments_${dateStr}.json.gz      (Seluruh riwayat pembayaran di santri-bayar)
+  - bayar_bendahara_${dateStr}.json.gz     (Tabel bendahara di santri-bayar)
+  - bayar_user_roles_${dateStr}.json.gz    (Tabel user_roles di santri-bayar)
+  - santri_tagihan_${dateStr}.json.gz      (Tabel santri_tagihan di Supabase Santriva Utama)
+
+## Urutan Restore Keuangan
+1. Ekstrak seluruh file .json.gz.
+2. Restore ke Supabase santri-bayar secara berurutan: user_roles & bendahara -> santri -> tagihan_rutin -> bills -> payments (batch upsert 500 baris).
+3. Restore santri_tagihan ke Supabase Santriva Utama.
+4. Cocokkan jumlah baris dengan manifest_keuangan_${dateStr}.json.
 `;
 }
 
@@ -191,7 +207,7 @@ function formatMegaError(err: any): string {
 }
 
 async function uploadFilesToMegaWithRateLimit(
-  monthFolder: string,
+  rootPathSegments: string[],
   files: UploadItem[]
 ): Promise<{ uploaded: boolean; uploadedCount: number; warnings: string[] }> {
   const email = process.env.MEGA_EMAIL?.trim();
@@ -215,18 +231,17 @@ async function uploadFilesToMegaWithRateLimit(
       keepalive: false
     }).ready;
 
-    const monthRoot = await ensureMegaFolder(storage.root, ['Santriva_Backups', monthFolder]);
+    const baseRoot = await ensureMegaFolder(storage.root, rootPathSegments);
     const dirCache = new Map<string, any>();
 
     for (const file of files) {
       const dirKey = file.folderPath.join('/');
       let targetDir = dirCache.get(dirKey);
       if (!targetDir) {
-        targetDir = await ensureMegaFolder(monthRoot, file.folderPath);
+        targetDir = await ensureMegaFolder(baseRoot, file.folderPath);
         dirCache.set(dirKey, targetDir);
       }
 
-      // Hapus file versi lama dengan nama sama agar folder tidak menumpuk duplikat saat backup manual ulang
       try {
         const existing = targetDir.children?.find((c: any) => !c.directory && c.name === file.name);
         if (existing && typeof existing.delete === 'function') {
@@ -257,8 +272,8 @@ async function uploadFilesToMegaWithRateLimit(
           break;
         }
       }
-      // Jeda singkat 350ms antar file untuk antisipasi rate-limit transfer Mega.nz
-      await sleep(350);
+      // Jeda 250ms antar file untuk menjaga kecepatan sekaligus menghindari rate-limit Mega.nz
+      await sleep(250);
     }
 
     return { uploaded: uploadedCount === files.length && warnings.length === 0, uploadedCount, warnings };
@@ -276,10 +291,20 @@ async function uploadFilesToMegaWithRateLimit(
   }
 }
 
+function getJakartaDateString(date = new Date()): string {
+  // Format YYYY-MM-DD pada zona waktu Asia/Jakarta (UTC+7)
+  const wib = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  return wib.toISOString().slice(0, 10);
+}
+
+/**
+ * 1. BACKUP BULANAN — KESELURUHAN DATABASE (Santriva Utama + Santri-Bayar + Laporan HTML/PDF)
+ *    Disimpan ke: /Santriva_Backups/Bulanan_Full/YYYY-MM/
+ */
 export async function runMonthlyMegaBackup(targetMonth?: string): Promise<BackupPayloadSummary> {
   const now = new Date();
   const validMonth = targetMonth && /^\d{4}-\d{2}$/.test(targetMonth) ? targetMonth : null;
-  const monthStr = validMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const monthStr = validMonth || getJakartaDateString(now).slice(0, 7);
   const [yNum, mNum] = monthStr.split('-').map(Number);
   const monthStart = `${monthStr}-01`;
   const lastDay = new Date(yNum, mNum, 0).getDate();
@@ -300,38 +325,82 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
   const santrivaClient = createServerSupabase(SANTRIVA_URL, santrivaKey);
   const bayarClient = createServerSupabase(BAYAR_URL, bayarKey);
 
+  // Tarik seluruh tabel Master & Sistem (Santriva Utama)
   const [
-    academicSettings,
-    kbmAbsensiMonth,
-    kbmAgenda,
-    kbmSplit,
-    masterJenis,
-    raportSemester,
-    nilaiPelajaran,
-    bayarSantri,
-    bayarBills,
-    bayarPayments,
-    bayarTagihan
+    santriAll,
+    penggunaAll,
+    masterRoleAll,
+    manageUsersAll,
+    pengajuanSantriAll,
+    pengaduanWaliAll,
+    academicSettingsAll,
+    appSettingsAll,
+    userActivityLogsAll
   ] = await Promise.all([
+    fetchTablePaginated(santrivaClient, 'santri'),
+    fetchTablePaginated(santrivaClient, 'pengguna'),
+    fetchTablePaginated(santrivaClient, 'master_role'),
+    fetchTablePaginated(santrivaClient, 'manage_users'),
+    fetchTablePaginated(santrivaClient, 'pengajuan_santri'),
+    fetchTablePaginated(santrivaClient, 'pengaduan_wali'),
     fetchTablePaginated(santrivaClient, 'academic_settings'),
-    fetchTablePaginated(santrivaClient, 'kbm_absensi', { col: 'tgl', gte: monthStart, lte: monthEnd }),
-    fetchTablePaginated(santrivaClient, 'kbm_agenda_hari', { col: 'tgl', gte: monthStart, lte: monthEnd }),
+    fetchTablePaginated(santrivaClient, 'app_settings'),
+    fetchTablePaginated(santrivaClient, 'user_activity_logs')
+  ]);
+
+  // Tarik seluruh tabel Akademik & KBM (Santriva Utama)
+  const [
+    masterGuruAll,
+    masterGuruMapelAll,
+    jadwalPelajaranAll,
+    absensiGuruAll,
+    izinGuruAll,
+    kbmAbsensiAll,
+    kbmAgendaAll,
+    kbmSplitAll,
+    nilaiPelajaranAll,
+    raportSemesterAll
+  ] = await Promise.all([
+    fetchTablePaginated(santrivaClient, 'master_guru'),
+    fetchTablePaginated(santrivaClient, 'master_guru_mapel'),
+    fetchTablePaginated(santrivaClient, 'jadwal_pelajaran'),
+    fetchTablePaginated(santrivaClient, 'absensi_guru'),
+    fetchTablePaginated(santrivaClient, 'izin_guru'),
+    fetchTablePaginated(santrivaClient, 'kbm_absensi'),
+    fetchTablePaginated(santrivaClient, 'kbm_agenda_hari'),
     fetchTablePaginated(santrivaClient, 'kbm_santri_split'),
-    fetchTablePaginated(santrivaClient, 'master_jenis'),
-    fetchTablePaginated(santrivaClient, 'raport_semester'),
     fetchTablePaginated(santrivaClient, 'nilai_pelajaran'),
+    fetchTablePaginated(santrivaClient, 'raport_semester')
+  ]);
+
+  // Tarik seluruh tabel Kesantrian, Takziran, Perizinan, & Keuangan (Santriva + Santri-Bayar)
+  const [
+    masterJenisAll,
+    logPelanggaranAll,
+    santriCatatanAll,
+    santriPrestasiAll,
+    perizinanPulangAll,
+    santriTagihanAll,
+    bayarSantriAll,
+    bayarBillsAll,
+    bayarPaymentsAll,
+    bayarTagihanRutinAll,
+    bayarBendaharaAll,
+    bayarUserRolesAll
+  ] = await Promise.all([
+    fetchTablePaginated(santrivaClient, 'master_jenis'),
+    fetchTablePaginated(santrivaClient, 'log_pelanggaran'),
+    fetchTablePaginated(santrivaClient, 'santri_catatan'),
+    fetchTablePaginated(santrivaClient, 'santri_prestasi'),
+    fetchTablePaginated(santrivaClient, 'perizinan_pulang'),
+    fetchTablePaginated(santrivaClient, 'santri_tagihan'),
     fetchTablePaginated(bayarClient, 'santri'),
     fetchTablePaginated(bayarClient, 'bills'),
     fetchTablePaginated(bayarClient, 'payments'),
-    fetchTablePaginated(santrivaClient, 'santri_tagihan')
+    fetchTablePaginated(bayarClient, 'tagihan_rutin'),
+    fetchTablePaginated(bayarClient, 'bendahara'),
+    fetchTablePaginated(bayarClient, 'user_roles')
   ]);
-
-  const semesterRange = resolveCurrentSemesterRange(academicSettings);
-  const takziranSemester = await fetchTablePaginated(santrivaClient, 'log_pelanggaran', {
-    col: 'tgl_melanggar',
-    gte: semesterRange.mulai,
-    lte: semesterRange.selesai
-  });
 
   const uploadItems: UploadItem[] = [];
   const pushGz = (folderPath: string[], name: string, content: string) => {
@@ -339,9 +408,12 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     uploadItems.push({ folderPath, name, buf, sha256 });
   };
 
-  // =========================================================================
-  // 01_PDF_Laporan/Absen_Harian_Per_Kelas/
-  // =========================================================================
+  // 01_PDF_Laporan/ — Laporan absensi bulan terpilih & arsip raport per kelas
+  const kbmAbsensiMonth = kbmAbsensiAll.filter((r: any) => {
+    const tgl = String(r.tgl || '');
+    return tgl >= monthStart && tgl <= monthEnd;
+  });
+
   const absenByClass: Record<string, any[]> = {};
   kbmAbsensiMonth.forEach((r: any) => {
     const cls = (r.kelas || 'Umum').trim();
@@ -369,7 +441,6 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     }
   }
 
-  // 01_PDF_Laporan/Rekap_Absen_Bulanan_YYYY-MM.html.gz
   const recapMap: Record<string, { nama: string; kelas: string; H: number; T: number; S: number; I: number; A: number }> = {};
   kbmAbsensiMonth.forEach((r: any) => {
     const k = r.santri_id || r.nama_santri;
@@ -395,15 +466,13 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     )
   );
 
-  // 01_PDF_Laporan/Raport_Per_Santri/
   const raportByClass: Record<string, any[]> = {};
-  raportSemester.forEach((r: any) => {
+  raportSemesterAll.forEach((r: any) => {
     const cls = (r.kelas || 'Umum').trim();
     if (!raportByClass[cls]) raportByClass[cls] = [];
     raportByClass[cls].push(r);
   });
-  const raportClasses = Object.keys(raportByClass).sort();
-  for (const cls of raportClasses) {
+  for (const cls of Object.keys(raportByClass).sort()) {
     const list = raportByClass[cls];
     const html = buildPrintableHtml(
       `Arsip Raport Santri ${cls} — Backup ${monthStr}`,
@@ -421,44 +490,81 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     pushGz(['01_PDF_Laporan', 'Raport_Per_Santri'], `Raport_${safeFileSegment(cls)}_${monthStr}.html.gz`, html);
   }
 
-  // 02_Database_Absensi/
-  pushGz(['02_Database_Absensi'], `kbm_absensi_${monthStr}.json.gz`, JSON.stringify(kbmAbsensiMonth));
-  pushGz(['02_Database_Absensi'], `kbm_agenda_hari_${monthStr}.json.gz`, JSON.stringify(kbmAgenda));
-  pushGz(['02_Database_Absensi'], `kbm_santri_split_${monthStr}.json.gz`, JSON.stringify(kbmSplit));
+  // 02_Database_Master_dan_Sistem/
+  pushGz(['02_Database_Master_dan_Sistem'], `santri_${monthStr}.json.gz`, JSON.stringify(santriAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `pengguna_${monthStr}.json.gz`, JSON.stringify(penggunaAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `master_role_${monthStr}.json.gz`, JSON.stringify(masterRoleAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `manage_users_${monthStr}.json.gz`, JSON.stringify(manageUsersAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `pengajuan_santri_${monthStr}.json.gz`, JSON.stringify(pengajuanSantriAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `pengaduan_wali_${monthStr}.json.gz`, JSON.stringify(pengaduanWaliAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `academic_settings_${monthStr}.json.gz`, JSON.stringify(academicSettingsAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `app_settings_${monthStr}.json.gz`, JSON.stringify(appSettingsAll));
+  pushGz(['02_Database_Master_dan_Sistem'], `user_activity_logs_${monthStr}.json.gz`, JSON.stringify(userActivityLogsAll));
 
-  // 03_Database_Takziran_Semester/
-  pushGz(
-    ['03_Database_Takziran_Semester'],
-    `log_pelanggaran_semester_${monthStr}.json.gz`,
-    JSON.stringify({ semesterRange, rows: takziranSemester })
-  );
-  pushGz(['03_Database_Takziran_Semester'], `master_jenis_${monthStr}.json.gz`, JSON.stringify(masterJenis));
+  // 03_Database_Akademik_dan_KBM/
+  pushGz(['03_Database_Akademik_dan_KBM'], `master_guru_${monthStr}.json.gz`, JSON.stringify(masterGuruAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `master_guru_mapel_${monthStr}.json.gz`, JSON.stringify(masterGuruMapelAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `jadwal_pelajaran_${monthStr}.json.gz`, JSON.stringify(jadwalPelajaranAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `absensi_guru_${monthStr}.json.gz`, JSON.stringify(absensiGuruAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `izin_guru_${monthStr}.json.gz`, JSON.stringify(izinGuruAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `kbm_absensi_full_${monthStr}.json.gz`, JSON.stringify(kbmAbsensiAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `kbm_agenda_hari_full_${monthStr}.json.gz`, JSON.stringify(kbmAgendaAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `kbm_santri_split_${monthStr}.json.gz`, JSON.stringify(kbmSplitAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `nilai_pelajaran_${monthStr}.json.gz`, JSON.stringify(nilaiPelajaranAll));
+  pushGz(['03_Database_Akademik_dan_KBM'], `raport_semester_${monthStr}.json.gz`, JSON.stringify(raportSemesterAll));
 
-  // 04_Database_Raport_Nilai/
-  pushGz(['04_Database_Raport_Nilai'], `raport_semester_${monthStr}.json.gz`, JSON.stringify(raportSemester));
-  pushGz(['04_Database_Raport_Nilai'], `nilai_pelajaran_${monthStr}.json.gz`, JSON.stringify(nilaiPelajaran));
+  // 04_Database_Kesantrian_dan_Takziran/
+  pushGz(['04_Database_Kesantrian_dan_Takziran'], `master_jenis_${monthStr}.json.gz`, JSON.stringify(masterJenisAll));
+  pushGz(['04_Database_Kesantrian_dan_Takziran'], `log_pelanggaran_full_${monthStr}.json.gz`, JSON.stringify(logPelanggaranAll));
+  pushGz(['04_Database_Kesantrian_dan_Takziran'], `santri_catatan_${monthStr}.json.gz`, JSON.stringify(santriCatatanAll));
+  pushGz(['04_Database_Kesantrian_dan_Takziran'], `santri_prestasi_${monthStr}.json.gz`, JSON.stringify(santriPrestasiAll));
+  pushGz(['04_Database_Kesantrian_dan_Takziran'], `perizinan_pulang_${monthStr}.json.gz`, JSON.stringify(perizinanPulangAll));
 
   // 05_Database_Pembayaran_Full/
-  pushGz(['05_Database_Pembayaran_Full'], `bayar_santri_${monthStr}.json.gz`, JSON.stringify(bayarSantri));
-  pushGz(['05_Database_Pembayaran_Full'], `bayar_bills_${monthStr}.json.gz`, JSON.stringify(bayarBills));
-  pushGz(['05_Database_Pembayaran_Full'], `bayar_payments_${monthStr}.json.gz`, JSON.stringify(bayarPayments));
-  pushGz(['05_Database_Pembayaran_Full'], `santri_tagihan_${monthStr}.json.gz`, JSON.stringify(bayarTagihan));
+  pushGz(['05_Database_Pembayaran_Full'], `bayar_santri_${monthStr}.json.gz`, JSON.stringify(bayarSantriAll));
+  pushGz(['05_Database_Pembayaran_Full'], `bayar_tagihan_rutin_${monthStr}.json.gz`, JSON.stringify(bayarTagihanRutinAll));
+  pushGz(['05_Database_Pembayaran_Full'], `bayar_bills_${monthStr}.json.gz`, JSON.stringify(bayarBillsAll));
+  pushGz(['05_Database_Pembayaran_Full'], `bayar_payments_${monthStr}.json.gz`, JSON.stringify(bayarPaymentsAll));
+  pushGz(['05_Database_Pembayaran_Full'], `bayar_bendahara_${monthStr}.json.gz`, JSON.stringify(bayarBendaharaAll));
+  pushGz(['05_Database_Pembayaran_Full'], `bayar_user_roles_${monthStr}.json.gz`, JSON.stringify(bayarUserRolesAll));
+  pushGz(['05_Database_Pembayaran_Full'], `santri_tagihan_${monthStr}.json.gz`, JSON.stringify(santriTagihanAll));
 
   // 00_Panduan_dan_Manifest/
-  const counts = {
-    kbm_absensi: kbmAbsensiMonth.length,
-    kbm_agenda_hari: kbmAgenda.length,
-    takziran_semester: takziranSemester.length,
-    raport_semester: raportSemester.length,
-    nilai_pelajaran: nilaiPelajaran.length,
-    bayar_santri: bayarSantri.length,
-    bayar_bills: bayarBills.length,
-    bayar_payments: bayarPayments.length,
-    santri_tagihan: bayarTagihan.length
+  const counts: Record<string, number> = {
+    santri: santriAll.length,
+    pengguna: penggunaAll.length,
+    master_role: masterRoleAll.length,
+    manage_users: manageUsersAll.length,
+    pengajuan_santri: pengajuanSantriAll.length,
+    pengaduan_wali: pengaduanWaliAll.length,
+    academic_settings: academicSettingsAll.length,
+    app_settings: appSettingsAll.length,
+    user_activity_logs: userActivityLogsAll.length,
+    master_guru: masterGuruAll.length,
+    master_guru_mapel: masterGuruMapelAll.length,
+    jadwal_pelajaran: jadwalPelajaranAll.length,
+    absensi_guru: absensiGuruAll.length,
+    izin_guru: izinGuruAll.length,
+    kbm_absensi: kbmAbsensiAll.length,
+    kbm_agenda_hari: kbmAgendaAll.length,
+    kbm_santri_split: kbmSplitAll.length,
+    nilai_pelajaran: nilaiPelajaranAll.length,
+    raport_semester: raportSemesterAll.length,
+    master_jenis: masterJenisAll.length,
+    log_pelanggaran: logPelanggaranAll.length,
+    santri_catatan: santriCatatanAll.length,
+    santri_prestasi: santriPrestasiAll.length,
+    perizinan_pulang: perizinanPulangAll.length,
+    bayar_santri: bayarSantriAll.length,
+    bayar_tagihan_rutin: bayarTagihanRutinAll.length,
+    bayar_bills: bayarBillsAll.length,
+    bayar_payments: bayarPaymentsAll.length,
+    bayar_bendahara: bayarBendaharaAll.length,
+    bayar_user_roles: bayarUserRolesAll.length,
+    santri_tagihan: santriTagihanAll.length
   };
 
-  const guideText = buildInlineRestoreGuide(monthStr, semesterRange);
-  const guidePlain = plainWithChecksum(guideText);
+  const guidePlain = plainWithChecksum(buildFullRestoreGuide(monthStr));
   uploadItems.unshift({
     folderPath: ['00_Panduan_dan_Manifest'],
     name: 'PANDUAN_RESTORE_MEGA_KE_SUPABASE.md',
@@ -467,8 +573,8 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
   });
 
   const manifestObj = {
-    month: monthStr,
-    semesterRange,
+    scope: 'full',
+    period: monthStr,
     counts,
     files: uploadItems.map(f => ({
       path: `${f.folderPath.join('/')}/${f.name}`,
@@ -480,21 +586,172 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
   const manifestGz = gzipWithChecksum(JSON.stringify(manifestObj, null, 2));
   uploadItems.unshift({
     folderPath: ['00_Panduan_dan_Manifest'],
-    name: `manifest_${monthStr}.json.gz`,
+    name: `manifest_full_${monthStr}.json.gz`,
     buf: manifestGz.buf,
     sha256: manifestGz.sha256
   });
 
-  const megaRes = await uploadFilesToMegaWithRateLimit(monthStr, uploadItems);
+  const rootSegments = ['Santriva_Backups', 'Bulanan_Full', monthStr];
+  const megaRes = await uploadFilesToMegaWithRateLimit(rootSegments, uploadItems);
   const allWarnings = [...preWarnings, ...megaRes.warnings];
   const totalBytes = uploadItems.reduce((acc, f) => acc + f.buf.length, 0);
 
-  metric('monthly_mega_backup.runs', 1, { outcome: megaRes.uploaded ? 'success' : 'partial' });
+  metric('monthly_mega_backup.runs', 1, { scope: 'full', outcome: megaRes.uploaded ? 'success' : 'partial' });
 
   return {
+    scope: 'full',
+    period: monthStr,
     month: monthStr,
-    targetFolder: `/Santriva_Backups/${monthStr}/`,
-    semesterRange,
+    targetFolder: `/${rootSegments.join('/')}/`,
+    counts,
+    filesUploaded: uploadItems.map(f => ({
+      path: `${f.folderPath.join('/')}/${f.name}`,
+      bytes: f.buf.length,
+      sha256: f.sha256
+    })),
+    totalBytes,
+    megaUploaded: megaRes.uploaded,
+    warnings: allWarnings,
+    generatedAt: now.toISOString()
+  };
+}
+
+/**
+ * 2. BACKUP MINGGUAN — KHUSUS PEMBAYARAN & KEUANGAN (Setiap Hari Minggu 02:00 WIB)
+ *    Disimpan ke: /Santriva_Backups/Mingguan_Keuangan/YYYY-MM-DD/
+ */
+export async function runWeeklyFinanceMegaBackup(targetDate?: string): Promise<BackupPayloadSummary> {
+  const now = new Date();
+  const validDate = targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate) ? targetDate : null;
+  const dateStr = validDate || getJakartaDateString(now);
+
+  const santrivaKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.VITE_SUPABASE_ANON_KEY?.trim() || '';
+  const bayarKey =
+    process.env.BAYAR_SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.VITE_BAYAR_SUPABASE_ANON_KEY?.trim() || '';
+
+  const preWarnings: string[] = [];
+  if (!process.env.BAYAR_SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    preWarnings.push('BAYAR_SUPABASE_SERVICE_ROLE_KEY belum diset di Vercel (backup Santri-Bayar mungkin terbatas oleh RLS).');
+  }
+  if (!process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()) {
+    preWarnings.push('SUPABASE_SERVICE_ROLE_KEY belum diset di Vercel (santri_tagihan mungkin terbatas oleh RLS).');
+  }
+
+  const santrivaClient = createServerSupabase(SANTRIVA_URL, santrivaKey);
+  const bayarClient = createServerSupabase(BAYAR_URL, bayarKey);
+
+  const [
+    bayarSantriAll,
+    bayarTagihanRutinAll,
+    bayarBillsAll,
+    bayarPaymentsAll,
+    bayarBendaharaAll,
+    bayarUserRolesAll,
+    santriTagihanAll
+  ] = await Promise.all([
+    fetchTablePaginated(bayarClient, 'santri'),
+    fetchTablePaginated(bayarClient, 'tagihan_rutin'),
+    fetchTablePaginated(bayarClient, 'bills'),
+    fetchTablePaginated(bayarClient, 'payments'),
+    fetchTablePaginated(bayarClient, 'bendahara'),
+    fetchTablePaginated(bayarClient, 'user_roles'),
+    fetchTablePaginated(santrivaClient, 'santri_tagihan')
+  ]);
+
+  const uploadItems: UploadItem[] = [];
+  const pushGz = (folderPath: string[], name: string, content: string) => {
+    const { buf, sha256 } = gzipWithChecksum(content);
+    uploadItems.push({ folderPath, name, buf, sha256 });
+  };
+
+  // 01_Laporan_Keuangan/ — Ringkasan HTML siap cetak PDF
+  const totalBillNominal = bayarBillsAll.reduce((acc: number, b: any) => acc + (Number(b.amount ?? b.nominal ?? 0) || 0), 0);
+  const totalPayNominal = bayarPaymentsAll.reduce((acc: number, p: any) => acc + (Number(p.amount ?? p.nominal ?? 0) || 0), 0);
+  const recentPayments = [...bayarPaymentsAll]
+    .sort((a: any, b: any) => String(b.payment_date || b.created_at || '').localeCompare(String(a.payment_date || a.created_at || '')))
+    .slice(0, 300);
+
+  const santriNameById = new Map<string, string>();
+  bayarSantriAll.forEach((s: any) => {
+    if (s.id) santriNameById.set(String(s.id), s.nama || s.nama_lengkap || '-');
+  });
+
+  const summaryHtml = buildPrintableHtml(
+    `Ringkasan Backup Mingguan Keuangan — ${dateStr}`,
+    `Total Santri: ${bayarSantriAll.length} | Tagihan (Bills): ${bayarBillsAll.length} (${formatRupiah(totalBillNominal)}) | Transaksi Pembayaran: ${bayarPaymentsAll.length} (${formatRupiah(totalPayNominal)}) | Santri Tagihan: ${santriTagihanAll.length}`,
+    ['Tanggal Bayar', 'Nama Santri', 'Nominal', 'Metode / Keterangan', 'ID Transaksi'],
+    recentPayments.map((p: any) => [
+      String(p.payment_date || p.created_at || '-').slice(0, 10),
+      santriNameById.get(String(p.santri_id || '')) || p.nama_santri || '-',
+      formatRupiah(Number(p.amount ?? p.nominal ?? 0)),
+      p.method || p.metode || p.notes || p.keterangan || '-',
+      String(p.id || '-')
+    ])
+  );
+  pushGz(['01_Laporan_Keuangan'], `Ringkasan_Keuangan_${dateStr}.html.gz`, summaryHtml);
+
+  // 02_Database_Keuangan/
+  pushGz(['02_Database_Keuangan'], `bayar_santri_${dateStr}.json.gz`, JSON.stringify(bayarSantriAll));
+  pushGz(['02_Database_Keuangan'], `bayar_tagihan_rutin_${dateStr}.json.gz`, JSON.stringify(bayarTagihanRutinAll));
+  pushGz(['02_Database_Keuangan'], `bayar_bills_${dateStr}.json.gz`, JSON.stringify(bayarBillsAll));
+  pushGz(['02_Database_Keuangan'], `bayar_payments_${dateStr}.json.gz`, JSON.stringify(bayarPaymentsAll));
+  pushGz(['02_Database_Keuangan'], `bayar_bendahara_${dateStr}.json.gz`, JSON.stringify(bayarBendaharaAll));
+  pushGz(['02_Database_Keuangan'], `bayar_user_roles_${dateStr}.json.gz`, JSON.stringify(bayarUserRolesAll));
+  pushGz(['02_Database_Keuangan'], `santri_tagihan_${dateStr}.json.gz`, JSON.stringify(santriTagihanAll));
+
+  const counts: Record<string, number> = {
+    bayar_santri: bayarSantriAll.length,
+    bayar_tagihan_rutin: bayarTagihanRutinAll.length,
+    bayar_bills: bayarBillsAll.length,
+    bayar_payments: bayarPaymentsAll.length,
+    bayar_bendahara: bayarBendaharaAll.length,
+    bayar_user_roles: bayarUserRolesAll.length,
+    santri_tagihan: santriTagihanAll.length
+  };
+
+  const guidePlain = plainWithChecksum(buildFinanceRestoreGuide(dateStr));
+  uploadItems.unshift({
+    folderPath: ['00_Panduan_dan_Manifest'],
+    name: 'PANDUAN_RESTORE_KEUANGAN.md',
+    buf: guidePlain.buf,
+    sha256: guidePlain.sha256
+  });
+
+  const manifestObj = {
+    scope: 'finance',
+    period: dateStr,
+    totals: {
+      totalBillNominal,
+      totalPayNominal
+    },
+    counts,
+    files: uploadItems.map(f => ({
+      path: `${f.folderPath.join('/')}/${f.name}`,
+      bytes: f.buf.length,
+      sha256: f.sha256
+    })),
+    generatedAt: now.toISOString()
+  };
+  const manifestGz = gzipWithChecksum(JSON.stringify(manifestObj, null, 2));
+  uploadItems.unshift({
+    folderPath: ['00_Panduan_dan_Manifest'],
+    name: `manifest_keuangan_${dateStr}.json.gz`,
+    buf: manifestGz.buf,
+    sha256: manifestGz.sha256
+  });
+
+  const rootSegments = ['Santriva_Backups', 'Mingguan_Keuangan', dateStr];
+  const megaRes = await uploadFilesToMegaWithRateLimit(rootSegments, uploadItems);
+  const allWarnings = [...preWarnings, ...megaRes.warnings];
+  const totalBytes = uploadItems.reduce((acc, f) => acc + f.buf.length, 0);
+
+  metric('weekly_finance_mega_backup.runs', 1, { scope: 'finance', outcome: megaRes.uploaded ? 'success' : 'partial' });
+
+  return {
+    scope: 'finance',
+    period: dateStr,
+    month: dateStr,
+    targetFolder: `/${rootSegments.join('/')}/`,
     counts,
     filesUploaded: uploadItems.map(f => ({
       path: `${f.folderPath.join('/')}/${f.name}`,

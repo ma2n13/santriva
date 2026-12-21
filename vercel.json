@@ -10,6 +10,11 @@
       "experimentalTriggers": [
         { "type": "schedule/v1beta" }
       ]
+    },
+    "api/weekly-finance-mega-backup.ts": {
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ]
     }
   },
   "schedules": {
@@ -22,6 +27,11 @@
       "schedule": "0 2 1 * *",
       "timezone": "Asia/Jakarta",
       "function": "api/monthly-mega-backup"
+    },
+    "weekly-finance-mega-backup": {
+      "schedule": "0 2 * * 0",
+      "timezone": "Asia/Jakarta",
+      "function": "api/weekly-finance-mega-backup"
     }
   },
   "rewrites": [
