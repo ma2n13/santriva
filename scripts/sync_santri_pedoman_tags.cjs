@@ -245,12 +245,7 @@ async function executeSync() {
                  mByClean.get(cName) || 
                  (cAlias ? mByClean.get(cAlias) : null);
 
-    if (!target) {
-      target = mList.find(m => {
-        const cm = cleanNormalize(m.nama_lengkap);
-        return cm.includes(cName) || cName.includes(cm) || (cAlias && cm.includes(cAlias));
-      });
-    }
+    // Jangan pernah mencocokkan secara substring/fuzzy untuk mencegah tertukarnya data antar-santri.
 
     const { kelas, asrama, gender } = parseTagToPedoman(b.tag, target?.jenis_kelamin);
 

@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
 import { showToast } from './common/toastBus';
-import { formatSantriName, normalizeName, levenshtein, findBestFuzzyMatch } from '../utils/nameFormat';
+import { formatSantriName, normalizeName, levenshtein } from '../utils/nameFormat';
 import { parseTagToKelasAndAsrama } from '../services/santriSyncService';
 import {
   CUSTOM_CLASS_ORDER,
@@ -847,10 +847,13 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
         const byKode = bayarSantri.find(b => b.kode_unik === santri.kode_unik);
         if (byKode) return byKode;
       }
+      // Hanya cocokkan nama eksak yang unik (TIDAK memakai fuzzy match agar tag santri tidak tertukar)
       const norm = normalizeName(santri.nama_lengkap);
-      const byName = bayarSantri.find(b => normalizeName(b.name) === norm);
-      if (byName) return byName;
-      return findBestFuzzyMatch(santri.nama_lengkap, bayarSantri, 'name');
+      const exactMatches = bayarSantri.filter(b => normalizeName(b.name) === norm);
+      if (exactMatches.length === 1 && (!exactMatches[0].kode_unik || exactMatches[0].kode_unik === santri.kode_unik)) {
+        return exactMatches[0];
+      }
+      return null;
     },
     [bayarSantri]
   );

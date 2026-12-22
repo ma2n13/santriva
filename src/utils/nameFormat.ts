@@ -64,17 +64,23 @@ export function findBestFuzzyMatch<T>(
   const exact = candidates.find(c => normalizeName(String(c[nameKey])) === cTarget);
   if (exact) return exact;
 
-  // 2. Levenshtein whole string (toleransi variasi ejaan 1-3 karakter tergantung panjang kata)
-  const maxLev = cTarget.length > 14 ? 3 : (cTarget.length > 8 ? 2 : 1);
-  const close = candidates.find(c => {
-    const cm = normalizeName(String(c[nameKey]));
-    return cm.length > 4 && levenshtein(cm, cTarget) <= maxLev;
-  });
-  if (close) return close;
+  // 2. Levenshtein whole string ketat (hanya nama panjang >= 8 karakter & selisih <= 12%)
+  if (cTarget.length >= 8) {
+    const maxLev = cTarget.length > 16 ? 2 : 1;
+    const closeMatches = candidates.filter(c => {
+      const cm = normalizeName(String(c[nameKey]));
+      if (cm.length < 8) return false;
+      const dist = levenshtein(cm, cTarget);
+      return dist <= maxLev && dist / Math.max(cm.length, cTarget.length) <= 0.12;
+    });
+    if (closeMatches.length === 1) return closeMatches[0];
+  }
 
-  // 3. Word token matching
+  // 3. Word token matching KETAT (dua arah: kedua pihak tidak boleh memiliki kata signifikan yang berbeda)
   const tWords = targetName.toLowerCase().replace(/['`’,-]/g, '').split(/\s+/).filter(Boolean);
   const tFull = tWords.filter(w => w.replace('.', '').length >= 3);
+  const commonWords = new Set(['muhammad', 'muhamad', 'mohammad', 'mohamad', 'ahmad', 'achmad', 'akhmad', 'bin', 'binti', 'al', 'as', 'an', 'nur', 'siti', 'putri', 'putra']);
+  const tSignificant = tFull.filter(w => !commonWords.has(w));
 
   let bestCandidate: T | null = null;
   let highestScore = 0;
@@ -82,40 +88,47 @@ export function findBestFuzzyMatch<T>(
   for (const c of candidates) {
     const cWords = String(c[nameKey]).toLowerCase().replace(/['`’,-]/g, '').split(/\s+/).filter(Boolean);
     const cFull = cWords.filter(w => w.replace('.', '').length >= 3);
+    const cSignificant = cFull.filter(w => !commonWords.has(w));
 
-    // Hitung kata-kata yang cocok (identik atau beda <= 1 huruf)
+    // Harus memiliki jumlah kata penuh yang sebanding (mencegah "Ahmad Munir" cocok dengan "Ahmad Aniq Munir")
+    if (Math.abs(tFull.length - cFull.length) > 1) continue;
+
+    // Hitung kata-kata yang cocok (identik atau beda <= 1 huruf pada kata >= 5 huruf)
+    const tokenMatches = (a: string, b: string) =>
+      a === b || (a.length >= 5 && b.length >= 5 && levenshtein(a, b) <= 1);
+
     let matchedFull = 0;
     for (const tw of tFull) {
-      if (cFull.some(cw => cw === tw || (cw.length >= 4 && tw.length >= 4 && levenshtein(cw, tw) <= 1))) {
+      if (cFull.some(cw => tokenMatches(cw, tw))) {
         matchedFull++;
       }
     }
 
-    // Minimal 2 kata penuh harus cocok
+    // Minimal 2 kata penuh dan minimal 1 kata signifikan harus cocok
     if (matchedFull < 2) continue;
+    const matchedSignificant = tSignificant.filter(tw => cSignificant.some(cw => tokenMatches(cw, tw))).length;
+    if (tSignificant.length > 0 && matchedSignificant === 0) continue;
 
-    // Deteksi kata signifikan yang saling bertentangan
-    const commonWords = ['muhammad', 'ahmad', 'bin', 'binti', 'al', 'as', 'an', 'nur'];
-    const tSignificant = tFull.filter(w => !commonWords.includes(w));
-    const cSignificant = cFull.filter(w => !commonWords.includes(w));
-
-    let hasUnmatchedSignificant = false;
-    for (const tw of tSignificant) {
-      const foundInCandidate = cWords.some(cw => {
+    // Pemeriksaan DUA ARAH: setiap kata signifikan di target HARUS ada di candidate, DAN sebaliknya
+    const allTSigInC = tSignificant.every(tw =>
+      cWords.some(cw => {
         const cleanCw = cw.replace('.', '');
-        return cleanCw === tw || (cleanCw.length === 1 && tw.startsWith(cleanCw)) || (cleanCw.length >= 4 && levenshtein(cleanCw, tw) <= 1);
-      });
-      if (!foundInCandidate && cSignificant.length > 0) {
-        hasUnmatchedSignificant = true;
-      }
-    }
+        return tokenMatches(cleanCw, tw) || (cleanCw.length === 1 && tw.startsWith(cleanCw));
+      })
+    );
+    const allCSigInT = cSignificant.every(cw =>
+      tWords.some(tw => {
+        const cleanTw = tw.replace('.', '');
+        return tokenMatches(cleanTw, cw) || (cleanTw.length === 1 && cw.startsWith(cleanTw));
+      })
+    );
 
-    if (hasUnmatchedSignificant && matchedFull < tFull.length) {
+    if (!allTSigInC || !allCSigInT) {
       continue;
     }
 
     const score = matchedFull / Math.max(tFull.length, cFull.length);
-    if (score > highestScore) {
+    if (score >= 0.75 && score > highestScore) {
       highestScore = score;
       bestCandidate = c;
     }

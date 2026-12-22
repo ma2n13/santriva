@@ -1,8 +1,8 @@
 import { supabase } from '../lib/supabase';
 import { bayarSupabase } from '../lib/bayarSupabase';
-import { formatSantriName, normalizeName, findBestFuzzyMatch } from '../utils/nameFormat';
+import { formatSantriName, normalizeName } from '../utils/nameFormat';
 import { generateKodeUnik, isStandardKodeUnik } from '../utils/kodeUnik';
-import { parseActiveTags, isPlaceholderLabel, normalizeKelasLabel, isLabelActive } from './labelService';
+import { parseActiveTags, isPlaceholderLabel, normalizeKelasLabel, isLabelActive, hasActiveRealLabel } from './labelService';
 
 export interface SantriSyncStats {
   totalBayarSource: number;
@@ -168,46 +168,85 @@ export async function syncSantriCentral(
       return all;
     };
 
-    const [mainList, bayarList] = await Promise.all([
+    const [mainList, bayarList, bayarBills] = await Promise.all([
       fetchAllPaged(supabase, 'santri'),
-      fetchAllPaged(bayarSupabase, 'santri')
+      fetchAllPaged(bayarSupabase, 'santri'),
+      fetchAllPaged(bayarSupabase, 'bills')
     ]);
+
+    const billedSantriIds = new Set<string>(
+      bayarBills.map(b => b.santri_id).filter(Boolean)
+    );
 
     stats.totalBukuInduk = mainList.length;
     stats.totalBayarSource = bayarList.length;
 
-    // Index Buku Induk untuk pencarian cepat
-    const mainByNormalizedName = new Map<string, any>();
+    // Index Buku Induk untuk pencarian ketat (TANPA fuzzy match lintas individu)
+    const mainByNormalizedName = new Map<string, any[]>();
     const mainById = new Map<string, any>();
     const mainByKodeUnik = new Map<string, any>();
 
     mainList.forEach(s => {
       const norm = normalizeName(s.nama_lengkap);
-      if (norm) mainByNormalizedName.set(norm, s);
+      if (norm) {
+        const list = mainByNormalizedName.get(norm) || [];
+        list.push(s);
+        mainByNormalizedName.set(norm, list);
+      }
       if (s.id) mainById.set(s.id, s);
       if (s.kode_unik) mainByKodeUnik.set(s.kode_unik, s);
     });
 
+    const isActiveMainRecord = (s: any): boolean => {
+      const st = String(s?.status || '').toLowerCase();
+      return !st.includes('alumni') && !st.includes('lulus') && !st.includes('keluar') && !st.includes('pindah');
+    };
+
+    const pickUniqueMainByExactName = (norm: string, requireActive: boolean): any | null => {
+      const list = mainByNormalizedName.get(norm) || [];
+      if (list.length === 0) return null;
+      if (list.length === 1) {
+        return requireActive && !isActiveMainRecord(list[0]) ? null : list[0];
+      }
+      const activeOnly = list.filter(isActiveMainRecord);
+      return activeOnly.length === 1 ? activeOnly[0] : null;
+    };
+
+    const claimedMainIds = new Set<string>();
+
     // 2. Proses santri dari santri-bayar -> Update atau Insert ke Buku Induk
+    //    Hanya proses santri berlabel aktif atau yang memiliki tagihan.
     const totalToProcess = bayarList.length;
     for (let i = 0; i < bayarList.length; i++) {
       const bs = bayarList[i];
-      if (!bs.name || bs.name.includes('PERCOBAAN')) continue;
+      if (!bs.name || bs.name.toUpperCase().includes('PERCOBAAN')) continue;
+
+      const bsHasTag = hasActiveRealLabel(bs.tag);
+      const bsHasBills = billedSantriIds.has(bs.id);
+      if (!bsHasTag && !bsHasBills) continue;
 
       if (onProgress) {
         onProgress(i + 1, totalToProcess, `Memeriksa ${bs.name} di Buku Induk...`);
       }
 
       const norm = normalizeName(bs.name);
-      let match = mainById.get(bs.id);
+      let match = mainById.get(bs.id) || null;
       if (!match && bs.kode_unik) {
-        match = mainByKodeUnik.get(bs.kode_unik);
+        const byKode = mainByKodeUnik.get(bs.kode_unik);
+        if (byKode && !claimedMainIds.has(byKode.id)) {
+          match = byKode;
+        }
       }
       if (!match) {
-        match = mainByNormalizedName.get(norm);
+        // Hanya cocokkan nama eksak (TIDAK PERNAH fuzzy match agar tidak tertukar dengan santri/alumni lain)
+        const byName = pickUniqueMainByExactName(norm, bsHasTag);
+        if (byName && !claimedMainIds.has(byName.id)) {
+          match = byName;
+        }
       }
-      if (!match) {
-        match = findBestFuzzyMatch(bs.name, mainList, 'nama_lengkap');
+
+      if (match) {
+        claimedMainIds.add(match.id);
       }
 
       const { kelas: extractedKelas, asrama: extractedAsrama, jenis_kelamin: extractedGender } = parseTagToKelasAndAsrama(bs.tag, match?.jenis_kelamin);
@@ -270,9 +309,13 @@ export async function syncSantriCentral(
         } else {
           stats.importedToBukuInduk++;
           mainList.push(newSantriPayload);
-          mainByNormalizedName.set(normalizeName(standardName), newSantriPayload);
+          const normNew = normalizeName(standardName);
+          const list = mainByNormalizedName.get(normNew) || [];
+          list.push(newSantriPayload);
+          mainByNormalizedName.set(normNew, list);
           mainById.set(bs.id, newSantriPayload);
           mainByKodeUnik.set(uniqueCode, newSantriPayload);
+          claimedMainIds.add(bs.id);
 
           if (bs.kode_unik !== uniqueCode) {
             await bayarSupabase.from('santri').update({ kode_unik: uniqueCode }).eq('id', bs.id);
@@ -282,30 +325,78 @@ export async function syncSantriCentral(
       }
     }
 
-    // 3. Sinkronkan seluruh santri aktif Buku Induk ke database santri-bayar
-    if (onProgress) onProgress(0, mainList.length, 'Menyinkronkan seluruh santri Buku Induk ke Modul Pembayaran...');
+    // 3. Sinkronkan santri Buku Induk yang BERLABEL AKTIF ke database santri-bayar
+    //    GUARD KEAMANAN:
+    //    - Tidak pernah memakai fuzzy match (mencegah penimpaan nama/tagihan lintas santri)
+    //    - Tidak pernah mendorong alumni/santri tanpa label ke database pembayaran
+    //    - Tidak pernah mengosongkan tag/phone yang sudah terisi
+    //    - Setiap baris bayar hanya boleh di-claim oleh 1 santri Buku Induk
+    if (onProgress) onProgress(0, mainList.length, 'Menyinkronkan santri aktif berlabel ke Modul Pembayaran...');
 
     const bayarById = new Map<string, any>();
-    const bayarByNormName = new Map<string, any>();
+    const bayarByNormName = new Map<string, any[]>();
     const bayarByKodeUnik = new Map<string, any>();
     bayarList.forEach(bs => {
       if (bs.id) bayarById.set(bs.id, bs);
       if (bs.kode_unik) bayarByKodeUnik.set(bs.kode_unik, bs);
-      if (bs.name) bayarByNormName.set(normalizeName(bs.name), bs);
+      if (bs.name) {
+        const norm = normalizeName(bs.name);
+        const list = bayarByNormName.get(norm) || [];
+        list.push(bs);
+        bayarByNormName.set(norm, list);
+      }
     });
+
+    const claimedBayarIds = new Set<string>();
 
     for (let i = 0; i < mainList.length; i++) {
       const s = mainList[i];
-      // Hanya sinkronkan santri aktif atau alumni dengan tag jelas
-      if (s.status && s.status.toLowerCase().includes('keluar')) continue;
+      if (!s.nama_lengkap || String(s.nama_lengkap).toUpperCase().includes('PERCOBAAN')) continue;
 
-      const norm = normalizeName(s.nama_lengkap);
-      const existingBayar = bayarById.get(s.id) || 
-        (s.kode_unik ? bayarByKodeUnik.get(s.kode_unik) : null) || 
-        bayarByNormName.get(norm) || 
-        findBestFuzzyMatch(s.nama_lengkap, bayarList, 'name');
+      const statusLower = String(s.status || '').toLowerCase();
+      if (statusLower.includes('keluar') || statusLower.includes('dihapus')) continue;
 
       const targetTag = formatKelasAndAsramaToTag(s.kelas, s.asrama, s.jenis_kelamin);
+      const hasRealTag = hasActiveRealLabel(targetTag);
+
+      // Jangan sinkronkan alumni/santri tanpa label kelas/asrama ke santri-bayar
+      if (!hasRealTag) continue;
+
+      // Pencocokan KETAT: hanya by id, kode_unik, atau nama eksak unik yang belum di-claim
+      let matchedByStrictIdentity = false;
+      let existingBayar: any = null;
+
+      const byId = bayarById.get(s.id);
+      if (byId && !claimedBayarIds.has(byId.id)) {
+        existingBayar = byId;
+        matchedByStrictIdentity = true;
+      }
+
+      if (!existingBayar && s.kode_unik) {
+        const byKode = bayarByKodeUnik.get(s.kode_unik);
+        if (byKode && !claimedBayarIds.has(byKode.id)) {
+          existingBayar = byKode;
+          matchedByStrictIdentity = true;
+        }
+      }
+
+      if (!existingBayar) {
+        const norm = normalizeName(s.nama_lengkap);
+        const sameNameList = (bayarByNormName.get(norm) || []).filter(b => !claimedBayarIds.has(b.id));
+        if (sameNameList.length === 1) {
+          const candidate = sameNameList[0];
+          // Tolak jika baris bayar sudah terikat kode_unik milik santri Buku Induk lain
+          const ownerInMain = candidate.kode_unik ? mainByKodeUnik.get(candidate.kode_unik) : null;
+          if (!ownerInMain || ownerInMain.id === s.id) {
+            existingBayar = candidate;
+          }
+        }
+      }
+
+      if (existingBayar) {
+        claimedBayarIds.add(existingBayar.id);
+      }
+
       const targetPhone = cleanPhoneNumber(s.no_hp_wali || s.no_hp_santri) || '';
       const targetKodeUnik =
         (isStandardKodeUnik(s.kode_unik) ? s.kode_unik : null) ||
@@ -318,11 +409,19 @@ export async function syncSantriCentral(
         s.kode_unik = targetKodeUnik;
       }
 
+      const existingHasBills = existingBayar ? billedSantriIds.has(existingBayar.id) : false;
+      const safeName =
+        existingBayar && existingHasBills && !matchedByStrictIdentity
+          ? existingBayar.name
+          : formatSantriName(s.nama_lengkap);
+      const safeTag = targetTag || existingBayar?.tag || '';
+      const safePhone = targetPhone || existingBayar?.phone || '';
+
       const bayarPayload = {
         id: existingBayar?.id || s.id,
-        name: formatSantriName(s.nama_lengkap),
-        tag: targetTag,
-        phone: targetPhone,
+        name: safeName,
+        tag: safeTag,
+        phone: safePhone,
         kode_unik: targetKodeUnik
       };
 
@@ -360,33 +459,49 @@ export async function syncSingleSantriToBayar(santri: any): Promise<void> {
     const targetPhone = cleanPhoneNumber(santri.no_hp_wali || santri.no_hp_santri) || '';
     const targetKodeUnik = isStandardKodeUnik(santri.kode_unik) ? santri.kode_unik : generateKodeUnik();
 
-    // Cari apakah sudah ada di santri-bayar berdasarkan id, kode_unik, atau kandidat nama bertarget (hindari full-table scan)
+    // Pencocokan KETAT: hanya by id, kode_unik, atau nama eksak (TANPA fuzzy match)
     let existing: any = null;
-    const { data: byId } = await bayarSupabase.from('santri').select('id, kode_unik').eq('id', santri.id).maybeSingle();
+    const { data: byId } = await bayarSupabase
+      .from('santri')
+      .select('id, kode_unik, name, tag, phone')
+      .eq('id', santri.id)
+      .maybeSingle();
     existing = byId;
 
     if (!existing && santri.kode_unik) {
-      const { data: byKode } = await bayarSupabase.from('santri').select('id, kode_unik').eq('kode_unik', santri.kode_unik).maybeSingle();
+      const { data: byKode } = await bayarSupabase
+        .from('santri')
+        .select('id, kode_unik, name, tag, phone')
+        .eq('kode_unik', santri.kode_unik)
+        .maybeSingle();
       existing = byKode;
     }
 
     if (!existing) {
-      const firstWord = String(santri.nama_lengkap || '').trim().split(/\s+/)[0] || '';
-      const candidateQuery = firstWord.length >= 2
-        ? bayarSupabase.from('santri').select('id, kode_unik, name').ilike('name', `%${firstWord}%`).limit(40)
-        : bayarSupabase.from('santri').select('id, kode_unik, name').limit(100);
-      const { data: candidates } = await candidateQuery;
-      if (candidates && candidates.length > 0) {
-        existing = findBestFuzzyMatch(santri.nama_lengkap, candidates, 'name');
+      const formatted = formatSantriName(santri.nama_lengkap);
+      const { data: exactCandidates } = await bayarSupabase
+        .from('santri')
+        .select('id, kode_unik, name, tag, phone')
+        .ilike('name', formatted)
+        .limit(5);
+      const targetNorm = normalizeName(santri.nama_lengkap);
+      const exactMatches = (exactCandidates || []).filter(c => normalizeName(c.name) === targetNorm);
+      if (exactMatches.length === 1 && (!exactMatches[0].kode_unik || exactMatches[0].kode_unik === santri.kode_unik)) {
+        existing = exactMatches[0];
       }
+    }
+
+    // Jangan membuat baris baru di santri-bayar untuk santri/alumni tanpa label aktif
+    if (!existing && !hasActiveRealLabel(targetTag)) {
+      return;
     }
 
     const payload = {
       id: existing?.id || santri.id,
       name: formatSantriName(santri.nama_lengkap),
-      tag: targetTag,
-      phone: targetPhone,
-      kode_unik: targetKodeUnik
+      tag: targetTag || existing?.tag || '',
+      phone: targetPhone || existing?.phone || '',
+      kode_unik: existing?.kode_unik && isStandardKodeUnik(existing.kode_unik) ? existing.kode_unik : targetKodeUnik
     };
 
     const { error: upsertErr } = await bayarSupabase.from('santri').upsert([payload]);
