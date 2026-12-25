@@ -69,8 +69,9 @@ export default function SantriWhatsAppModal({
           : `Assalamu'alaikum Wr. Wb. ${namaFormatted},\n\nBerikut informasi akun portal santri Anda:\n${portalUrl}\n\nTetap semangat belajar dan beribadah di pesantren.`
       );
     } else if (type === 'perkembangan') {
+      const kelasLabel = santri.kelas ? (/^kelas\s+/i.test(santri.kelas) ? santri.kelas : `Kelas ${santri.kelas}`) : '-';
       setMessage(
-        `Assalamu'alaikum Wr. Wb. Bapak/Ibu Wali dari ${namaFormatted} (Kelas ${santri.kelas || '-'}),\n\nSemoga senantiasa dalam lindungan Allah SWT. Kami dari pengurus/asatidz pesantren bermaksud menyampaikan laporan perkembangan dan kabar ananda di asrama.\n\nApakah ada waktu untuk berkomunikasi lebih lanjut? Terima kasih.`
+        `Assalamu'alaikum Wr. Wb. Bapak/Ibu Wali dari ${namaFormatted} (${kelasLabel}),\n\nSemoga senantiasa dalam lindungan Allah SWT. Kami dari pengurus/asatidz pesantren bermaksud menyampaikan laporan perkembangan dan kabar ananda di asrama.\n\nApakah ada waktu untuk berkomunikasi lebih lanjut? Terima kasih.`
       );
     } else if (type === 'administrasi') {
       setMessage(
@@ -135,26 +136,27 @@ export default function SantriWhatsAppModal({
   const hasPhone = Boolean(currentOriginalPhone);
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="bg-white w-full max-w-lg rounded-3xl shadow-pop border border-slate-200/70 flex flex-col overflow-hidden max-h-[92vh] animate-in zoom-in-95 slide-in-from-bottom-4 duration-200"
+        className="ui-modal w-full max-w-lg"
+        onClick={e => e.stopPropagation()}
       >
         
         {/* HEADER DRAGGABLE */}
         <div 
           {...handleProps}
-          className="px-5 sm:px-6 py-4 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex justify-between items-center gap-3 shrink-0 cursor-move select-none"
+          className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex justify-between items-center gap-3 shrink-0 cursor-move select-none"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/20 shrink-0">
               <MessageCircle className="w-5 h-5 text-emerald-300" />
             </div>
-            <div>
-              <h3 className="font-bold text-base sm:text-lg font-display tracking-tight text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm sm:text-base font-display tracking-tight text-white truncate">
                 Kirim WhatsApp ke Santri / Wali
               </h3>
-              <p className="text-xs text-emerald-100/90">
+              <p className="text-xs text-emerald-100/90 truncate">
                 Kirim pesan cepat langsung ke WhatsApp dari Buku Induk
               </p>
             </div>
@@ -165,12 +167,13 @@ export default function SantriWhatsAppModal({
             label="Tutup"
             iconOnly={true}
             variant="ghost"
+            size="sm"
             className="text-white hover:bg-white/20"
           />
         </div>
 
         {/* BODY */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 text-sm">
+        <div className="ui-modal-body space-y-4 text-sm">
           
           {/* INFO SANTRI */}
           <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-100 flex items-center justify-between gap-3">
@@ -379,10 +382,10 @@ export default function SantriWhatsAppModal({
         </div>
 
         {/* FOOTER */}
-        <div className="px-5 sm:px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex justify-between items-center gap-3 shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <IconButton
             onClick={onClose}
-            icon={<X className="w-4 h-4 text-gray-600" />}
+            icon={<X className="w-4 h-4" />}
             label="Batal"
             variant="gray"
             size="md"
@@ -391,10 +394,9 @@ export default function SantriWhatsAppModal({
           <IconButton
             onClick={handleSendWhatsApp}
             disabled={isSaving}
-            icon={isSaving ? <Loader2 className="w-4 h-4 animate-spin text-white" /> : <Send className="w-4 h-4 text-white" />}
+            icon={isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
             label={isSaving ? 'Menyimpan & Membuka...' : (!hasPhone || isEditingPhone ? 'Simpan & Buka WhatsApp' : 'Kirim via WhatsApp')}
-            solid={true}
-            variant="emerald"
+            variant="whatsapp"
             size="md"
           />
         </div>

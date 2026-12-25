@@ -72,17 +72,17 @@ export const SimpleRichTextEditor: React.FC<SimpleRichTextEditorProps> = ({
   };
 
   return (
-    <div className="w-full flex flex-col rounded-2xl border border-gray-200 bg-white shadow-xs focus-within:ring-2 focus-within:ring-emerald-500/20 focus-within:border-emerald-600 transition-all overflow-hidden">
+    <div className="w-full flex flex-col rounded-2xl border border-slate-200 bg-white shadow-xs focus-within:ring-2 focus-within:ring-emerald-500/20 focus-within:border-emerald-600 transition-all overflow-hidden">
       
       {/* 1. OPSI VISIBILITAS AKSES CATATAN */}
       {showVisibilityToggle && onVisibilityChange && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gradient-to-r from-gray-50 via-emerald-50/20 to-gray-50 border-b border-gray-200">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-gray-700">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-gradient-to-r from-slate-50 via-emerald-50/20 to-slate-50 border-b border-slate-200">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
             <Eye className="w-4 h-4 text-emerald-700" />
             <span>Visibilitas Catatan:</span>
           </div>
 
-          <div className="flex items-center gap-1.5 p-1 bg-white rounded-xl border border-slate-200 shadow-xs">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-slate-200 shadow-xs">
             <button
               type="button"
               onClick={() => onVisibilityChange('internal')}
@@ -118,7 +118,7 @@ export const SimpleRichTextEditor: React.FC<SimpleRichTextEditorProps> = ({
 
       {/* 2. TOOLBAR TEKS EDITOR SEDERHANA */}
       {/* Tombol format icon-only ringkas (tanpa text reveal) agar kursor/fokus stabil dan nyaman mengedit */}
-      <div className="flex flex-wrap items-center gap-1 px-2.5 py-1.5 bg-gray-50 border-b border-gray-200">
+      <div className="flex flex-wrap items-center gap-1 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200">
         
         {/* Bold */}
         <button

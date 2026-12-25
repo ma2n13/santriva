@@ -143,8 +143,8 @@ export const SantriAccordionItem = memo(function SantriAccordionItem({
           <div className="flex flex-wrap items-center gap-2 mb-1">
             <h4 className="font-extrabold text-base text-gray-900 truncate">{formatSantriName(santri.nama_lengkap)}</h4>
             {santri.kelas && (
-              <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-200">
-                Kls {santri.kelas}
+              <span className="ui-badge ui-badge-sky !text-[10px]">
+                {/^kelas\s+/i.test(santri.kelas) ? santri.kelas : `Kelas ${santri.kelas}`}
               </span>
             )}
             {santri.asrama && (

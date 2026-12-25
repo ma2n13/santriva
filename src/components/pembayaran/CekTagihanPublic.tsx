@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { supabase } from '../../lib/supabase';
 import { Banknote, Wallet, CheckCircle2, AlertCircle, X } from 'lucide-react';
+import { IconButton } from '../common/IconButton';
+import { formatDateShortID } from '../../utils/dateFormat';
 
 const WhatsAppIcon = ({ size = 24, className = "" }: { size?: number; className?: string }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className}>
@@ -143,7 +145,7 @@ export default function CekTagihanPublic() {
   if (!data) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-canvas p-6 text-center font-sans">
-        <div className="bg-white p-8 rounded-[2rem] shadow-pop border border-rose-100 max-w-sm">
+        <div className="bg-white p-8 rounded-2xl sm:rounded-3xl shadow-pop border border-rose-100 max-w-sm">
           <div className="w-14 h-14 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto mb-4">
             <AlertCircle className="w-7 h-7 text-rose-500" />
           </div>
@@ -207,7 +209,7 @@ export default function CekTagihanPublic() {
                 LUNAS SEMUA
               </p>
             ) : (
-              <p className="text-2xl sm:text-4xl font-black text-rose-600 tracking-tighter drop-shadow-sm truncate">
+              <p className="text-2xl sm:text-4xl font-black text-rose-600 tracking-tighter drop-shadow-sm truncate tabular-nums">
                 Rp {totalTunggakan.toLocaleString('id-ID')}
               </p>
             )}
@@ -250,12 +252,8 @@ export default function CekTagihanPublic() {
                         <p className="font-black text-slate-800 text-sm sm:text-base leading-tight mb-1 truncate">
                           {bill.title}
                         </p>
-                        <p className="text-[10px] sm:text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                          {new Date(bill.created_at).toLocaleDateString('id-ID', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric'
-                          })}
+                        <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider tabular-nums">
+                          {formatDateShortID(bill.created_at)}
                         </p>
                       </div>
 
@@ -270,7 +268,7 @@ export default function CekTagihanPublic() {
                       )}
                     </div>
 
-                    <div className="bg-slate-50/70 rounded-2xl p-3 sm:p-4 text-[11px] sm:text-xs grid grid-cols-2 gap-y-2 border border-slate-100">
+                    <div className="bg-slate-50/70 rounded-2xl p-3 sm:p-4 text-[11px] sm:text-xs grid grid-cols-2 gap-y-2 border border-slate-100 tabular-nums">
                       <div className="text-slate-500 font-bold">Total Tagihan:</div>
                       <div className="text-right font-black text-slate-800">
                         Rp {Number(bill.amount || 0).toLocaleString('id-ID')}
@@ -313,41 +311,43 @@ export default function CekTagihanPublic() {
 
       {/* Modal Pilihan Bendahara jika ada lebih dari 1 */}
       {showModal && (
-        <div className="ui-overlay !items-end sm:!items-center">
-          <div className="ui-modal w-full max-w-sm p-6 sm:p-7 relative">
-            <button
-              onClick={() => setShowModal(false)}
-              className="absolute top-5 right-5 p-2 bg-slate-100 text-slate-400 hover:text-slate-600 hover:bg-slate-200 rounded-full transition-colors"
-              title="Tutup"
-              aria-label="Tutup"
-            >
-              <X size={18} />
-            </button>
-
-            <div className="mb-5">
-              <h3 className="font-black text-xl text-slate-800 mb-1">Pilih Bendahara</h3>
-              <p className="text-xs text-slate-500 leading-relaxed">
-                Silakan pilih bendahara kelas/kategori yang ingin Anda hubungi via WhatsApp.
-              </p>
+        <div className="ui-overlay !items-end sm:!items-center" onClick={() => setShowModal(false)}>
+          <div className="ui-modal w-full max-w-sm" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <div>
+                <h3 className="font-extrabold text-base sm:text-lg text-slate-900 font-display">Pilih Bendahara</h3>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Pilih bendahara kelas yang ingin dihubungi via WhatsApp.
+                </p>
+              </div>
+              <IconButton
+                type="button"
+                onClick={() => setShowModal(false)}
+                icon={<X size={18} />}
+                label="Tutup"
+                variant="ghost"
+                size="sm"
+              />
             </div>
 
-            <div className="space-y-2.5">
+            <div className="ui-modal-body space-y-2.5">
               {matchedBendahara.map((b: any, index: number) => (
                 <button
                   key={b.email || b.id || index}
+                  type="button"
                   onClick={() => {
                     openWa(b.phone);
                     setShowModal(false);
                   }}
-                  className="w-full flex items-center justify-between p-4 rounded-2xl border border-slate-100 bg-slate-50 hover:bg-white hover:border-emerald-300 hover:shadow-md transition-all duration-200 group text-left"
+                  className="w-full flex items-center justify-between p-3.5 rounded-2xl border border-slate-200/80 bg-slate-50 hover:bg-white hover:border-emerald-300 hover:shadow-soft transition-all duration-200 group text-left"
                 >
-                  <div>
-                    <span className="font-bold text-slate-800 text-sm block">{b.name}</span>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mt-0.5">
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800 text-sm block truncate">{b.name}</span>
+                    <span className="text-[11px] text-slate-500 font-bold tracking-wider block mt-0.5 tabular-nums">
                       {b.phone}
                     </span>
                   </div>
-                  <div className="bg-emerald-100 text-emerald-600 p-2.5 rounded-full group-hover:bg-emerald-600 group-hover:text-white transition-all">
+                  <div className="bg-emerald-100 text-emerald-700 p-2.5 rounded-full group-hover:bg-emerald-600 group-hover:text-white transition-all shrink-0">
                     <WhatsAppIcon size={18} />
                   </div>
                 </button>

@@ -66,6 +66,7 @@ export const IndoDateInput: React.FC<IndoDateInputProps> = ({
         value={strVal}
         disabled={disabled}
         onClick={(e) => {
+          e.stopPropagation();
           onClick?.(e);
           try {
             const el = e.currentTarget as HTMLInputElement & { showPicker?: () => void };
@@ -139,6 +140,7 @@ export const IndoDateTimeInput: React.FC<IndoDateInputProps> = ({
         value={strVal}
         disabled={disabled}
         onClick={(e) => {
+          e.stopPropagation();
           onClick?.(e);
           try {
             const el = e.currentTarget as HTMLInputElement & { showPicker?: () => void };

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft } from 'lucide-react';
+import { IconButton } from '../common/IconButton';
 import { supabase } from '../../lib/supabase';
 import { getLocalRaportRecords } from '../../services/raportService';
 import { RaportPdfPrintView } from './RaportPdfPrintView';
@@ -75,7 +76,7 @@ export default function PublicRaportPdfPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 gap-3 p-6">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-canvas gap-3 p-6">
         <div className="w-9 h-9 border-4 border-emerald-200 border-t-emerald-800 rounded-full animate-spin" />
         <p className="text-sm font-bold text-emerald-950">Memuat dokumen Raport Semester...</p>
       </div>
@@ -84,13 +85,22 @@ export default function PublicRaportPdfPage() {
 
   if (!raport) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-6">
-        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 p-8 text-center space-y-3 shadow-sm">
-          <AlertCircle className="w-12 h-12 text-amber-500 mx-auto" />
-          <h2 className="text-lg font-black text-slate-900">Dokumen Raport Tidak Ditemukan</h2>
+      <div className="min-h-screen flex items-center justify-center bg-canvas p-6">
+        <div className="max-w-md w-full ui-card p-6 sm:p-8 text-center space-y-3">
+          <AlertCircle className="w-11 h-11 text-amber-500 mx-auto" />
+          <h2 className="text-lg font-black text-slate-900 font-display">Dokumen Raport Tidak Ditemukan</h2>
           <p className="text-xs text-slate-500 leading-relaxed">
             Pastikan tautan atau QR Code raport yang Anda pindai valid dan data raport telah tersimpan ke server Santriva.
           </p>
+          <div className="pt-2 flex justify-center">
+            <IconButton
+              icon={<ArrowLeft className="w-4 h-4" />}
+              label="Kembali ke Beranda Santriva"
+              variant="emerald"
+              size="md"
+              onClick={() => navigate('/')}
+            />
+          </div>
         </div>
       </div>
     );

@@ -218,38 +218,34 @@ export default function JadwalImportModal({
 
         {/* Mode Switcher Tabs: Excel/CSV vs Gambar OCR AI */}
         {step === 'upload' && (
-          <div className="px-4 sm:px-6 pt-4 shrink-0">
-            <div className="bg-slate-100 p-1 rounded-2xl flex items-center gap-1 border border-slate-200/80">
+          <div className="px-4 sm:px-5 pt-3.5 shrink-0">
+            <div role="tablist" className="ui-tabs w-full">
               <button
                 type="button"
+                role="tab"
+                aria-selected={importMode === 'excel'}
                 onClick={() => { setImportMode('excel'); setErrors([]); setFile(null); }}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition ${
-                  importMode === 'excel'
-                    ? 'bg-emerald-800 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`ui-tab flex-1 ${importMode === 'excel' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
               >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Excel / CSV (.xlsx, .csv)</span>
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                <span>Excel / CSV</span>
               </button>
               <button
                 type="button"
+                role="tab"
+                aria-selected={importMode === 'image'}
                 onClick={() => { setImportMode('image'); setErrors([]); setFile(null); }}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition ${
-                  importMode === 'image'
-                    ? 'bg-emerald-800 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`ui-tab flex-1 ${importMode === 'image' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
               >
-                <ImageIcon className="w-4 h-4" />
-                <span>Gambar / Foto Jadwal (OCR AI)</span>
+                <ImageIcon className="w-4 h-4 shrink-0" />
+                <span>Foto Jadwal (OCR AI)</span>
               </button>
             </div>
           </div>
         )}
 
         {/* Content Body */}
-        <div className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
+        <div className="ui-modal-body space-y-4">
           {step === 'upload' ? (
             importMode === 'excel' ? (
               <div className="space-y-4">
@@ -432,35 +428,39 @@ export default function JadwalImportModal({
               )}
 
               {/* Table Preview */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden max-h-72 overflow-y-auto overflow-x-auto shadow-xs">
-                <table className="w-full text-left text-xs min-w-[600px]">
-                  <thead className="bg-slate-100 text-slate-700 uppercase font-black tracking-wider sticky top-0 border-b border-slate-200">
+              <div className="ui-table-wrap max-h-72 overflow-y-auto">
+                <table className="ui-table min-w-[600px]">
+                  <thead>
                     <tr>
-                      <th className="p-2.5">Hari</th>
-                      <th className="p-2.5">Jam</th>
-                      <th className="p-2.5">Kelas</th>
-                      <th className="p-2.5">Kode</th>
-                      <th className="p-2.5">Guru Pengampu</th>
-                      <th className="p-2.5">Mata Pelajaran</th>
-                      <th className="p-2.5">Status</th>
+                      <th>Hari</th>
+                      <th>Jam</th>
+                      <th>Kelas</th>
+                      <th>Kode</th>
+                      <th>Guru Pengampu</th>
+                      <th>Mata Pelajaran</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {previewItems.slice(0, 60).map((item, idx) => (
-                      <tr key={idx} className="hover:bg-emerald-50/40">
-                        <td className="p-2.5 font-bold text-slate-800">{item.hari}</td>
-                        <td className="p-2.5 font-medium text-slate-600">{item.jam_ke} ({item.waktu})</td>
-                        <td className="p-2.5 font-bold text-emerald-800">{item.kelas}</td>
-                        <td className="p-2.5 font-black text-amber-700 bg-amber-50/60 rounded px-1.5">{item.kode_slot}</td>
-                        <td className="p-2.5 text-slate-800 font-medium">{item.nama_guru}</td>
-                        <td className="p-2.5 text-slate-700">{item.nama_mapel}</td>
-                        <td className="p-2.5">
+                      <tr key={idx}>
+                        <td className="font-bold text-slate-800">{item.hari}</td>
+                        <td className="font-medium text-slate-600 tabular-nums">{item.jam_ke} ({item.waktu})</td>
+                        <td className="font-bold text-emerald-800">{item.kelas}</td>
+                        <td>
+                          <span className="font-black text-amber-800 bg-amber-100/80 rounded px-1.5 py-0.5 text-xs">
+                            {item.kode_slot}
+                          </span>
+                        </td>
+                        <td className="text-slate-800 font-medium">{item.nama_guru}</td>
+                        <td className="text-slate-700">{item.nama_mapel}</td>
+                        <td>
                           {item.is_kbm_bersama ? (
-                            <span className="text-[10px] font-bold bg-teal-100 text-teal-800 px-1.5 py-0.5 rounded">
+                            <span className="ui-badge ui-badge-sky !text-[10px]">
                               KBM Bersama
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
+                            <span className="ui-badge ui-badge-emerald !text-[10px]">
                               Siap Simpan
                             </span>
                           )}
@@ -481,7 +481,7 @@ export default function JadwalImportModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <IconButton
             onClick={onClose}
             icon={<X className="w-4 h-4" />}

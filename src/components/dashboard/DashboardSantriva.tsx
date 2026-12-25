@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { 
   Users, Calendar, CalendarDays, Play, Edit3, Plus,
@@ -12,7 +12,7 @@ import {
   fetchJadwalSlots, 
   fetchTeacherAttendance 
 } from '../../services/jadwalPelajaranService';
-import { fetchDayAttendance, fetchAttendanceRange, extractKelasSortRank } from '../../services/kbmAbsensiService';
+import { fetchDayAttendance, fetchAttendanceRange, extractKelasSortRank, formatDateString } from '../../services/kbmAbsensiService';
 import { formatDateLongID, formatDateShortID } from '../../utils/dateFormat';
 import { 
   type JadwalSlot, 
@@ -20,7 +20,7 @@ import {
   KBM_CLASSES,
   KBM_HOURS_DEF
 } from '../../types/jadwal';
-import LabelManagementModal from '../common/LabelManagementModal';
+const LabelManagementModal = lazy(() => import('../common/LabelManagementModal'));
 
 interface Props {
   userProfile?: any;
@@ -90,7 +90,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
   }, []);
 
   const todayStr = useMemo(() => {
-    return new Date().toISOString().split('T')[0];
+    return formatDateString(new Date());
   }, []);
 
   // 1. Load Santri Stats
@@ -113,6 +113,9 @@ export default function DashboardSantriva({ userProfile }: Props) {
             totalSantri: data.length,
             loading: false
           });
+        } else {
+          if (error) console.warn('Gagal load santri stats:', error.message);
+          setSantriStats(prev => ({ ...prev, loading: false }));
         }
       } catch (e) {
         console.warn('Gagal load santri stats:', e);
@@ -174,8 +177,8 @@ export default function DashboardSantriva({ userProfile }: Props) {
         const end = new Date();
         const start = new Date();
         start.setDate(end.getDate() - 13);
-        const startStr = start.toISOString().split('T')[0];
-        const endStr = end.toISOString().split('T')[0];
+        const startStr = formatDateString(start);
+        const endStr = formatDateString(end);
 
         const records = await fetchAttendanceRange(startStr, endStr);
         if (!active) return;
@@ -204,7 +207,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
         for (let i = 13; i >= 0; i--) {
           const d = new Date();
           d.setDate(end.getDate() - i);
-          const iso = d.toISOString().split('T')[0];
+          const iso = formatDateString(d);
           const bucket = byDate[iso] || { hadir: 0, terlambat: 0, sakit: 0, izin: 0, alpha: 0 };
           const total = bucket.hadir + bucket.terlambat + bucket.sakit + bucket.izin + bucket.alpha;
           const pct = total > 0 ? Math.round(((bucket.hadir + bucket.terlambat) / total) * 100) : 0;
@@ -250,15 +253,23 @@ export default function DashboardSantriva({ userProfile }: Props) {
         const forToday = allSlots.filter(s => s.hari === todayDayName);
         setTodaySlots(forToday);
 
-        // Hitung guru terjadwal hari ini
+        // Hitung guru terjadwal hari ini (fetchTeacherAttendance mengembalikan AbsensiGuruRecord[])
         const scheduledTeacherCodes = new Set(forToday.map(s => s.kode_guru).filter(Boolean));
+        const attByTeacher = new Map<string, string[]>();
+        (Array.isArray(attendance) ? attendance : []).forEach(rec => {
+          if (!rec.kode_guru) return;
+          const list = attByTeacher.get(rec.kode_guru) || [];
+          list.push(rec.status_kehadiran);
+          attByTeacher.set(rec.kode_guru, list);
+        });
+
         let hadir = 0;
         let izin = 0;
 
         scheduledTeacherCodes.forEach(code => {
-          const att = (attendance as Record<string, any>)[code];
-          if (att?.status === 'Hadir') hadir++;
-          else if (att?.status === 'Izin' || att?.status === 'Sakit') izin++;
+          const statuses = attByTeacher.get(code) || [];
+          if (statuses.some(st => st === 'Hadir')) hadir++;
+          else if (statuses.some(st => st === 'Izin' || st === 'Sakit')) izin++;
         });
 
         setGuruStats({
@@ -332,7 +343,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
   const skeleton = <span className="ui-skeleton inline-block h-8 w-16 align-middle" />;
 
   return (
-    <div className="page-enter mx-auto w-full max-w-[1400px] space-y-3.5 sm:space-y-4 font-sans">
+    <div className="ui-page page-enter">
 
       {/* ========================================================= */}
       {/* HERO SAMBUTAN KOMPAK + PENCARIAN + AKSI CEPAT             */}
@@ -386,7 +397,7 @@ export default function DashboardSantriva({ userProfile }: Props) {
               to="/takziran"
               variant="gray"
               size="md"
-              label="Input Nilai & Takziran"
+              label="Absensi & Takziran"
               icon={<Edit3 className="h-4 w-4" />}
             />
           </div>
@@ -807,11 +818,15 @@ export default function DashboardSantriva({ userProfile }: Props) {
 
       </div>
 
-      {/* Popup Manajemen Label & Kelas Santri */}
-      <LabelManagementModal
-        isOpen={isLabelModalOpen}
-        onClose={() => setIsLabelModalOpen(false)}
-      />
+      {/* Popup Manajemen Label & Kelas Santri (Lazy-Loaded) */}
+      {isLabelModalOpen && (
+        <Suspense fallback={null}>
+          <LabelManagementModal
+            isOpen={isLabelModalOpen}
+            onClose={() => setIsLabelModalOpen(false)}
+          />
+        </Suspense>
+      )}
 
     </div>
   );

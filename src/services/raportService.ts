@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { hasAnyGeminiApiKey, runWithGeminiFailover, GEMINI_DEFAULT_MODEL } from '../lib/gemini';
 import { formatSantriName } from '../utils/nameFormat';
+import { isSantriStatusActive } from '../utils/statusFormat';
 import type { Santri } from '../types';
 import type {
   RaportSemesterRecord,
@@ -14,6 +15,8 @@ import {
   createDefaultNilaiItems,
   getPredikatRaport,
   scoreToArabicWords,
+  roundRataRata,
+  formatRataRata,
   MADRASAH_INFO,
   INITIAL_RAPORT_MAP
 } from '../data/initialRaportData';
@@ -28,6 +31,12 @@ import {
   getSantriArabicName,
   saveSantriArabicName
 } from './academicSettingsService';
+import {
+  getCachedWaliKelasForClass,
+  resolveWaliKelasForClass,
+  resolveEffectiveWaliKelasName,
+  LEGACY_DEFAULT_WALI_KELAS
+} from './waliKelasResolver';
 
 const STORAGE_KEYS = {
   LEGACY_RAPORT_RECORDS: 'santriva_raport_semester_records',
@@ -36,7 +45,155 @@ const STORAGE_KEYS = {
   CUSTOM_MAPEL: 'santriva_raport_custom_mapel'
 };
 
-const MAX_CACHED_PERIODS = 4;
+const MAX_CACHED_PERIODS = 8;
+
+// ==========================================
+// 0. DETEKSI PERIODE AKADEMIK AKTIF vs LAMPAU & HYDRATION
+// ==========================================
+export function getCurrentAcademicPeriod(): { tahunAjaran: string; semester: SemesterType } {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1; // 1..12
+  if (month >= 7) {
+    return { tahunAjaran: `${year}/${year + 1}`, semester: 'Ganjil' };
+  }
+  return { tahunAjaran: `${year - 1}/${year}`, semester: 'Genap' };
+}
+
+function parseStartYear(tahunAjaran: string): number {
+  const m = String(tahunAjaran || '').match(/(\d{4})/);
+  return m ? parseInt(m[1], 10) : new Date().getFullYear();
+}
+
+export function isPastAcademicPeriod(tahunAjaran: string, semester: SemesterType): boolean {
+  const current = getCurrentAcademicPeriod();
+  const targetStart = parseStartYear(tahunAjaran);
+  const currentStart = parseStartYear(current.tahunAjaran);
+  if (targetStart < currentStart) return true;
+  if (targetStart > currentStart) return false;
+  // Tahun ajaran sama: Ganjil (0) dianggap lampau bila saat ini sudah Genap (1)
+  return current.semester === 'Genap' && semester === 'Ganjil';
+}
+
+export function buildSemesterAr(semester: SemesterType | string): string {
+  return semester === 'Genap' ? 'الفَصْلُ الدِّرَاسِيُّ الثَّانِي' : 'الفَصْلُ الدِّرَاسِيُّ الأَوَّلُ';
+}
+
+export function hydrateRaportRecord(raw: Partial<RaportSemesterRecord>): RaportSemesterRecord {
+  const semester: SemesterType = raw.semester === 'Genap' ? 'Genap' : 'Ganjil';
+  const tahunAjaran = raw.tahun_ajaran || getCurrentAcademicPeriod().tahunAjaran;
+  const aiRev = (raw.ai_review || {
+    analisa_akademik: '',
+    evaluasi_kedisiplinan: '',
+    masukan_santri: '',
+    saran_orangtua: '',
+    catatan_wali_kelas: '',
+    status_tinjauan: 'Draft' as const
+  }) as AiReviewSection;
+
+  const inputSource = raw.input_source || aiRev.input_source || 'sistem';
+  const isHistorical = Boolean(raw.is_historical ?? aiRev.is_historical ?? isPastAcademicPeriod(tahunAjaran, semester));
+  const preserveManualSummary = Boolean(
+    raw.preserve_manual_summary ??
+      aiRev.preserve_manual_summary ??
+      (isHistorical || inputSource === 'ocr' || inputSource === 'manual')
+  );
+  const manualPeringkat = Boolean(raw.manual_peringkat ?? aiRev.manual_peringkat ?? false);
+  const ocrModelUsed = raw.ocr_model_used || aiRev.ocr_model_used;
+
+  const nilaiItems: NilaiMapelItem[] = Array.isArray(raw.nilai_items)
+    ? raw.nilai_items.map(item => ({
+        ...item,
+        nama_ar: getArabicSubjectName(item.nama_id || '', item.nama_ar),
+        nilai_huruf_ar: item.nilai_huruf_ar || scoreToArabicWords(Number(item.nilai_angka) || 0)
+      }))
+    : [];
+
+  const computedTotalFromItems = nilaiItems.reduce((acc, i) => acc + (Number(i.nilai_angka) || 0), 0);
+  const totalNilai =
+    typeof raw.total_nilai === 'number' && !isNaN(raw.total_nilai)
+      ? raw.total_nilai
+      : computedTotalFromItems;
+  const computedAvg2 =
+    nilaiItems.length > 0 ? roundRataRata(computedTotalFromItems / nilaiItems.length) : 0;
+  const rataRata =
+    typeof raw.rata_rata === 'number' && !isNaN(raw.rata_rata)
+      ? nilaiItems.length > 0 && Math.abs(raw.rata_rata - computedAvg2) <= 0.06
+        ? computedAvg2
+        : roundRataRata(raw.rata_rata)
+      : nilaiItems.length > 0
+      ? roundRataRata(totalNilai / nilaiItems.length)
+      : 0;
+
+  return {
+    id: raw.id || `raport_${raw.santri_id || 'unknown'}_${tahunAjaran.replace('/', '_')}_${semester}`,
+    santri_id: raw.santri_id || '',
+    tahun_ajaran: tahunAjaran,
+    semester,
+    semester_ar: raw.semester_ar || buildSemesterAr(semester),
+    kelas: raw.kelas || 'Kelas 7 PUTRA',
+    nama_lengkap: formatSantriName(raw.nama_lengkap || 'Santri'),
+    nama_arab: raw.nama_arab,
+    nama_arab_verified: raw.nama_arab_verified,
+    nis: raw.nis ?? null,
+    nisn: raw.nisn ?? null,
+    asrama: raw.asrama ?? null,
+    kode_unik: raw.kode_unik ?? null,
+    tempat_lahir: raw.tempat_lahir ?? null,
+    tanggal_lahir: raw.tanggal_lahir ?? null,
+    nama_orangtua_wali: raw.nama_orangtua_wali ?? null,
+    alamat_lengkap: raw.alamat_lengkap ?? null,
+    pekerjaan_orangtua: raw.pekerjaan_orangtua ?? null,
+    nilai_items: nilaiItems,
+    total_nilai: totalNilai,
+    rata_rata: rataRata,
+    peringkat: Number(raw.peringkat) || 0,
+    total_santri_kelas: Number(raw.total_santri_kelas) || 0,
+    kbm_summary: raw.kbm_summary || {
+      total_jam_wajib: 0,
+      hadir: 0,
+      sakit: 0,
+      izin: 0,
+      alpha: 0,
+      persentase: 100,
+      status_evaluasi: 'Sangat Baik'
+    },
+    pondok_summary: raw.pondok_summary || {
+      total_pelanggaran: 0,
+      selesai_tazir: 0,
+      belum_tazir: 0,
+      predikat_disiplin_ar: 'ممتاز',
+      predikat_disiplin_id: 'Istimewa'
+    },
+    ai_review: {
+      ...aiRev,
+      input_source: inputSource,
+      is_historical: isHistorical,
+      preserve_manual_summary: preserveManualSummary,
+      manual_peringkat: manualPeringkat,
+      ...(ocrModelUsed ? { ocr_model_used: ocrModelUsed } : {})
+    },
+    wali_kelas_nama: resolveEffectiveWaliKelasName(
+      raw.wali_kelas_nama,
+      getCachedWaliKelasForClass(raw.kelas || ''),
+      LEGACY_DEFAULT_WALI_KELAS
+    ),
+    wali_kelas_nip: '',
+    kepala_madrasah_nama: raw.kepala_madrasah_nama || MADRASAH_INFO.kepala_madrasah,
+    tanggal_raport_hijri: raw.tanggal_raport_hijri || getSemesterPeriodConfig(tahunAjaran, semester).tanggal_raport_hijri,
+    tanggal_raport_masehi: raw.tanggal_raport_masehi || getSemesterPeriodConfig(tahunAjaran, semester).tanggal_raport_masehi,
+    keputusan_kenaikan: raw.keputusan_kenaikan ?? (semester === 'Genap' ? { status: '', kelas_tujuan: '' } : null),
+    status: raw.status || 'Draft',
+    catatan_wali_kelas: raw.catatan_wali_kelas || aiRev.catatan_wali_kelas,
+    input_source: inputSource,
+    is_historical: isHistorical,
+    preserve_manual_summary: preserveManualSummary,
+    manual_peringkat: manualPeringkat,
+    ocr_model_used: ocrModelUsed,
+    created_at: raw.created_at || new Date().toISOString(),
+    updated_at: raw.updated_at || new Date().toISOString()
+  };
+}
 
 // ==========================================
 // 1. LOCAL STORAGE HELPERS (PER-PERIODE + LRU EVICTION UNTUK SKALABILITAS)
@@ -390,9 +547,10 @@ export async function generateRaportAiAnalysis({
   const sortedNilai = [...nilaiItems].sort((a, b) => b.nilai_angka - a.nilai_angka);
   const mapelUnggulan = sortedNilai.slice(0, 3).map(m => `${m.nama_id} (${m.nilai_angka})`).join(', ');
   const mapelPerluBimbingan = sortedNilai.slice(-2).map(m => `${m.nama_id} (${m.nilai_angka})`).join(', ');
-  const rataRata = nilaiItems.length > 0 
-    ? (nilaiItems.reduce((acc, curr) => acc + curr.nilai_angka, 0) / nilaiItems.length).toFixed(1)
-    : '80.0';
+  const rataRataNum = nilaiItems.length > 0
+    ? roundRataRata(nilaiItems.reduce((acc, curr) => acc + curr.nilai_angka, 0) / nilaiItems.length)
+    : 80;
+  const rataRata = formatRataRata(rataRataNum);
 
   if (hasAnyGeminiApiKey()) {
     try {
@@ -448,7 +606,7 @@ KEMBALIKAN HANYA OBJEK JSON SAJA TANPA TEKS LAIN.`;
   // ==========================================
   // FALLBACK CERDAS (DINAMIS DAN SANGAT DETAIL)
   // ==========================================
-  const isHighAchiever = Number(rataRata) >= 85;
+  const isHighAchiever = rataRataNum >= 85;
   const isGoodAttendance = kbmSummary.persentase >= 90;
   const isDisciplined = pondokSummary.total_pelanggaran <= 2;
 
@@ -491,7 +649,7 @@ export async function createRaportRecordForSantri(
   santri: Santri,
   tahunAjaran = '2026/2027',
   semester: SemesterType = 'Ganjil',
-  waliKelasNama = 'Ustadz Ahmad Sirojudin Abbas, S.E., M.Pd.'
+  waliKelasNama?: string
 ): Promise<RaportSemesterRecord> {
   const id = `raport_${santri.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
 
@@ -512,6 +670,12 @@ export async function createRaportRecordForSantri(
   }
 
   const kelas = santri.kelas || 'Kelas 7 PUTRA';
+  const assignedWaliKelas = waliKelasNama || (await resolveWaliKelasForClass(kelas));
+  const effectiveWaliKelasNama = resolveEffectiveWaliKelasName(
+    waliKelasNama,
+    assignedWaliKelas,
+    LEGACY_DEFAULT_WALI_KELAS
+  );
   const formattedName = formatSantriName(santri.nama_lengkap);
   const periodCfg = getSemesterPeriodConfig(tahunAjaran, semester);
   const localNilaiMap = getLocalNilaiRecords();
@@ -542,7 +706,7 @@ export async function createRaportRecordForSantri(
       }));
 
   const total_nilai = nilai_items.reduce((sum, item) => sum + item.nilai_angka, 0);
-  const rata_rata = Number((total_nilai / (nilai_items.length || 1)).toFixed(1));
+  const rata_rata = roundRataRata(total_nilai / (nilai_items.length || 1));
 
   const kbm_summary = await fetchSantriKbmSummary(santri.id, kelas, tahunAjaran, semester);
   const pondok_summary = await fetchSantriPondokSummary(santri.id, tahunAjaran, semester);
@@ -582,8 +746,8 @@ export async function createRaportRecordForSantri(
     kbm_summary,
     pondok_summary,
     ai_review,
-    wali_kelas_nama: waliKelasNama,
-    wali_kelas_nip: '19840212 201201 1 003',
+    wali_kelas_nama: effectiveWaliKelasNama,
+    wali_kelas_nip: '',
     kepala_madrasah_nama: MADRASAH_INFO.kepala_madrasah,
     tanggal_raport_hijri: periodCfg.tanggal_raport_hijri,
     tanggal_raport_masehi: periodCfg.tanggal_raport_masehi,
@@ -600,21 +764,166 @@ export async function createRaportRecordForSantri(
 }
 
 async function upsertRaportSafeToSupabase(record: RaportSemesterRecord): Promise<void> {
+  const aiReviewPayload: AiReviewSection = {
+    ...(record.ai_review || {
+      analisa_akademik: '',
+      evaluasi_kedisiplinan: '',
+      masukan_santri: '',
+      saran_orangtua: '',
+      catatan_wali_kelas: '',
+      status_tinjauan: 'Draft'
+    }),
+    input_source: record.input_source || record.ai_review?.input_source || 'sistem',
+    is_historical: Boolean(record.is_historical ?? record.ai_review?.is_historical ?? false),
+    preserve_manual_summary: Boolean(record.preserve_manual_summary ?? record.ai_review?.preserve_manual_summary ?? false),
+    manual_peringkat: Boolean(record.manual_peringkat ?? record.ai_review?.manual_peringkat ?? false),
+    ...(record.ocr_model_used || record.ai_review?.ocr_model_used
+      ? { ocr_model_used: record.ocr_model_used || record.ai_review?.ocr_model_used }
+      : {})
+  };
+
+  // Whitelist ketat kolom tabel public.raport_semester agar tidak ditolak PostgREST (PGRST204)
+  const baseDbRow = {
+    id: record.id,
+    santri_id: record.santri_id,
+    tahun_ajaran: record.tahun_ajaran,
+    semester: record.semester,
+    kelas: record.kelas,
+    nama_lengkap: formatSantriName(record.nama_lengkap),
+    nis: record.nis ?? null,
+    nisn: record.nisn ?? null,
+    asrama: record.asrama ?? null,
+    nilai_items: record.nilai_items || [],
+    total_nilai: Number(record.total_nilai) || 0,
+    rata_rata: Number(record.rata_rata) || 0,
+    peringkat: Number(record.peringkat) || 0,
+    total_santri_kelas: Number(record.total_santri_kelas) || 0,
+    kbm_summary: record.kbm_summary || {},
+    pondok_summary: record.pondok_summary || {},
+    ai_review: aiReviewPayload,
+    wali_kelas_nama: record.wali_kelas_nama || null,
+    wali_kelas_nip: record.wali_kelas_nip || null,
+    kepala_madrasah_nama: record.kepala_madrasah_nama || MADRASAH_INFO.kepala_madrasah,
+    tanggal_raport_hijri: record.tanggal_raport_hijri || null,
+    tanggal_raport_masehi: record.tanggal_raport_masehi || null,
+    status: record.status || 'Draft',
+    created_at: record.created_at || new Date().toISOString(),
+    updated_at: record.updated_at || new Date().toISOString()
+  };
+
+  const extendedDbRow = {
+    ...baseDbRow,
+    nama_arab: record.nama_arab ?? null,
+    nama_arab_verified: Boolean(record.nama_arab_verified),
+    keputusan_kenaikan: record.keputusan_kenaikan ?? null,
+    kode_unik: record.kode_unik ?? null
+  };
+
   try {
-    const { error } = await supabase.from('raport_semester').upsert([record]);
+    const { error } = await supabase.from('raport_semester').upsert([extendedDbRow]);
     if (error) {
-      // Fallback jika kolom baru (nama_arab / keputusan_kenaikan / kode_unik) belum ditambahkan di tabel remote
-      const {
-        nama_arab: _na,
-        nama_arab_verified: _nav,
-        keputusan_kenaikan: _kk,
-        kode_unik: _ku,
-        ...baseRecord
-      } = record as any;
-      await supabase.from('raport_semester').upsert([baseRecord]);
+      // Fallback jika kolom ekstensi (nama_arab / keputusan_kenaikan / kode_unik) belum ditambahkan di tabel remote
+      const { error: fallbackErr } = await supabase.from('raport_semester').upsert([baseDbRow]);
+      if (fallbackErr) {
+        console.warn('Sync supabase raport gagal:', fallbackErr.message);
+      }
     }
   } catch (err) {
     console.warn('Sync supabase gagal, tersimpan di lokal:', err);
+  }
+}
+
+export async function getRaportRecordByKey(
+  santriId: string,
+  tahunAjaran: string,
+  semester: SemesterType
+): Promise<RaportSemesterRecord | null> {
+  const id = `raport_${santriId}_${tahunAjaran.replace('/', '_')}_${semester}`;
+  const localMap = getLocalRaportRecords(tahunAjaran, semester);
+  const localRec = localMap[id] ? hydrateRaportRecord(localMap[id]) : null;
+
+  try {
+    const { data, error } = await supabase
+      .from('raport_semester')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+    if (!error && data) {
+      const remoteRec = hydrateRaportRecord(data as Partial<RaportSemesterRecord>);
+      if (!localRec) {
+        saveLocalRaportRecord(remoteRec);
+        return remoteRec;
+      }
+      const rTime = new Date(remoteRec.updated_at || 0).getTime();
+      const lTime = new Date(localRec.updated_at || 0).getTime();
+      const merged = lTime >= rTime ? hydrateRaportRecord({ ...remoteRec, ...localRec }) : hydrateRaportRecord({ ...localRec, ...remoteRec });
+      saveLocalRaportRecord(merged);
+      return merged;
+    }
+  } catch (e) {
+    console.warn('Gagal memeriksa raport by key dari Supabase:', e);
+  }
+
+  return localRec;
+}
+
+export async function deleteRaportRecord(
+  id: string,
+  tahunAjaran?: string,
+  semester?: SemesterType
+): Promise<void> {
+  // Hapus dari localStorage
+  try {
+    const keysToCheck =
+      tahunAjaran && semester
+        ? [buildPeriodKey(tahunAjaran, semester)]
+        : getPeriodLruList();
+    keysToCheck.forEach(periodKey => {
+      const raw = localStorage.getItem(periodKey);
+      if (!raw) return;
+      const map = JSON.parse(raw) as Record<string, RaportSemesterRecord>;
+      if (map[id]) {
+        delete map[id];
+        localStorage.setItem(periodKey, JSON.stringify(map));
+      }
+    });
+  } catch {
+    // abaikan
+  }
+
+  // Hapus dari Supabase
+  try {
+    await supabase.from('raport_semester').delete().eq('id', id);
+  } catch (e) {
+    console.warn('Gagal menghapus raport dari Supabase:', e);
+  }
+}
+
+export async function fetchAllSantriForRaportPicker(): Promise<Santri[]> {
+  try {
+    const allRows: Santri[] = [];
+    const PAGE = 1000;
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase
+        .from('santri')
+        .select('*')
+        .order('nama_lengkap', { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) {
+        console.error('Gagal memuat daftar santri dari Supabase:', error.message);
+        break;
+      }
+      if (!data || data.length === 0) break;
+      const activeOnly = (data as Santri[]).filter(s => isSantriStatusActive(s.status));
+      allRows.push(...activeOnly);
+      if (data.length < PAGE) break;
+      from += PAGE;
+    }
+    return allRows;
+  } catch (e) {
+    console.warn('Gagal memuat daftar seluruh santri untuk pilihan raport:', e);
+    return [];
   }
 }
 
@@ -626,14 +935,86 @@ export async function getRaportListByClass(
   semester: SemesterType,
   kelas: string
 ): Promise<RaportSemesterRecord[]> {
-  // 0. Sinkronkan konfigurasi penanggalan & periode semester dari admin
-  const periodCfg = await syncSemesterConfigFromRemote(tahunAjaran, semester);
+  // 0. Sinkronkan konfigurasi penanggalan & periode semester dari admin + penetapan Wali Kelas
+  const [periodCfg, assignedWaliKelas] = await Promise.all([
+    syncSemesterConfigFromRemote(tahunAjaran, semester),
+    resolveWaliKelasForClass(kelas)
+  ]);
+  const isPastPeriod = isPastAcademicPeriod(tahunAjaran, semester);
 
+  // 1. Ambil arsip raport yang memang tersimpan untuk (tahunAjaran, semester, kelas)
+  const remoteMap: Record<string, RaportSemesterRecord> = {};
+  try {
+    const { data: classRaports, error: classErr } = await supabase
+      .from('raport_semester')
+      .select('*')
+      .eq('tahun_ajaran', tahunAjaran)
+      .eq('semester', semester)
+      .eq('kelas', kelas);
+
+    if (!classErr && classRaports) {
+      classRaports.forEach((r: Partial<RaportSemesterRecord>) => {
+        const hydrated = hydrateRaportRecord(r);
+        remoteMap[hydrated.id] = hydrated;
+      });
+    }
+  } catch (e) {
+    console.warn('Gagal memuat raport kelas dari supabase:', e);
+  }
+
+  const localMap = getLocalRaportRecords(tahunAjaran, semester);
+
+  // MODE ARSIP SEMESTER LAMPAU:
+  // Jangan membuat raport draft palsu untuk santri aktif tahun sekarang!
+  // Tampilkan seluruh raport tersimpan (manual / OCR / arsip lama) pada periode & kelas tersebut.
+  if (isPastPeriod) {
+    const mergedIds = new Set<string>();
+    Object.keys(remoteMap).forEach(id => mergedIds.add(id));
+    Object.values(localMap).forEach(rec => {
+      if (rec.tahun_ajaran === tahunAjaran && rec.semester === semester && rec.kelas === kelas) {
+        mergedIds.add(rec.id);
+      }
+    });
+
+    const pastResults: RaportSemesterRecord[] = [];
+    mergedIds.forEach(id => {
+      const remoteRec = remoteMap[id];
+      const localRec = localMap[id] ? hydrateRaportRecord(localMap[id]) : undefined;
+      let rec: RaportSemesterRecord | undefined;
+      if (remoteRec && localRec) {
+        const rTime = new Date(remoteRec.updated_at || 0).getTime();
+        const lTime = new Date(localRec.updated_at || 0).getTime();
+        rec = lTime >= rTime ? hydrateRaportRecord({ ...remoteRec, ...localRec }) : hydrateRaportRecord({ ...localRec, ...remoteRec });
+      } else {
+        rec = remoteRec || localRec;
+      }
+      if (rec) {
+        saveLocalRaportRecord(rec);
+        pastResults.push(rec);
+      }
+    });
+
+    pastResults.sort((a, b) => {
+      if (a.peringkat > 0 && b.peringkat > 0 && a.peringkat !== b.peringkat) {
+        return a.peringkat - b.peringkat;
+      }
+      return (b.rata_rata || 0) - (a.rata_rata || 0);
+    });
+
+    // Isi peringkat otomatis hanya bagi yang peringkatnya masih 0
+    pastResults.forEach((rec, idx) => {
+      if (!rec.peringkat || rec.peringkat <= 0) rec.peringkat = idx + 1;
+      if (!rec.total_santri_kelas || rec.total_santri_kelas <= 0) rec.total_santri_kelas = pastResults.length;
+    });
+
+    return pastResults;
+  }
+
+  // MODE SEMESTER BERJALAN / MENDATANG:
   // 1. Ambil SELURUH santri aktif pada kelas bersangkutan (kelas, label/asrama, bayar tag, split, gender)
   const santriList = await fetchActiveStudentsByClass(kelas);
 
-  // 2. Ambil data remote raport SCOPED hanya untuk santri kelas bersangkutan (skalabel untuk ribuan raport lintas tahun)
-  const remoteMap: Record<string, RaportSemesterRecord> = {};
+  // 2. Ambil juga data remote raport SCOPED untuk santri kelas bersangkutan (skalabel untuk ribuan raport lintas tahun)
   const santriIds = santriList.map(s => s.id).filter(Boolean);
   try {
     const CHUNK_SIZE = 150;
@@ -647,8 +1028,9 @@ export async function getRaportListByClass(
         .in('santri_id', chunk);
 
       if (!remoteErr && remoteRaports) {
-        remoteRaports.forEach((r: RaportSemesterRecord) => {
-          remoteMap[r.id] = r;
+        remoteRaports.forEach((r: Partial<RaportSemesterRecord>) => {
+          const hydrated = hydrateRaportRecord(r);
+          remoteMap[hydrated.id] = hydrated;
         });
       }
     }
@@ -656,8 +1038,6 @@ export async function getRaportListByClass(
     console.warn('Gagal memuat raport remote dari supabase:', e);
   }
 
-  // 3. Ambil raport records yang sudah ada (khusus periode aktif agar hemat memori)
-  const localMap = getLocalRaportRecords(tahunAjaran, semester);
   const jadwalSubjects = getDistinctSubjectsByClass(kelas, tahunAjaran, semester);
   const localNilaiMap = getLocalNilaiRecords();
   const results: RaportSemesterRecord[] = [];
@@ -821,10 +1201,19 @@ export async function getRaportListByClass(
     }
 
     if (!rec) {
-      // Buat baru dengan kelas target resmi
-      rec = await createRaportRecordForSantri({ ...s, kelas }, tahunAjaran, semester);
+      // Buat baru dengan kelas target resmi & nama Wali Kelas yang sudah ditetapkan
+      rec = await createRaportRecordForSantri({ ...s, kelas }, tahunAjaran, semester, assignedWaliKelas || undefined);
     } else {
-      // Pastikan kelas, nama, penanggalan raport admin, dan nama Arab selalu mutakhir
+      rec = hydrateRaportRecord(rec);
+      const isManualOrOcr = Boolean(
+        rec.preserve_manual_summary ||
+          rec.is_historical ||
+          rec.input_source === 'ocr' ||
+          rec.input_source === 'manual'
+      );
+
+      // Pastikan kelas, nama, penanggalan raport admin, Wali Kelas yang ditetapkan, dan nama Arab selalu mutakhir
+      // (pertahankan tanggal raport & wali kelas khusus bila diinput lewat OCR/manual)
       rec = {
         ...rec,
         kelas,
@@ -833,26 +1222,38 @@ export async function getRaportListByClass(
         nisn: s.nisn || rec.nisn || null,
         asrama: s.asrama || rec.asrama || null,
         kode_unik: s.kode_unik || rec.kode_unik || null,
-        semester_ar: semester === 'Ganjil' ? 'الفَصْلُ الدِّرَاسِيُّ الأَوَّلُ' : 'الفَصْلُ الدِّرَاسِيُّ الثَّانِي',
-        tanggal_raport_masehi: periodCfg.tanggal_raport_masehi,
-        tanggal_raport_hijri: periodCfg.tanggal_raport_hijri
+        semester_ar: buildSemesterAr(semester),
+        wali_kelas_nama: resolveEffectiveWaliKelasName(
+          rec.wali_kelas_nama,
+          assignedWaliKelas,
+          LEGACY_DEFAULT_WALI_KELAS
+        ),
+        wali_kelas_nip: '',
+        tanggal_raport_masehi: isManualOrOcr && rec.tanggal_raport_masehi ? rec.tanggal_raport_masehi : periodCfg.tanggal_raport_masehi,
+        tanggal_raport_hijri: isManualOrOcr && rec.tanggal_raport_hijri ? rec.tanggal_raport_hijri : periodCfg.tanggal_raport_hijri
       };
 
       const arabicEntry = getSantriArabicName(s.id, rec.nama_lengkap);
-      if (s.nama_arab && s.nama_arab.trim()) {
+      if (s.nama_arab && s.nama_arab.trim() && !rec.nama_arab_verified) {
         rec.nama_arab = s.nama_arab.trim();
         rec.nama_arab_verified = true;
-      } else if (arabicEntry.verified || !rec.nama_arab) {
+      } else if (!rec.nama_arab) {
         rec.nama_arab = arabicEntry.nama_arab;
         rec.nama_arab_verified = arabicEntry.verified;
       }
 
-      // Perbarui summary KBM & Takziran dari hasil batch prefetch (tanpa N+1 query)
-      rec.kbm_summary = computeKbmSummary(s.id);
-      rec.pondok_summary = computePondokSummary(s.id);
+      // Perbarui summary KBM & Takziran dari hasil batch prefetch (tanpa menimpa input manual/OCR)
+      const liveKbm = computeKbmSummary(s.id);
+      const livePondok = computePondokSummary(s.id);
+      if (!isManualOrOcr || (rec.kbm_summary?.total_jam_wajib === 0 && liveKbm.total_jam_wajib > 0)) {
+        rec.kbm_summary = liveKbm;
+      }
+      if (!isManualOrOcr || (rec.pondok_summary?.total_pelanggaran === 0 && livePondok.total_pelanggaran > 0 && !rec.pondok_summary?.catatan_takziran)) {
+        rec.pondok_summary = livePondok;
+      }
 
-      // Pastikan HANYA mata pelajaran yang ada di jadwal kelas yang muncul di raport + terjemahan Arab lengkap
-      if (jadwalSubjects.length > 0) {
+      // Untuk raport yang diinput lewat OCR atau Manual, JANGAN hapus mapel kustom/hasil scan
+      if (!isManualOrOcr && jadwalSubjects.length > 0) {
         const scheduleMapelNames = new Set(jadwalSubjects.map(j => j.nama_mapel.toLowerCase()));
         
         const filteredItems = (rec.nilai_items || [])
@@ -895,23 +1296,71 @@ export async function getRaportListByClass(
 
         rec.nilai_items = filteredItems;
         rec.total_nilai = filteredItems.reduce((acc, curr) => acc + curr.nilai_angka, 0);
-        rec.rata_rata = Number((rec.total_nilai / (filteredItems.length || 1)).toFixed(1));
+        rec.rata_rata = roundRataRata(rec.total_nilai / (filteredItems.length || 1));
       } else {
         rec.nilai_items = (rec.nilai_items || []).map(item => ({
           ...item,
           nama_ar: getArabicSubjectName(item.nama_id, item.nama_ar)
         }));
+        rec.total_nilai = rec.nilai_items.reduce((acc, curr) => acc + curr.nilai_angka, 0);
+        rec.rata_rata = rec.nilai_items.length > 0 ? roundRataRata(rec.total_nilai / rec.nilai_items.length) : 0;
       }
     }
     results.push(rec);
   }
 
-  // 4. Hitung peringkat (ranking) berdasarkan rata-rata nilai
-  results.sort((a, b) => b.rata_rata - a.rata_rata);
-  results.forEach((rec, idx) => {
-    rec.peringkat = idx + 1;
-    rec.total_santri_kelas = results.length;
+  // Sertakan juga raport tersimpan untuk kelas & periode ini yang santrinya mungkin sudah berpindah kelas / tidak ada di santriList aktif
+  const seenSantriIds = new Set(results.map(r => r.santri_id));
+  Object.values(remoteMap).forEach(r => {
+    if (r.kelas === kelas && !seenSantriIds.has(r.santri_id)) {
+      results.push(hydrateRaportRecord(r));
+      seenSantriIds.add(r.santri_id);
+    }
+  });
+  Object.values(localMap).forEach(r => {
+    if (r.tahun_ajaran === tahunAjaran && r.semester === semester && r.kelas === kelas && !seenSantriIds.has(r.santri_id)) {
+      results.push(hydrateRaportRecord(r));
+      seenSantriIds.add(r.santri_id);
+    }
+  });
+
+  // 4. Hitung peringkat otomatis dengan MENGHORMATI peringkat manual yang diedit Wali Kelas/Admin
+  const claimedManualRanks = new Set<number>();
+  results.forEach(rec => {
+    if (rec.manual_peringkat && rec.peringkat > 0) {
+      claimedManualRanks.add(rec.peringkat);
+    }
+  });
+
+  // Urutkan sementara berdasarkan rata-rata untuk memberi peringkat otomatis pada santri non-manual
+  const autoRanked = results
+    .filter(rec => !(rec.manual_peringkat && rec.peringkat > 0))
+    .sort((a, b) => (b.rata_rata || 0) - (a.rata_rata || 0));
+
+  let nextAutoRank = 1;
+  autoRanked.forEach(rec => {
+    while (claimedManualRanks.has(nextAutoRank)) {
+      nextAutoRank++;
+    }
+    rec.peringkat = nextAutoRank;
+    nextAutoRank++;
+  });
+
+  // Tetapkan total santri kelas (pertahankan total manual jika lebih besar dari jumlah baris saat ini)
+  results.forEach(rec => {
+    const keepCustomTotal = Boolean(rec.preserve_manual_summary && rec.total_santri_kelas > results.length);
+    if (!keepCustomTotal) {
+      rec.total_santri_kelas = results.length;
+    }
     saveLocalRaportRecord(rec);
+  });
+
+  // Urutkan tampilan akhir berdasarkan peringkat naik (1, 2, 3...), lalu rata-rata turun
+  results.sort((a, b) => {
+    const rA = a.peringkat > 0 ? a.peringkat : 9999;
+    const rB = b.peringkat > 0 ? b.peringkat : 9999;
+    if (rA !== rB) return rA - rB;
+    return (b.rata_rata || 0) - (a.rata_rata || 0);
   });
 
   return results;
@@ -921,26 +1370,36 @@ export async function getRaportListByClass(
 // 7. SIMPAN PERUBAHAN RAPORT (NILAI / REVIEW WALI KELAS)
 // ==========================================
 export async function updateRaportRecord(record: RaportSemesterRecord): Promise<void> {
-  // Hitung ulang total dan rata-rata
-  const total = record.nilai_items.reduce((acc, curr) => acc + curr.nilai_angka, 0);
-  const rata = Number((total / (record.nilai_items.length || 1)).toFixed(1));
+  // Normalisasi dan hitung ulang total & rata-rata
+  const normalized = hydrateRaportRecord(record);
+  const total = normalized.nilai_items.reduce((acc, curr) => acc + (Number(curr.nilai_angka) || 0), 0);
+  const rata = normalized.nilai_items.length > 0 ? roundRataRata(total / normalized.nilai_items.length) : 0;
 
-  record.total_nilai = total;
-  record.rata_rata = rata;
-  record.updated_at = new Date().toISOString();
+  normalized.nama_lengkap = formatSantriName(normalized.nama_lengkap);
+  normalized.total_nilai = total;
+  normalized.rata_rata = rata;
+  normalized.updated_at = new Date().toISOString();
+  normalized.ai_review = {
+    ...normalized.ai_review,
+    input_source: normalized.input_source || normalized.ai_review?.input_source || 'sistem',
+    is_historical: Boolean(normalized.is_historical ?? isPastAcademicPeriod(normalized.tahun_ajaran, normalized.semester)),
+    preserve_manual_summary: Boolean(normalized.preserve_manual_summary),
+    manual_peringkat: Boolean(normalized.manual_peringkat ?? normalized.ai_review?.manual_peringkat ?? false),
+    ...(normalized.ocr_model_used ? { ocr_model_used: normalized.ocr_model_used } : {})
+  };
 
-  if (record.nama_arab) {
-    saveSantriArabicName(record.santri_id, record.nama_arab, Boolean(record.nama_arab_verified), 'manual');
+  if (normalized.nama_arab) {
+    saveSantriArabicName(normalized.santri_id, normalized.nama_arab, Boolean(normalized.nama_arab_verified), 'manual');
     // Sinkronkan juga ke kolom santri.nama_arab di Buku Induk bila tersedia
     try {
-      await supabase.from('santri').update({ nama_arab: record.nama_arab.trim() }).eq('id', record.santri_id);
+      await supabase.from('santri').update({ nama_arab: normalized.nama_arab.trim() }).eq('id', normalized.santri_id);
     } catch {
       // abaikan jika kolom belum dimigrasi
     }
   }
 
-  saveLocalRaportRecord(record);
-  await upsertRaportSafeToSupabase(record);
+  saveLocalRaportRecord(normalized);
+  await upsertRaportSafeToSupabase(normalized);
 }
 
 // ==========================================
@@ -966,14 +1425,15 @@ export async function fetchSantriRaportHistory(santriId: string): Promise<Raport
       .order('tahun_ajaran', { ascending: false });
 
     if (!error && remoteRows) {
-      (remoteRows as RaportSemesterRecord[]).forEach(remote => {
+      (remoteRows as Partial<RaportSemesterRecord>[]).forEach(rawRemote => {
+        const remote = hydrateRaportRecord(rawRemote);
         const local = byId.get(remote.id);
         if (!local) {
           byId.set(remote.id, remote);
         } else {
           const rTime = new Date(remote.updated_at || 0).getTime();
           const lTime = new Date(local.updated_at || 0).getTime();
-          byId.set(remote.id, lTime >= rTime ? { ...remote, ...local } : { ...local, ...remote });
+          byId.set(remote.id, lTime >= rTime ? hydrateRaportRecord({ ...remote, ...local }) : hydrateRaportRecord({ ...local, ...remote }));
         }
       });
     }
@@ -994,10 +1454,12 @@ export async function fetchSantriRaportHistory(santriId: string): Promise<Raport
     // abaikan
   }
 
-  const list = Array.from(byId.values()).map(rec => ({
-    ...rec,
-    kode_unik: rec.kode_unik || santriKodeUnik || null
-  }));
+  const list = Array.from(byId.values()).map(rec =>
+    hydrateRaportRecord({
+      ...rec,
+      kode_unik: rec.kode_unik || santriKodeUnik || null
+    })
+  );
 
   // Urutkan terbaru lebih dulu: Tahun Ajaran DESC, lalu Genap sebelum Ganjil
   list.sort((a, b) => {
@@ -1012,20 +1474,14 @@ export async function fetchSantriRaportHistory(santriId: string): Promise<Raport
 
 /**
  * Menghasilkan daftar pilihan Tahun Ajaran secara dinamis dari standar sistem + arsip di DB/lokal
- * agar selalu siap untuk tahun-tahun berikutnya saat arsip raport bertambah.
+ * (termasuk tahun-tahun lampau agar siap untuk input & penelusuran arsip raport).
  */
 export async function getAvailableTahunAjaranOptions(): Promise<string[]> {
-  const yearSet = new Set<string>([
-    '2024/2025',
-    '2025/2026',
-    '2026/2027',
-    '2027/2028',
-    '2028/2029'
-  ]);
+  const yearSet = new Set<string>();
 
-  // Tambah tahun berjalan dan tahun depan secara otomatis berdasarkan kalender sistem
+  // Sediakan rentang luas: 7 tahun ke belakang s/d 2 tahun ke depan berdasarkan kalender sistem
   const nowYear = new Date().getFullYear();
-  for (let y = nowYear - 2; y <= nowYear + 2; y++) {
+  for (let y = nowYear - 7; y <= nowYear + 2; y++) {
     yearSet.add(`${y}/${y + 1}`);
   }
 

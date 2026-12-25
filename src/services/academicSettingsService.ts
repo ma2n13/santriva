@@ -117,7 +117,31 @@ export const DEFAULT_SUBJECT_ARABIC_DICT: Record<string, string> = {
   'seni budaya': 'الفُنُوْنُ وَالثَّقَافَةُ',
   'bahasa jawa': 'اللُّغَةُ الجَاوِيَّةُ',
   'tahfidz': 'تَحْفِيْظُ القُرْآنِ',
-  'tahfidzul qur\'an': 'تَحْفِيْظُ القُرْآنِ'
+  'tahfidzul qur\'an': 'تَحْفِيْظُ القُرْآنِ',
+  'muhawarah arabiyyah': 'المُحَاوَرَةُ العَرَبِيَّةُ',
+  'muhawarah': 'المُحَاوَرَةُ العَرَبِيَّةُ',
+  'muhawaroh': 'المُحَاوَرَةُ العَرَبِيَّةُ',
+  'tarikh': 'التَّارِيْخُ',
+  'mahfudzot': 'المَحْفُوْظَاتُ',
+  'hafalan al-qur\'an': 'حِفْظُ القُرْآنِ',
+  'hafalan mutun': 'حِفْظُ المَتُوْنِ',
+  'al qur\'an': 'القُرْآنُ الكَرِيْمُ',
+  'al-i\'rob': 'الإِعْرَابُ',
+  'qowaidul i\'rob': 'قَوَاعِدُ الإِعْرَابِ',
+  'qowaidul fiqih': 'القَوَاعِدُ الفِقْهِيَّةُ',
+  'qowaid': 'القَوَاعِدُ الفِقْهِيَّةُ',
+  'fiqh siroh': 'فِقْهُ السِّيْرَةِ النَّبَوِيَّةِ',
+  'mafahim': 'المَفَاهِيْمُ',
+  'aridh': 'عِلْمُ العَرُوْضِ',
+  'maani': 'البَلَاغَةُ (عِلْمُ المَعَانِي)',
+  'ma\'ani': 'البَلَاغَةُ (عِلْمُ المَعَانِي)',
+  'bayan': 'البَلَاغَةُ (عِلْمُ البَيَانِ)',
+  'badi\'': 'البَلَاغَةُ (عِلْمُ البَدِيْعِ)',
+  'imla\'/ pegon': 'الكِتَابَةُ وَالإِمْلَاءُ',
+  'imla/pegon': 'الكِتَابَةُ وَالإِمْلَاءُ',
+  'awamil': 'العَوَامِلُ',
+  'risalah mahidh': 'رِسَالَةُ المَحِيْضِ',
+  'qiroah sab\'ah': 'القِرَاءَاتُ السَّبْعُ'
 };
 
 export function getMapelArabicOverrides(): Record<string, string> {
@@ -280,6 +304,8 @@ export function getSemesterConfigKey(tahunAjaran: string, semester: SemesterType
   return `${tahunAjaran}_${semester}`;
 }
 
+export const DEFAULT_STANDARD_KKM = 40;
+
 export function getDefaultSemesterConfig(tahunAjaran: string, semester: SemesterType): SemesterPeriodConfig {
   const startYear = parseInt((tahunAjaran || '2026/2027').split('/')[0], 10) || 2026;
   const endYear = parseInt((tahunAjaran || '2026/2027').split('/')[1], 10) || startYear + 1;
@@ -296,7 +322,7 @@ export function getDefaultSemesterConfig(tahunAjaran: string, semester: Semester
       tanggal_raport_hijri: formatHijriDateForRaport(raportIso, 'جفارا'),
       kota_id: 'Jepara',
       kota_ar: 'جفارا',
-      kkm_default: 70,
+      kkm_default: DEFAULT_STANDARD_KKM,
       kkm_per_mapel: {}
     };
   }
@@ -312,14 +338,14 @@ export function getDefaultSemesterConfig(tahunAjaran: string, semester: Semester
     tanggal_raport_hijri: formatHijriDateForRaport(raportIso, 'جفارا'),
     kota_id: 'Jepara',
     kota_ar: 'جفارا',
-    kkm_default: 70,
+    kkm_default: DEFAULT_STANDARD_KKM,
     kkm_per_mapel: {}
   };
 }
 
 /**
  * Mengambil SATU nilai KKM tunggal yang berlaku untuk seluruh mata pelajaran
- * (ditentukan oleh Admin atau Waka Kurikulum).
+ * (standar 40 kecuali diubah oleh Admin atau Waka Kurikulum).
  */
 export function getActiveKkm(
   _mapelName?: string | null,
@@ -327,7 +353,7 @@ export function getActiveKkm(
   semester: SemesterType = 'Ganjil'
 ): number {
   const cfg = getSemesterPeriodConfig(tahunAjaran, semester);
-  return typeof cfg.kkm_default === 'number' && !isNaN(cfg.kkm_default) ? cfg.kkm_default : 70;
+  return typeof cfg.kkm_default === 'number' && !isNaN(cfg.kkm_default) ? cfg.kkm_default : DEFAULT_STANDARD_KKM;
 }
 
 export async function saveKkmSettings(
@@ -936,7 +962,7 @@ export function getNextClassSuggestion(kelas: string): {
   const isPutri = lower.includes('putri') || lower.includes('b');
   const genderSuffix = isPutri ? 'PUTRI' : 'PUTRA';
 
-  let level = 7;
+  let level: number;
   if (lower.includes('12') || /\bxii\b/.test(lower)) level = 12;
   else if (lower.includes('11') || /\bxi\b/.test(lower)) level = 11;
   else if (lower.includes('10') || /\bx\b/.test(lower)) level = 10;

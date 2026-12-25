@@ -1,36 +1,23 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { bayarSupabase } from '../lib/bayarSupabase';
 import type { Santri } from '../types';
-import Papa from 'papaparse';
-import * as XLSX from 'xlsx';
-import { 
-  Search, Users, User, Plus, UserPlus, X, Save, Upload, FileText, FileSpreadsheet, Download, RotateCcw,
-  ChevronUp, ChevronDown, CheckCircle, AlertCircle, RefreshCw, AlertTriangle,
-  Trash2, Edit, CheckSquare, Clock, Link as LinkIcon, Bell, CopyCheck,
-  ChevronLeft, ChevronRight, Globe2, Lock, MessageCircle, Tags,
-  GraduationCap, MapPin, Check, Sparkles, GitMerge, History
+import {
+  Search, Users, User, Plus, UserPlus, X, Save, Upload, FileSpreadsheet,
+  ChevronUp, ChevronDown, CheckCircle, AlertCircle, RefreshCw,
+  Trash2, Edit, CheckSquare, Bell, CopyCheck,
+  ChevronLeft, ChevronRight, Tags, GitMerge, History
 } from 'lucide-react';
 import { formatSantriName } from '../utils/nameFormat';
 import { generateKodeUnik } from '../utils/kodeUnik';
-import DuplicateReviewModal from './DuplicateReviewModal';
-import SantriDetailView from './SantriDetailView';
-import SantriMergeModal from './SantriMergeModal';
 import { IconButton, IconButtonLink } from './common/IconButton';
-import { IndoDateInput, IndoDateTimeInput } from './common/IndoDateInput';
-import LabelManagementModal from './common/LabelManagementModal';
-import { SimpleRichTextEditor } from './common/SimpleRichTextEditor';
-import { parseDualCatatanPayload, serializeDualCatatanPayload } from '../utils/catatanFormat';
-import { formatDateDisplayID } from '../utils/dateFormat';
+import { parseDualCatatanPayload } from '../utils/catatanFormat';
 import { formatSantriStatus, isSantriStatusActive } from '../utils/statusFormat';
-import { syncSingleSantriToBayar, parseTagToKelasAndAsrama } from '../services/santriSyncService';
+import { syncSingleSantriToBayar } from '../services/santriSyncService';
 import { formatSingleTagLabel } from '../services/labelService';
-import SantriWhatsAppModal from './SantriWhatsAppModal';
-import { SantriRaportArchiveModal } from './raport/SantriRaportArchiveModal';
 import { formatPhoneNumber } from '../utils/phoneFormat';
 import { formatFriendlyError } from '../utils/security';
-import { useModalA11y } from '../hooks/useModalA11y';
 import {
   buildBukuIndukExportRecommendation,
   exportBukuIndukToExcel,
@@ -40,1051 +27,44 @@ import {
 import {
   getAllSantriArabicNames,
   saveSantriArabicName,
-  fallbackTransliterateNameToArabic
 } from '../services/academicSettingsService';
-
-// =========================================================================
-// CUSTOM HOOK: Debounce (Menghilangkan Lag Saat Mengetik Pencarian)
-// =========================================================================
-function useDebounce<T>(value: T, delay: number): T {
-  const [debouncedValue, setDebouncedValue] = useState<T>(value);
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedValue(value);
-    }, delay);
-    return () => {
-      clearTimeout(handler);
-    };
-  }, [value, delay]);
-  return debouncedValue;
-}
-
-// =========================================================================
-// HELPER FUNCTIONS
-// =========================================================================
-const getCurrentDateTimeLocal = () => {
-  const now = new Date();
-  now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
-  return now.toISOString().slice(0, 16);
-};
-
-const getSafeDatetimeLocal = (val: string | undefined | null) => {
-  if (!val) return '';
-  if (val.length === 10) return `${val}T00:00`; 
-  if (val.includes('T')) return val.substring(0, 16); 
-  return val;
-};
-
-const formatDateDisplay = (val: string | null | undefined) => formatDateDisplayID(val, '-');
-
-const parseDateForSort = (dateStr: any) => {
-  if (!dateStr) return '';
-  const str = String(dateStr).trim();
-  if (str.includes('/')) {
-    const parts = str.split(/[ /:-]/);
-    if (parts.length >= 3 && parts[0].length <= 2 && parts[2].length === 4) {
-      return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-    }
-  }
-  return str;
-};
-
-const initialFormState: Partial<Santri> & { catatan?: string } = {
-  nama_lengkap: '', nis: '', nisn: '', nik: '',
-  jenis_kelamin: 'Laki-laki', tempat_lahir: '', tanggal_lahir: '', no_hp_santri: '',
-  kelas: '', asrama: '', status: 'Aktif',
-  tanggal_masuk: getCurrentDateTimeLocal(),
-  tahun_masuk: '', 
-  tahun_keluar: '', alamat_jalan: '', desa_kelurahan: '', kecamatan: '',
-  kabupaten_kota: '', provinsi: '', kode_pos: '', nama_ayah: '',
-  pekerjaan_ayah: '', nama_ibu: '', pekerjaan_ibu: '', nama_wali: '', no_hp_wali: '',
-  catatan: ''
-};
-
-const API_WILAYAH = 'https://www.emsifa.com/api-wilayah-indonesia/api';
-
-const CUSTOM_CLASS_ORDER = [
-  "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
-  "Kelas 8", "Kelas 8 PUTRA", "Kelas 8 PUTRI",
-  "Kelas 9", "Kelas 9 PUTRA", "Kelas 9 PUTRI",
-  "Kelas 10", "Kelas 10 PUTRA", "Kelas 10 PUTRI",
-  "Kelas 11", "Kelas 11 PUTRA", "Kelas 11 PUTRI",
-  "Kelas 12", "Kelas 12 PUTRA", "Kelas 12 PUTRI"
-];
-
-function sortSystemTags(arr: string[]): string[] {
-  return [...arr].sort((a, b) => {
-    const indexA = CUSTOM_CLASS_ORDER.indexOf(a);
-    const indexB = CUSTOM_CLASS_ORDER.indexOf(b);
-    if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-    if (indexA !== -1) return -1;
-    if (indexB !== -1) return 1;
-    return a.localeCompare(b, 'id');
-  });
-}
-
-function parseTagString(tagStr?: string | null): string[] {
-  if (!tagStr) return [];
-  return tagStr.split(',').map(t => formatSingleTagLabel(t)).filter(Boolean);
-}
-
-// =========================================================================
-// 1. KOMPONEN FORM (TAMPILAN RAPI, CANTIK, & TERSTRUKTUR DENGAN KARTU)
-// =========================================================================
-const FormFields = ({ 
-  dataTarget, 
-  onChange, 
-  onRegionChange,
-  availableTags = [],
-  onTagsUpdated
-}: { 
-  dataTarget: Partial<Santri> & { catatan?: string }, 
-  onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => void, 
-  onRegionChange: (updates: Partial<Santri>) => void,
-  availableTags?: string[],
-  onTagsUpdated?: (newTag: string) => void
-}) => {
-  const [provinces, setProvinces] = useState<any[]>([]);
-  const [regencies, setRegencies] = useState<any[]>([]);
-  const [districts, setDistricts] = useState<any[]>([]);
-  const [villages, setVillages] = useState<any[]>([]);
-
-  const [provId, setProvId] = useState('');
-  const [regId, setRegId] = useState('');
-  const [distId, setDistId] = useState('');
-  const [villId, setVillId] = useState('');
-
-  useEffect(() => { fetch(`${API_WILAYAH}/provinces.json`).then(res => res.json()).then(data => setProvinces(data)).catch(err => console.error("API Wilayah Error:", err)); }, []);
-  useEffect(() => { if (dataTarget.provinsi && provinces.length > 0) { const p = provinces.find((x: any) => x.name.toUpperCase() === dataTarget.provinsi?.toUpperCase()); if (p) setProvId(p.id); } else if (!dataTarget.provinsi) setProvId(''); }, [dataTarget.provinsi, provinces]);
-  useEffect(() => { if (provId) { fetch(`${API_WILAYAH}/regencies/${provId}.json`).then(res => res.json()).then(data => setRegencies(data)).catch(err => console.error("API Wilayah Error:", err)); } else setRegencies([]); }, [provId]);
-  useEffect(() => { if (dataTarget.kabupaten_kota && regencies.length > 0) { const r = regencies.find((x: any) => x.name.toUpperCase() === dataTarget.kabupaten_kota?.toUpperCase()); if (r) setRegId(r.id); } else if (!dataTarget.kabupaten_kota) setRegId(''); }, [dataTarget.kabupaten_kota, regencies]);
-  useEffect(() => { if (regId) { fetch(`${API_WILAYAH}/districts/${regId}.json`).then(res => res.json()).then(data => setDistricts(data)).catch(err => console.error("API Wilayah Error:", err)); } else setDistricts([]); }, [regId]);
-  useEffect(() => { if (dataTarget.kecamatan && districts.length > 0) { const d = districts.find((x: any) => x.name.toUpperCase() === dataTarget.kecamatan?.toUpperCase()); if (d) setDistId(d.id); } else if (!dataTarget.kecamatan) setDistId(''); }, [dataTarget.kecamatan, districts]);
-  useEffect(() => { if (distId) { fetch(`${API_WILAYAH}/villages/${distId}.json`).then(res => res.json()).then(data => setVillages(data)).catch(err => console.error("API Wilayah Error:", err)); } else setVillages([]); }, [distId]);
-  useEffect(() => { if (dataTarget.desa_kelurahan && villages.length > 0) { const v = villages.find((x: any) => x.name.toUpperCase() === dataTarget.desa_kelurahan?.toUpperCase()); if (v) setVillId(v.id); } else if (!dataTarget.desa_kelurahan) setVillId(''); }, [dataTarget.desa_kelurahan, villages]);
-
-  const handleProvChange = (e: React.ChangeEvent<HTMLSelectElement>) => { const id = e.target.value; const name = id ? e.target.options[e.target.selectedIndex].text : ''; setProvId(id); onRegionChange({ provinsi: id ? name : '', kabupaten_kota: '', kecamatan: '', desa_kelurahan: '' }); };
-  const handleRegChange = (e: React.ChangeEvent<HTMLSelectElement>) => { const id = e.target.value; const name = id ? e.target.options[e.target.selectedIndex].text : ''; setRegId(id); onRegionChange({ kabupaten_kota: id ? name : '', kecamatan: '', desa_kelurahan: '' }); };
-  const handleDistChange = (e: React.ChangeEvent<HTMLSelectElement>) => { const id = e.target.value; const name = id ? e.target.options[e.target.selectedIndex].text : ''; setDistId(id); onRegionChange({ kecamatan: id ? name : '', desa_kelurahan: '' }); };
-  const handleVillChange = (e: React.ChangeEvent<HTMLSelectElement>) => { const id = e.target.value; const name = id ? e.target.options[e.target.selectedIndex].text : ''; setVillId(id); onRegionChange({ desa_kelurahan: id ? name : '' }); };
-
-  const handleSetToday = () => { onChange({ target: { name: 'tanggal_masuk', value: getCurrentDateTimeLocal() } } as unknown as React.ChangeEvent<HTMLInputElement>); };
-
-  // Tag & Label Management
-  const [newCustomTagInput, setNewCustomTagInput] = useState('');
-  const [showManualTextInput, setShowManualTextInput] = useState(false);
-
-  // Label terpasang pada santri ini (selaras penuh dengan Tingkat Kelas Santri)
-  const selectedTags = useMemo(() => {
-    const rawTags = parseTagString(dataTarget.asrama);
-    if (dataTarget.kelas && dataTarget.kelas.trim()) {
-      const currentClassTag = dataTarget.kelas.trim();
-      const nonNumbered = rawTags.filter(t => !/\d+/.test(t));
-      return [...nonNumbered, currentClassTag];
-    }
-    return rawTags;
-  }, [dataTarget.asrama, dataTarget.kelas]);
-
-  // Seluruh label yang ada di sistem (sinkron dengan pengaturan manajemen label)
-  const systemTags = useMemo(() => {
-    try {
-      const deletedLabels: string[] = JSON.parse(localStorage.getItem('santriva_deleted_labels') || '[]');
-      const isNotDeleted = (t: string) => {
-        if (!t) return false;
-        const norm = t.toLowerCase().trim();
-        const compact = norm.replace(/\s+/g, '');
-        if (norm.includes('smp 06') && norm.includes('bhakti')) return false;
-        return !deletedLabels.some(d => {
-          const dNorm = d.toLowerCase().trim();
-          return dNorm === norm || dNorm.replace(/\s+/g, '') === compact;
-        });
-      };
-
-      const rawStored: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
-      const stored = Array.from(new Set(rawStored.map(formatSingleTagLabel).filter(Boolean).filter(isNotDeleted)));
-      const combined = Array.from(new Set([
-        ...CUSTOM_CLASS_ORDER,
-        ...(availableTags || []),
-        ...stored,
-        ...selectedTags
-      ])).filter(isNotDeleted);
-      return sortSystemTags(combined.filter(Boolean));
-    } catch {
-      return sortSystemTags(Array.from(new Set([
-        ...CUSTOM_CLASS_ORDER,
-        ...(availableTags || []),
-        ...selectedTags
-      ])));
-    }
-  }, [availableTags, selectedTags]);
-
-  // Pisahkan tag berangka (tingkat kelas) dan tag non-angka (asrama, program, dsb)
-  const numberedClassTags = useMemo(() => {
-    return systemTags.filter(t => /\d+/.test(t));
-  }, [systemTags]);
-
-  const nonNumberedTags = useMemo(() => {
-    return systemTags.filter(t => !/\d+/.test(t));
-  }, [systemTags]);
-
-  // Cek apakah santri memiliki tag berangka (tingkat kelas)
-  const hasNumberedTagInStudent = useMemo(() => {
-    return selectedTags.some(t => /\d+/.test(t));
-  }, [selectedTags]);
-
-  // Sinkronisasi manual jika pengguna ingin mengisi kelas dari label yang sudah ada
-  const handleSyncClassFromTags = () => {
-    const numberedTag = selectedTags.find(t => /\d+/.test(t));
-    if (numberedTag) {
-      const parsed = parseTagToKelasAndAsrama(numberedTag, dataTarget.jenis_kelamin);
-      if (parsed.kelas) {
-        onRegionChange({ 
-          kelas: parsed.kelas,
-          ...(parsed.jenis_kelamin ? { jenis_kelamin: parsed.jenis_kelamin } : {})
-        });
-      }
-    }
-  };
-
-  // Poin 2: Logika Pemilihan Multi-Tag dengan Batasan 1 Tag Berangka (Kelas)
-  const handleToggleTag = (tagToToggle: string) => {
-    const isSelected = selectedTags.includes(tagToToggle);
-
-    if (isSelected) {
-      // Copot label yang sudah ada
-      const updated = selectedTags.filter(t => t !== tagToToggle);
-      const updates: Partial<Santri> = {
-        asrama: updated.join(', ')
-      };
-
-      // Jika tag berangka dicopot, periksa apakah masih ada tag berangka lain
-      if (/\d+/.test(tagToToggle)) {
-        const remainingNumbered = updated.find(t => /\d+/.test(t));
-        if (remainingNumbered) {
-          const parsed = parseTagToKelasAndAsrama(remainingNumbered, dataTarget.jenis_kelamin);
-          if (parsed.kelas) updates.kelas = parsed.kelas;
-        } else {
-          updates.kelas = '';
-        }
-      }
-
-      onRegionChange(updates);
-    } else {
-      // Pasang label baru
-      const hasNumber = /\d+/.test(tagToToggle);
-      let updated: string[];
-      const updates: Partial<Santri> = {};
-
-      if (hasNumber) {
-        // Tag baru mengandung angka (misal: "Kelas 7", "Kelas 8B", "10")
-        // Aturan: Hanya boleh 1 tag berangka. Gantikan tag berangka lama dengan yang baru ini.
-        const nonNumbered = selectedTags.filter(t => !/\d+/.test(t));
-        updated = [...nonNumbered, tagToToggle];
-
-        // Otomatis update field kelas dan gender sesuai pedoman Santriva
-        const parsed = parseTagToKelasAndAsrama(tagToToggle, dataTarget.jenis_kelamin);
-        if (parsed.kelas) {
-          updates.kelas = parsed.kelas;
-        }
-        if (parsed.jenis_kelamin) {
-          updates.jenis_kelamin = parsed.jenis_kelamin;
-        }
-      } else {
-        // Tag non-angka (misal: "Pondok Wetan", "Putra", "Tahfidz")
-        // Bebas dipilih banyak sekaligus dan tidak menghapus tag kelas yang sudah ada!
-        updated = [...selectedTags, tagToToggle];
-      }
-
-      updates.asrama = updated.join(', ');
-      onRegionChange(updates);
-    }
-  };
-
-  const handleRemoveTag = (tagToRemove: string) => {
-    handleToggleTag(tagToRemove);
-  };
-
-  const handleAsramaTextChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    const tags = parseTagString(val);
-    const numbered = tags.filter(t => /\d+/.test(t));
-    const updates: Partial<Santri> = { asrama: val };
-    if (numbered.length > 0) {
-      const lastNumbered = numbered[numbered.length - 1];
-      const parsed = parseTagToKelasAndAsrama(lastNumbered, dataTarget.jenis_kelamin);
-      if (parsed.kelas) {
-        updates.kelas = parsed.kelas;
-      }
-      if (parsed.jenis_kelamin) {
-        updates.jenis_kelamin = parsed.jenis_kelamin;
-      }
-    }
-    onRegionChange(updates);
-  };
-
-  const handleCreateAndAddCustomTag = () => {
-    const trimmed = newCustomTagInput.trim();
-    if (!trimmed) return;
-
-    const finalTag = formatSingleTagLabel(trimmed);
-
-    try {
-      const rawStored: string[] = JSON.parse(localStorage.getItem('santriva_custom_labels') || '[]');
-      const stored = Array.from(new Set(rawStored.map(formatSingleTagLabel).filter(Boolean)));
-      if (!stored.includes(finalTag)) {
-        stored.push(finalTag);
-        localStorage.setItem('santriva_custom_labels', JSON.stringify(stored));
-      }
-    } catch {
-      // abaikan error penyimpanan localStorage
-    }
-
-    handleToggleTag(finalTag);
-    setNewCustomTagInput('');
-    onTagsUpdated?.(finalTag);
-  };
-
-  const cardStyle = "ui-card p-3.5 sm:p-4 space-y-3 hover:border-emerald-200 transition-all";
-  const cardHeaderStyle = "flex items-center gap-2 pb-2.5 border-b border-slate-100 text-xs sm:text-sm font-black text-slate-900 tracking-tight uppercase";
-  const inputStyle = "ui-input";
-  const labelStyle = "ui-label";
-
-  return (
-    <div className="space-y-4 text-sm font-sans">
-      
-      {/* ======================================================== */}
-      {/* KARTU 1: IDENTITAS PRIBADI SANTRI                        */}
-      {/* ======================================================== */}
-      <div className={cardStyle}>
-        <div className={cardHeaderStyle}>
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-            <User className="w-4 h-4" />
-          </div>
-          <span className="font-display">Identitas Pribadi Santri</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
-          <div className="sm:col-span-2 lg:col-span-5">
-            <label className={labelStyle}>
-              Nama Lengkap <span className="text-rose-500">*</span>
-            </label>
-            <input 
-              required 
-              type="text" 
-              name="nama_lengkap" 
-              placeholder="Contoh: Muhammad Ihsan Fadilah" 
-              value={dataTarget.nama_lengkap || ''} 
-              onChange={onChange} 
-              className={`${inputStyle} font-bold text-emerald-950`} 
-            />
-          </div>
-
-          <div className="sm:col-span-1 lg:col-span-4">
-            <label className={labelStyle}>
-              Nama Bahasa Arab (Raport)
-            </label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                dir="rtl"
-                name="nama_arab"
-                placeholder="مثال: محمد إحسان فضيلة"
-                value={dataTarget.nama_arab || ''}
-                onChange={onChange}
-                className={`${inputStyle} text-right font-serif text-sm sm:text-base font-bold text-emerald-950`}
-              />
-              <IconButton
-                type="button"
-                onClick={() => {
-                  const suggestion = fallbackTransliterateNameToArabic(dataTarget.nama_lengkap || '');
-                  if (suggestion) {
-                    onChange({ target: { name: 'nama_arab', value: suggestion } } as any);
-                  }
-                }}
-                icon={<Sparkles className="w-4 h-4" />}
-                label="Isi Rekomendasi Nama Arab Otomatis"
-                variant="amber"
-                size="sm"
-              />
-            </div>
-          </div>
-
-          <div className="sm:col-span-1 lg:col-span-3">
-            <label className={labelStyle}>Jenis Kelamin</label>
-            <select name="jenis_kelamin" value={dataTarget.jenis_kelamin || 'Laki-laki'} onChange={onChange} className={inputStyle}>
-              <option value="Laki-laki">Laki-laki (Putra)</option>
-              <option value="Perempuan">Perempuan (Putri)</option>
-            </select>
-          </div>
-
-          <div className="lg:col-span-4">
-            <label className={labelStyle}>NIS (No. Induk Santri)</label>
-            <input type="text" name="nis" placeholder="Contoh: 2024001" value={dataTarget.nis || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div className="lg:col-span-4">
-            <label className={labelStyle}>NISN</label>
-            <input type="text" name="nisn" placeholder="Nomor NISN Nasional" value={dataTarget.nisn || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div className="lg:col-span-4">
-            <label className={labelStyle}>NIK (No. KTP/KK)</label>
-            <input type="text" name="nik" placeholder="16 digit NIK" value={dataTarget.nik || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div className="lg:col-span-4">
-            <label className={labelStyle}>Tempat Lahir</label>
-            <input type="text" name="tempat_lahir" placeholder="Kota/Kabupaten lahir" value={dataTarget.tempat_lahir || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div className="lg:col-span-4">
-            <label className={labelStyle}>Tanggal Lahir</label>
-            <IndoDateInput name="tanggal_lahir" value={dataTarget.tanggal_lahir || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div className="lg:col-span-4">
-            <label className={labelStyle}>No. HP Santri</label>
-            <input type="text" name="no_hp_santri" placeholder="Contoh: 08123456789" value={dataTarget.no_hp_santri || ''} onChange={onChange} className={inputStyle} />
-          </div>
-        </div>
-      </div>
-
-      {/* ======================================================== */}
-      {/* KARTU 2: ADMINISTRASI AKADEMIK & MANAJEMEN LABEL         */}
-      {/* ======================================================== */}
-      <div className={cardStyle}>
-        <div className={cardHeaderStyle}>
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-            <GraduationCap className="w-4 h-4" />
-          </div>
-          <span className="font-display">Administrasi Akademik &amp; Label Santri</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
-          <div>
-            <label className="flex justify-between items-center text-xs font-bold text-gray-700 mb-1">
-              <span>Waktu Pencatatan</span>
-              <button 
-                type="button" 
-                onClick={handleSetToday} 
-                className="text-[10px] text-emerald-700 font-extrabold hover:underline flex items-center gap-0.5"
-                title="Setel ke waktu saat ini"
-              >
-                <Clock className="w-3 h-3" /> Sekarang
-              </button>
-            </label>
-            <IndoDateTimeInput name="tanggal_masuk" value={getSafeDatetimeLocal(dataTarget.tanggal_masuk)} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Tahun Masuk</label>
-            <input type="text" name="tahun_masuk" placeholder="Contoh: 2024" value={dataTarget.tahun_masuk || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Status Santri</label>
-            <select name="status" value={formatSantriStatus(dataTarget.status)} onChange={onChange} className={inputStyle}>
-              <option value="Aktif">Aktif</option>
-              <option value="Alumni/Lulus">Alumni / Lulus</option>
-              <option value="Keluar/Pindah">Keluar/Pindah</option>
-            </select>
-          </div>
-
-          <div>
-            <label className={labelStyle}>Tahun Keluar</label>
-            <input type="text" name="tahun_keluar" placeholder="Diisi saat keluar/lulus" value={dataTarget.tahun_keluar || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          {/* Banner Field Kelas (Tersinkron Otomatis & Bebas Diedit/Dikosongkan) */}
-          <div className="sm:col-span-2 md:col-span-4 bg-emerald-50/70 p-3.5 rounded-2xl border border-emerald-200/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                Tingkat Kelas Santri
-              </span>
-              <span className="text-[11px] text-emerald-700 font-medium">
-                Otomatis terisi saat memilih label kelas (7, 8, 9, dst), namun tetap bebas Anda edit, ubah, atau kosongkan.
-              </span>
-            </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto shrink-0 justify-end">
-              <input 
-                type="text" 
-                name="kelas" 
-                value={dataTarget.kelas || ''} 
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const rawTags = parseTagString(dataTarget.asrama);
-                  const nonNumbered = rawTags.filter(t => !/\d+/.test(t));
-                  const newAsrama = val.trim() ? [...nonNumbered, val.trim()].join(', ') : nonNumbered.join(', ');
-                  onRegionChange({ kelas: val, asrama: newAsrama });
-                }} 
-                placeholder="Kosong" 
-                title="Tingkat Kelas (Bisa diedit atau dikosongkan)"
-                className="w-full sm:w-28 border border-emerald-300 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-black text-center text-emerald-950 bg-white focus:ring-2 focus:ring-emerald-500 outline-none shadow-2xs" 
-              />
-              {dataTarget.kelas ? (
-                <IconButton 
-                  type="button" 
-                  onClick={() => {
-                    const rawTags = parseTagString(dataTarget.asrama);
-                    const nonNumbered = rawTags.filter(t => !/\d+/.test(t));
-                    onRegionChange({ kelas: '', asrama: nonNumbered.join(', ') });
-                  }} 
-                  icon={<X className="w-3.5 h-3.5" />} 
-                  label="Kosongkan" 
-                  title="Hapus / Kosongkan Kelas" 
-                  size="sm" 
-                  variant="gray" 
-                />
-              ) : hasNumberedTagInStudent ? (
-                <IconButton 
-                  type="button" 
-                  onClick={handleSyncClassFromTags} 
-                  icon={<Sparkles className="w-3.5 h-3.5" />} 
-                  label="Isi dari Label" 
-                  title="Isi otomatis kelas dari label terpilih" 
-                  size="sm" 
-                  variant="emerald" 
-                />
-              ) : null}
-            </div>
-          </div>
-        </div>
-
-        {/* ======================================================== */}
-        {/* SUB-KARTU: PENGATURAN LABEL LENGKAP & TERSINKRON          */}
-        {/* ======================================================== */}
-        <div className="bg-gradient-to-br from-emerald-50/60 via-teal-50/30 to-slate-50 p-4 sm:p-5 rounded-2xl border border-emerald-200/90 space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pb-2 border-b border-emerald-200/60">
-            <span className="text-xs font-black text-emerald-950 uppercase tracking-wide flex items-center gap-1.5">
-              <Tags className="w-4 h-4 text-emerald-700" />
-              Pilihan Label Santri (Rombel &amp; Karakteristik)
-            </span>
-            <span className="text-[11px] font-extrabold text-emerald-900 bg-white px-2.5 py-0.5 rounded-full border border-emerald-200 shadow-2xs w-fit">
-              {selectedTags.length} Label Terpilih
-            </span>
-          </div>
-
-          <p className="text-[11px] text-gray-600 leading-relaxed">
-            Santri dapat memiliki beberapa label sekaligus (misal: <i>Kelas 7</i> + <i>Pondok Wetan</i> + <i>Tahfidz</i>). 
-            Namun khusus label tingkat kelas (mengandung angka), hanya boleh <b>1 tingkat kelas aktif</b> (sistem akan otomatis menggantikan kelas sebelumnya).
-          </p>
-
-          {/* 1. Label Terpasang Saat Ini */}
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-gray-500 uppercase tracking-wide">
-              Label Terpasang:
-            </label>
-            {selectedTags.length === 0 ? (
-              <p className="text-xs text-gray-400 italic bg-white/70 p-3 rounded-2xl border border-dashed border-gray-200">
-                Belum ada label terpasang pada santri ini. Silakan klik label di bawah untuk memasang.
-              </p>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1.5 p-2 bg-white/80 rounded-2xl border border-emerald-100 shadow-2xs">
-                {selectedTags.map(tag => {
-                  const isNumbered = /\d+/.test(tag);
-                  return (
-                    <span 
-                      key={tag} 
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold shadow-2xs transition-all ${
-                        isNumbered 
-                          ? 'bg-emerald-800 text-white border border-emerald-900' 
-                          : 'bg-teal-700 text-white border border-teal-800'
-                      }`}
-                    >
-                      <span>{tag}</span>
-                      <span className="text-[10px] font-normal opacity-80">
-                        {isNumbered ? '(Kelas)' : ''}
-                      </span>
-                      <button 
-                        type="button" 
-                        onClick={() => handleRemoveTag(tag)}
-                        className="hover:text-amber-300 font-black ml-0.5 text-xs cursor-pointer"
-                        title={`Hapus label "${tag}"`}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* 2. Pilihan Label Kelas (Hanya 1 Boleh Aktif) */}
-          {numberedClassTags.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <label className="block text-[11px] font-extrabold text-emerald-950 uppercase tracking-wide">
-                Tingkat Kelas (Pilih Salah Satu):
-              </label>
-              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1 scrollbar-thin">
-                {numberedClassTags.map(clsTag => {
-                  const isSelected = selectedTags.includes(clsTag);
-                  return (
-                    <button
-                      key={clsTag}
-                      type="button"
-                      onClick={() => handleToggleTag(clsTag)}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 ${
-                        isSelected 
-                          ? 'bg-emerald-800 text-white border-emerald-900 font-black shadow-xs ring-2 ring-emerald-500/30' 
-                          : 'bg-white hover:bg-emerald-100/70 text-gray-700 border-gray-200 hover:border-emerald-300'
-                      }`}
-                    >
-                      {isSelected ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Plus className="w-3.5 h-3.5 text-gray-400" />}
-                      {clsTag}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 3. Pilihan Label Non-Angka (Bisa Pilih Banyak) */}
-          {nonNumberedTags.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <label className="block text-[11px] font-extrabold text-teal-950 uppercase tracking-wide">
-                Label Tambahan, Asrama, &amp; Karakteristik (Bisa Pilih Banyak):
-              </label>
-              <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto p-1 scrollbar-thin">
-                {nonNumberedTags.map(extraTag => {
-                  const isSelected = selectedTags.includes(extraTag);
-                  return (
-                    <button
-                      key={extraTag}
-                      type="button"
-                      onClick={() => handleToggleTag(extraTag)}
-                      className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 ${
-                        isSelected 
-                          ? 'bg-teal-800 text-white border-teal-900 font-black shadow-xs ring-2 ring-teal-500/30' 
-                          : 'bg-white hover:bg-teal-50 text-gray-700 border-gray-200 hover:border-teal-300'
-                      }`}
-                    >
-                      {isSelected ? <Check className="w-3.5 h-3.5 text-teal-300" /> : <Plus className="w-3.5 h-3.5 text-gray-400" />}
-                      {extraTag}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 4. Form Tambah Label Baru ke Seluruh Sistem */}
-          <div className="pt-2 border-t border-emerald-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-1">
-              <input 
-                type="text" 
-                placeholder="+ Buat label baru ke seluruh sistem..." 
-                value={newCustomTagInput} 
-                onChange={e => setNewCustomTagInput(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleCreateAndAddCustomTag();
-                  }
-                }}
-                className="text-xs px-3 py-1.5 border border-gray-200 rounded-xl outline-none focus:border-emerald-500 bg-white flex-1 max-w-xs font-medium" 
-              />
-              <IconButton
-                type="button"
-                onClick={handleCreateAndAddCustomTag}
-                disabled={!newCustomTagInput.trim()}
-                icon={<Plus className="w-3.5 h-3.5" />}
-                label="Tambah Label"
-                variant="emerald"
-                size="sm"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setShowManualTextInput(!showManualTextInput)}
-              className="text-[11px] font-bold text-emerald-800 hover:underline shrink-0"
-            >
-              {showManualTextInput ? 'Sembunyikan Text Manual' : 'Ketik Manual (Koma)'}
-            </button>
-          </div>
-
-          {/* Input Manual Comma-separated (Opsional) */}
-          {showManualTextInput && (
-            <div className="pt-2 border-t border-dashed border-gray-200 animate-in fade-in">
-              <label className="block text-[11px] font-bold text-gray-600 mb-1">Teks Manual Label (Pisahkan dengan koma):</label>
-              <input 
-                type="text" 
-                name="asrama" 
-                value={dataTarget.asrama || ''} 
-                onChange={handleAsramaTextChange} 
-                placeholder="Ketik manual label (pisahkan dengan koma)" 
-                className="w-full border border-gray-300 p-2 rounded-xl text-xs font-semibold focus:ring-2 focus:ring-emerald-500 bg-white outline-none" 
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ======================================================== */}
-      {/* KARTU 3: ASAL DAERAH & ALAMAT LENGKAP                    */}
-      {/* ======================================================== */}
-      <div className={cardStyle}>
-        <div className={cardHeaderStyle}>
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-            <MapPin className="w-4 h-4" />
-          </div>
-          <span className="font-display">Daerah Asal &amp; Alamat Lengkap</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
-          <div>
-            <label className={labelStyle}>Provinsi</label>
-            <select value={provId} onChange={handleProvChange} className={inputStyle}>
-              <option value="">-- Pilih Provinsi --</option>
-              {provinces.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className={labelStyle}>Kabupaten / Kota</label>
-            <select value={regId} onChange={handleRegChange} disabled={!provId} className={`${inputStyle} disabled:bg-gray-100 disabled:text-gray-400`}>
-              <option value="">-- Pilih Kabupaten --</option>
-              {regencies.map((r: any) => <option key={r.id} value={r.id}>{r.name}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className={labelStyle}>Kecamatan</label>
-            <select value={distId} onChange={handleDistChange} disabled={!regId} className={`${inputStyle} disabled:bg-gray-100 disabled:text-gray-400`}>
-              <option value="">-- Pilih Kecamatan --</option>
-              {districts.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </div>
-
-          <div>
-            <label className={labelStyle}>Desa / Kelurahan</label>
-            <select value={villId} onChange={handleVillChange} disabled={!distId} className={`${inputStyle} disabled:bg-gray-100 disabled:text-gray-400`}>
-              <option value="">-- Pilih Desa --</option>
-              {villages.map((v: any) => <option key={v.id} value={v.id}>{v.name}</option>)}
-            </select>
-          </div>
-
-          <div className="sm:col-span-2 md:col-span-3">
-            <label className={labelStyle}>Alamat Jalan / Dusun / RT / RW (Ketik Manual)</label>
-            <input 
-              type="text" 
-              name="alamat_jalan" 
-              value={dataTarget.alamat_jalan || ''} 
-              onChange={onChange} 
-              placeholder="Contoh: Jl. Pesantren No. 12, RT 02 RW 03, Dusun Krajan" 
-              className={inputStyle} 
-            />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Kode Pos</label>
-            <input type="text" name="kode_pos" placeholder="5 digit kode pos" value={dataTarget.kode_pos || ''} onChange={onChange} className={inputStyle} />
-          </div>
-        </div>
-      </div>
-
-      {/* ======================================================== */}
-      {/* KARTU 4: DATA ORANG TUA & WALI SANTRI                    */}
-      {/* ======================================================== */}
-      <div className={cardStyle}>
-        <div className={cardHeaderStyle}>
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-            <Users className="w-4 h-4" />
-          </div>
-          <span className="font-display">Data Orang Tua &amp; Wali Santri</span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-          <div>
-            <label className={labelStyle}>Nama Ayah</label>
-            <input type="text" name="nama_ayah" placeholder="Nama lengkap ayah" value={dataTarget.nama_ayah || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Pekerjaan Ayah</label>
-            <input type="text" name="pekerjaan_ayah" placeholder="Pekerjaan ayah" value={dataTarget.pekerjaan_ayah || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Nama Ibu</label>
-            <input type="text" name="nama_ibu" placeholder="Nama lengkap ibu" value={dataTarget.nama_ibu || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Pekerjaan Ibu</label>
-            <input type="text" name="pekerjaan_ibu" placeholder="Pekerjaan ibu" value={dataTarget.pekerjaan_ibu || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={labelStyle}>Nama Wali (Jika Ada)</label>
-            <input type="text" name="nama_wali" placeholder="Nama wali jika diasuh wali" value={dataTarget.nama_wali || ''} onChange={onChange} className={inputStyle} />
-          </div>
-
-          <div>
-            <label className={`${labelStyle} text-emerald-800`}>No. HP Wali (WA Utama)*</label>
-            <input type="text" name="no_hp_wali" placeholder="No WhatsApp untuk info santri" value={dataTarget.no_hp_wali || ''} onChange={onChange} className={`${inputStyle} border-emerald-300 bg-emerald-50/20`} />
-          </div>
-        </div>
-      </div>
-
-      {/* ======================================================== */}
-      {/* KARTU 5: CATATAN KHUSUS SANTRI                           */}
-      {/* ======================================================== */}
-      <div className={cardStyle}>
-        <div className={cardHeaderStyle}>
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0">
-            <FileText className="w-4 h-4" />
-          </div>
-          <div className="flex-1 flex items-center justify-between">
-            <span className="font-display">Catatan Santri (Khusus &amp; Umum)</span>
-            <span className="text-[11px] font-normal text-gray-500 lowercase">opsional</span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {(() => {
-            const dualNotes = parseDualCatatanPayload(dataTarget.catatan);
-            return (
-              <>
-                <div className="space-y-2 p-3.5 rounded-2xl bg-amber-50/40 border border-amber-200/80">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-amber-700" />
-                      Catatan Khusus (Internal / Guru / Pengurus)
-                    </label>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">
-                      Rahasia Internal
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-800/80">
-                    Hanya dapat dilihat oleh Admin, Pengurus, dan Dewan Guru.
-                  </p>
-                  <SimpleRichTextEditor
-                    value={dualNotes.internal}
-                    onChange={(newInternalHtml) => {
-                      const newPayload = serializeDualCatatanPayload(newInternalHtml, dualNotes.public);
-                      onChange({ target: { name: 'catatan', value: newPayload } } as any);
-                    }}
-                    placeholder="Tuliskan catatan khusus internal (guru/pengurus) di sini..."
-                    showVisibilityToggle={false}
-                  />
-                </div>
-
-                <div className="space-y-2 p-3.5 rounded-2xl bg-emerald-50/40 border border-emerald-200/80">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-xs font-extrabold text-emerald-950 flex items-center gap-1.5">
-                      <Globe2 className="w-3.5 h-3.5 text-emerald-700" />
-                      Catatan Umum (Wali Santri / Publik)
-                    </label>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                      Tampil ke Wali
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-emerald-800/80">
-                    Dapat dibaca oleh Orang Tua / Wali Santri melalui tautan Portal Santri.
-                  </p>
-                  <SimpleRichTextEditor
-                    value={dualNotes.public}
-                    onChange={(newPublicHtml) => {
-                      const newPayload = serializeDualCatatanPayload(dualNotes.internal, newPublicHtml);
-                      onChange({ target: { name: 'catatan', value: newPayload } } as any);
-                    }}
-                    placeholder="Tuliskan catatan umum untuk wali santri / publik di sini..."
-                    showVisibilityToggle={false}
-                  />
-                </div>
-              </>
-            );
-          })()}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-
-// =========================================================================
-// 2. KOMPONEN BARIS TABEL (React.memo)
-// =========================================================================
-const SantriTableRow = React.memo(({
-  s, isSelected, onSelect, onEdit, onCopyLink, onOpenWa
-}: {
-  s: Santri & { catatan?: string },
-  isSelected: boolean,
-  onSelect: (id: string) => void,
-  onEdit: (s: Santri & { catatan?: string }) => void,
-  onCopyLink: (kode: string) => void,
-  onOpenWa?: (s: Santri & { catatan?: string }) => void
-}) => {
-  return (
-    <tr className={`transition-colors ${isSelected ? 'bg-emerald-100/50' : 'hover:bg-emerald-50/50'}`}>
-      <td className="px-2.5 py-2 text-center"><input type="checkbox" aria-label={`Pilih ${formatSantriName(s.nama_lengkap)}`} className="w-4 h-4 cursor-pointer" checked={isSelected} onChange={() => onSelect(s.id)} /></td>
-      <td className="px-2.5 py-2 whitespace-nowrap">
-        <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
-          <button
-            type="button"
-            onClick={() => onEdit(s)}
-            className="font-bold text-emerald-800 hover:underline text-left cursor-pointer"
-          >
-            {formatSantriName(s.nama_lengkap)}
-          </button>
-          <IconButton 
-            onClick={() => onOpenWa?.(s)} 
-            icon={<MessageCircle className="w-3.5 h-3.5 text-emerald-600"/>}
-            title={s.no_hp_wali || s.no_hp_santri ? `Kirim WhatsApp (${s.no_hp_wali || s.no_hp_santri})` : "Kirim WhatsApp (Isi nomor terlebih dahulu)"}
-            aria-label="Kirim WhatsApp ke santri atau wali"
-            label="WhatsApp"
-            iconOnly={true}
-            variant="ghost"
-            size="sm"
-          />
-          <IconButton 
-            onClick={() => onCopyLink(s.kode_unik || '')} 
-            icon={<LinkIcon className="w-3.5 h-3.5"/>}
-            title="Salin Link Portal Santri"
-            aria-label="Salin Link Portal Santri"
-            label="Salin Link"
-            iconOnly={true}
-            variant="ghost"
-            size="sm"
-          />
-        </div>
-      </td>
-      <td className="px-2.5 py-2 font-mono tabular-nums">{s.nis || '-'}</td>
-      <td className="px-2.5 py-2"><span className="bg-slate-100 text-slate-800 border border-slate-200/80 px-2 py-0.5 rounded-lg font-semibold">{s.kelas || '-'}</span></td>
-      <td className="px-2.5 py-2">
-        {s.asrama ? (
-          <div className="flex flex-wrap gap-1 max-w-[200px]">
-            {s.asrama.split(',').map((tag: string) => formatSingleTagLabel(tag)).filter(Boolean).map((tag: string, i: number) => (
-              <span key={i} className="inline-block px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                {tag}
-              </span>
-            ))}
-          </div>
-        ) : (
-          <span className="text-slate-400">-</span>
-        )}
-      </td>
-      <td className="px-2.5 py-2"><span className={`ui-badge uppercase ${formatSantriStatus(s.status) === 'Aktif' ? 'ui-badge-emerald' : 'ui-badge-rose'}`}>{formatSantriStatus(s.status)}</span></td>
-      <td className="px-2.5 py-2 font-semibold">{s.jenis_kelamin === 'Laki-laki' ? 'L' : 'P'}</td>
-      <td className="px-2.5 py-2 font-semibold text-emerald-700 tabular-nums">{formatDateDisplay(s.tahun_masuk)}</td>
-      <td className="px-2.5 py-2 font-semibold text-rose-700 tabular-nums">{formatDateDisplay(s.tahun_keluar)}</td>
-      <td className="px-2.5 py-2">{s.tempat_lahir || '-'}</td>
-      <td className="px-2.5 py-2 tabular-nums">{formatDateDisplay(s.tanggal_lahir)}</td>
-      <td className="px-2.5 py-2">
-        {s.no_hp_santri ? (
-          <button 
-            type="button" 
-            onClick={() => onOpenWa?.(s)}
-            className="hover:underline flex items-center gap-1 text-emerald-800 font-mono tabular-nums transition-colors"
-            title="Kirim pesan WhatsApp ke santri"
-          >
-            <span>{s.no_hp_santri}</span>
-            <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onOpenWa?.(s)}
-            className="text-[10px] text-slate-400 hover:text-emerald-700 hover:underline"
-            title="Klik untuk isi nomor HP Santri dan kirim WhatsApp"
-          >
-            + No HP
-          </button>
-        )}
-      </td>
-      <td className="px-2.5 py-2">{s.provinsi || '-'}</td>
-      <td className="px-2.5 py-2">{s.kabupaten_kota || '-'}</td>
-      <td className="px-2.5 py-2">{s.kecamatan || '-'}</td>
-      <td className="px-2.5 py-2">{s.desa_kelurahan || '-'}</td>
-      <td className="px-2.5 py-2 truncate max-w-[150px]" title={s.alamat_jalan || ''}>{s.alamat_jalan || '-'}</td>
-      <td className="px-2.5 py-2 font-mono tabular-nums">{s.kode_pos || '-'}</td>
-      <td className="px-2.5 py-2">{s.nama_ayah || '-'}</td>
-      <td className="px-2.5 py-2">{s.pekerjaan_ayah || '-'}</td>
-      <td className="px-2.5 py-2">{s.nama_ibu || '-'}</td>
-      <td className="px-2.5 py-2">{s.pekerjaan_ibu || '-'}</td>
-      <td className="px-2.5 py-2">{s.nama_wali || '-'}</td>
-      <td className="px-2.5 py-2">
-        {s.no_hp_wali ? (
-          <button 
-            type="button" 
-            onClick={() => onOpenWa?.(s)}
-            className="hover:underline flex items-center gap-1 text-emerald-800 font-mono tabular-nums transition-colors"
-            title="Kirim pesan WhatsApp ke wali santri"
-          >
-            <span>{s.no_hp_wali}</span>
-            <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onOpenWa?.(s)}
-            className="text-[10px] text-slate-400 hover:text-emerald-700 hover:underline"
-            title="Klik untuk isi nomor HP Wali dan kirim WhatsApp"
-          >
-            + No Wali
-          </button>
-        )}
-      </td>
-      <td className="px-2.5 py-2 truncate max-w-[180px]">
-        {(() => {
-          const dual = parseDualCatatanPayload(s.catatan);
-          const internalPlain = dual.internal.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
-          const publicPlain = dual.public.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').trim();
-          if (!internalPlain && !publicPlain) return '-';
-          const combinedTitle = [
-            internalPlain ? `[Khusus/Internal]: ${internalPlain}` : '',
-            publicPlain ? `[Umum/Publik]: ${publicPlain}` : ''
-          ].filter(Boolean).join('\n');
-          return (
-            <div className="flex items-center gap-1 flex-wrap" title={combinedTitle}>
-              {internalPlain && (
-                <span className="bg-amber-100 text-amber-800 border border-amber-300 px-1.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-                  <Lock className="w-2.5 h-2.5 text-amber-700" /> Khusus
-                </span>
-              )}
-              {publicPlain && (
-                <span className="bg-emerald-100 text-emerald-800 border border-emerald-300 px-1.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-0.5 shrink-0">
-                  <Globe2 className="w-2.5 h-2.5 text-emerald-700" /> Umum
-                </span>
-              )}
-              <span className="truncate max-w-[85px] text-xs text-slate-600">{internalPlain || publicPlain}</span>
-            </div>
-          );
-        })()}
-      </td>
-      <td className="px-2.5 py-2 font-medium text-emerald-900 tabular-nums">{formatDateDisplay(s.tanggal_masuk)}</td>
-      <td className="px-2.5 py-2"><span className={`ui-badge ${s.status_sinkronisasi === 'Tersinkron' ? 'ui-badge-sky' : s.status_sinkronisasi === 'Dimodifikasi Manual' ? 'ui-badge-amber' : 'ui-badge-slate'}`}>{s.status_sinkronisasi || 'Belum Sinkron'}</span></td>
-    </tr>
-  );
-});
-
-
-// =========================================================================
-// 3. DATA DAN TIPE
-// =========================================================================
-type ImportAction = 'skip' | 'replace' | 'keep_both';
-interface ImportConflict { id: number; importedData: Partial<Santri> & { catatan?: string }; existingData: Santri & { catatan?: string }; action: ImportAction; }
-
-const DB_MAP_FIELDS = [
-  { key: 'nama_lengkap', label: 'Nama Lengkap (Wajib)' }, { key: 'nis', label: 'NIS / No Induk' }, { key: 'nisn', label: 'NISN' }, { key: 'nik', label: 'NIK' },
-  { key: 'jenis_kelamin', label: 'Jenis Kelamin (L/P)' }, { key: 'tempat_lahir', label: 'Tempat Lahir' }, { key: 'tanggal_lahir', label: 'Tanggal Lahir' },
-  { key: 'kelas', label: 'Kelas' }, { key: 'asrama', label: 'Label' }, { key: 'status', label: 'Status (Aktif/Keluar/Pindah)' }, { key: 'alamat_jalan', label: 'Alamat' },
-  { key: 'provinsi', label: 'Provinsi' }, { key: 'kabupaten_kota', label: 'Kabupaten/Kota' }, { key: 'kecamatan', label: 'Kecamatan' }, { key: 'desa_kelurahan', label: 'Desa/Kelurahan' },
-  { key: 'nama_ayah', label: 'Nama Ayah' }, { key: 'pekerjaan_ayah', label: 'Pekerjaan Ayah' }, { key: 'nama_ibu', label: 'Nama Ibu' }, { key: 'pekerjaan_ibu', label: 'Pekerjaan Ibu' },
-  { key: 'catatan', label: 'Catatan Khusus' }, { key: 'tanggal_masuk', label: 'Tgl/Waktu Pencatatan (Masuk)' }, { key: 'tahun_masuk', label: 'Tahun Masuk' }, { key: 'tahun_keluar', label: 'Tahun Keluar' }
-];
-
-const BULK_EDIT_FIELDS = [
-  { key: 'kelas', label: 'Kelas' }, { key: 'asrama', label: 'Label' }, { key: 'status', label: 'Status (Aktif/Alumni/Keluar/Pindah)' }, { key: 'tanggal_masuk', label: 'Waktu Pencatatan' },
-  { key: 'tahun_masuk', label: 'Tahun Masuk' }, { key: 'tahun_keluar', label: 'Tahun Keluar' }, { key: 'jenis_kelamin', label: 'Jenis Kelamin' }, { key: 'provinsi', label: 'Provinsi' },
-  { key: 'kabupaten_kota', label: 'Kabupaten / Kota' }, { key: 'kecamatan', label: 'Kecamatan' }, { key: 'desa_kelurahan', label: 'Desa / Kelurahan' }, { key: 'alamat_jalan', label: 'Alamat (Jalan/RT/RW)' },
-  { key: 'kode_pos', label: 'Kode Pos' }, { key: 'tempat_lahir', label: 'Tempat Lahir' }, { key: 'tanggal_lahir', label: 'Tanggal Lahir' }, { key: 'nama_ayah', label: 'Nama Ayah' },
-  { key: 'pekerjaan_ayah', label: 'Pekerjaan Ayah' }, { key: 'nama_ibu', label: 'Nama Ibu' }, { key: 'pekerjaan_ibu', label: 'Pekerjaan Ibu' }, { key: 'nama_wali', label: 'Nama Wali' },
-  { key: 'no_hp_wali', label: 'No. HP Wali (WA)' }, { key: 'no_hp_santri', label: 'No. HP Santri' }, { key: 'catatan', label: 'Catatan Khusus' },
-];
+import {
+  useDebounce,
+  getCurrentDateTimeLocal,
+  parseDateForSort,
+  initialFormState,
+  CUSTOM_CLASS_ORDER,
+  sortSystemTags,
+  parseTagString,
+  DB_MAP_FIELDS,
+  type ImportConflict,
+} from '../utils/santriFormHelpers';
+import { SantriTableRow } from './santri/SantriTableRow';
+
+const DuplicateReviewModal = lazy(() => import('./DuplicateReviewModal'));
+const SantriDetailView = lazy(() => import('./SantriDetailView'));
+const SantriMergeModal = lazy(() => import('./SantriMergeModal'));
+const LabelManagementModal = lazy(() => import('./common/LabelManagementModal'));
+const SantriWhatsAppModal = lazy(() => import('./SantriWhatsAppModal'));
+const SantriRaportArchiveModal = lazy(() =>
+  import('./raport/SantriRaportArchiveModal').then(m => ({ default: m.SantriRaportArchiveModal }))
+);
+const SantriFormFields = lazy(() => import('./santri/SantriFormFields'));
+const SantriBulkEditModal = lazy(() =>
+  import('./santri/SantriModals').then(m => ({ default: m.SantriBulkEditModal }))
+);
+const SantriMappingModal = lazy(() =>
+  import('./santri/SantriModals').then(m => ({ default: m.SantriMappingModal }))
+);
+const SantriImportWizardModal = lazy(() =>
+  import('./santri/SantriModals').then(m => ({ default: m.SantriImportWizardModal }))
+);
+const SantriFailedImportsModal = lazy(() =>
+  import('./santri/SantriModals').then(m => ({ default: m.SantriFailedImportsModal }))
+);
+const SantriExportModal = lazy(() =>
+  import('./santri/SantriModals').then(m => ({ default: m.SantriExportModal }))
+);
 
 export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1117,17 +97,11 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [isBulkEditModalOpen, setIsBulkEditModalOpen] = useState(false);
   const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
-  const { dialogProps: bulkEditDialogProps } = useModalA11y(isBulkEditModalOpen, () => {
-    if (!isBulkSubmitting) setIsBulkEditModalOpen(false);
-  });
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [exportFilename, setExportFilename] = useState('');
   const [exportFormat, setExportFormat] = useState<BukuIndukExportFormat>('xls');
   const [includeInternalNotes, setIncludeInternalNotes] = useState(canEdit);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
-  const { dialogProps: exportDialogProps } = useModalA11y(isExportModalOpen, () => {
-    if (!isExportingExcel) setIsExportModalOpen(false);
-  });
   const [bulkEditField, setBulkEditField] = useState('kelas');
   const [bulkEditValue, setBulkEditValue] = useState('');
 
@@ -1583,7 +557,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -1591,6 +565,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
     const isExcel = fileName.endsWith('.xlsx') || fileName.endsWith('.xls');
 
     if (isExcel) {
+      const XLSX = await import('xlsx');
       const reader = new FileReader();
       reader.onload = (evt) => {
         try {
@@ -1617,7 +592,8 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
       };
       reader.readAsArrayBuffer(file);
     } else {
-      // Parser CSV via PapaParse
+      // Parser CSV via PapaParse (dimuat on-demand saat impor CSV)
+      const { default: Papa } = await import('papaparse');
       Papa.parse(file, {
         header: true,
         skipEmptyLines: true,
@@ -1765,6 +741,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
     let { data: inserted, error } = await supabase.from('santri').insert([payload]).select();
     if (error && String(error.message || '').toLowerCase().includes('nama_arab')) {
       const { nama_arab: _ignore, ...fallbackPayload } = payload as any;
+      void _ignore;
       const retry = await supabase.from('santri').insert([fallbackPayload]).select();
       inserted = retry.data;
       error = retry.error;
@@ -1808,6 +785,7 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
     let { error } = await supabase.from('santri').update(normalizedPayload).eq('id', selectedSantri.id);
     if (error && String(error.message || '').toLowerCase().includes('nama_arab')) {
       const { nama_arab: _ignore, ...fallbackPayload } = normalizedPayload as any;
+      void _ignore;
       const retry = await supabase.from('santri').update(fallbackPayload).eq('id', selectedSantri.id);
       error = retry.error;
     }
@@ -2128,201 +1106,54 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
         </div>
       </div>
 
-      {/* MODAL UBAH MASSAL */}
-      {isBulkEditModalOpen && (
-        <div {...bulkEditDialogProps} aria-label="Edit Massal Santri" className="ui-overlay">
-          <div className="ui-modal max-w-md">
-            <div className="ui-modal-header bg-amber-50/70">
-              <h3 className="text-base font-extrabold text-amber-900 flex items-center gap-2"><Edit className="w-4 h-4"/> Ubah {selectedIds.length} Data Massal</h3>
-              <IconButton 
-                type="button" 
-                onClick={() => setIsBulkEditModalOpen(false)} 
-                icon={<X className="w-4 h-4"/>}
-                label="Tutup"
-                variant="ghost"
-                size="sm"
-              />
-            </div>
-            <form onSubmit={handleBulkEditSubmit} className="flex flex-col flex-1 min-h-0">
-              <div className="ui-modal-body space-y-3.5">
-                <div>
-                  <label className="ui-label">Pilih Kolom yang akan diseragamkan</label>
-                  <select value={bulkEditField} onChange={(e) => {setBulkEditField(e.target.value); setBulkEditValue('');}} className="ui-input">
-                    {BULK_EDIT_FIELDS.map(field => (
-                      <option key={field.key} value={field.key}>{field.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="relative">
-                  <div className="flex justify-between items-center mb-1">
-                    <label className="ui-label !mb-0">Ketik / Pilih Nilai Baru</label>
-                    {bulkEditField === 'tanggal_masuk' && (
-                      <IconButton 
-                        type="button" 
-                        onClick={() => setBulkEditValue(getCurrentDateTimeLocal())} 
-                        icon={<Clock className="w-3.5 h-3.5"/>}
-                        label="Gunakan Waktu Saat Ini"
-                        variant="emerald"
-                        size="sm"
-                      />
-                    )}
-                  </div>
-                  {bulkEditField === 'status' ? (
-                     <select required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input"><option value="">-- Pilih Status --</option><option value="Aktif">Aktif</option><option value="Alumni/Lulus">Alumni / Lulus</option><option value="Keluar/Pindah">Keluar/Pindah</option></select>
-                  ) : bulkEditField === 'jenis_kelamin' ? (
-                     <select required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input"><option value="">-- Pilih --</option><option value="Laki-laki">Laki-laki</option><option value="Perempuan">Perempuan</option></select>
-                  ) : bulkEditField === 'tanggal_masuk' ? (
-                     <IndoDateTimeInput showCalendarIcon required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input" />
-                  ) : bulkEditField === 'tanggal_lahir' ? (
-                     <IndoDateInput showCalendarIcon required value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} className="ui-input" />
-                  ) : bulkEditField === 'catatan' ? (
-                     <textarea required rows={3} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder="Tulis catatan..." className="ui-input"></textarea>
-                  ) : (
-                    <>
-                      <input required type="text" list={`suggestions-${bulkEditField}`} value={bulkEditValue} onChange={(e) => setBulkEditValue(e.target.value)} placeholder={`Pilih/ketik ${bulkEditField.replace('_',' ')} baru...`} className="ui-input" />
-                      <datalist id={`suggestions-${bulkEditField}`}>
-                        {getUniqueValuesFor(bulkEditField).map(val => <option key={String(val)} value={String(val)} />)}
-                      </datalist>
-                    </>
-                  )}
-                </div>
-              </div>
-              <div className="ui-modal-footer">
-                <IconButton 
-                  type="button" 
-                  disabled={isBulkSubmitting}
-                  onClick={() => setIsBulkEditModalOpen(false)} 
-                  label="Batal"
-                  icon={<X className="w-4 h-4" />}
-                  variant="gray"
-                />
-                <IconButton 
-                  type="submit" 
-                  disabled={isBulkSubmitting}
-                  label={isBulkSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
-                  icon={isBulkSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  variant="emerald"
-                />
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* MODALS UBAH MASSAL & IMPORT EXCEL (Lazy-Loaded) */}
+      <Suspense fallback={null}>
+        {isBulkEditModalOpen && (
+          <SantriBulkEditModal
+            isOpen={isBulkEditModalOpen}
+            onClose={() => setIsBulkEditModalOpen(false)}
+            selectedCount={selectedIds.length}
+            bulkEditField={bulkEditField}
+            setBulkEditField={setBulkEditField}
+            bulkEditValue={bulkEditValue}
+            setBulkEditValue={setBulkEditValue}
+            isBulkSubmitting={isBulkSubmitting}
+            getUniqueValuesFor={getUniqueValuesFor}
+            onSubmit={handleBulkEditSubmit}
+          />
+        )}
 
-      {/* MODAL MAPPING & IMPORT */}
-      {isMappingModalOpen && (
-        <div className="ui-overlay">
-          <div className="ui-modal max-w-2xl">
-            <div className="ui-modal-header bg-sky-50/70">
-              <h3 className="text-base font-extrabold text-sky-900">Pencocokan Kolom Excel</h3>
-              <IconButton type="button" onClick={() => setIsMappingModalOpen(false)} icon={<X className="w-4 h-4"/>} label="Tutup" variant="ghost" size="sm" />
-            </div>
-            <div className="ui-modal-body bg-canvas text-xs sm:text-sm">
-              <div className="grid grid-cols-1 gap-2">
-                {DB_MAP_FIELDS.map(dbField => (
-                  <div key={dbField.key} className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4 bg-white p-2.5 rounded-xl border border-slate-200/80">
-                    <div className="sm:w-1/2 font-bold text-slate-700 text-xs">{dbField.label}</div>
-                    <div className="sm:w-1/2">
-                      <select value={columnMapping[dbField.key] || ''} onChange={(e) => setColumnMapping({...columnMapping, [dbField.key]: e.target.value})} className="ui-input !py-1.5">
-                        <option value="">-- Abaikan --</option>{csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
-                      </select>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="ui-modal-footer">
-              <IconButton 
-                type="button" 
-                onClick={() => setIsMappingModalOpen(false)} 
-                label="Batal"
-                icon={<X className="w-4 h-4" />}
-                variant="gray"
-              />
-              <IconButton 
-                type="button" 
-                onClick={processMappingAndShowConflicts} 
-                label="Lanjutkan ke Review Import"
-                icon={<ChevronRight className="w-4 h-4" />}
-                variant="sky"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+        {isMappingModalOpen && (
+          <SantriMappingModal
+            isOpen={isMappingModalOpen}
+            onClose={() => setIsMappingModalOpen(false)}
+            csvHeaders={csvHeaders}
+            columnMapping={columnMapping}
+            setColumnMapping={setColumnMapping}
+            onContinue={processMappingAndShowConflicts}
+          />
+        )}
 
-      {isImportWizardOpen && (
-        <div className="ui-overlay">
-          <div className="ui-modal max-w-5xl">
-            <div className="ui-modal-header bg-sky-50/70">
-              <h3 className="text-base font-extrabold text-sky-900 flex items-center gap-2"><FileText className="w-4 h-4"/> Review Import Data Santri</h3>
-              <IconButton onClick={() => setIsImportWizardOpen(false)} label="Tutup Review Import" icon={<X className="w-4 h-4"/>} variant="ghost" size="sm" />
-            </div>
-            <div className="ui-modal-body bg-canvas space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="ui-card p-3.5"><p className="text-xs font-bold text-slate-500">Data Baru (Aman diimpor)</p><p className="text-2xl font-black text-emerald-600 tabular-nums mt-0.5">{importReady.length}</p></div>
-                <div className="ui-card p-3.5 border-amber-200 bg-amber-50/70"><p className="text-xs font-bold text-amber-700">Duplikat Nama Ditemukan</p><p className="text-2xl font-black text-amber-600 tabular-nums flex items-center gap-2 mt-0.5"><AlertTriangle className="w-5 h-5"/> {importConflicts.length}</p></div>
-              </div>
-              {importConflicts.length > 0 && (
-                <div className="ui-card overflow-hidden">
-                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 font-extrabold text-slate-700 text-xs uppercase tracking-wide">Tindakan untuk Data Duplikat</div>
-                  <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto">
-                    {importConflicts.map((conflict) => (
-                      <div key={conflict.id} className="p-3.5 flex flex-col md:flex-row gap-3 justify-between items-start md:items-center hover:bg-slate-50">
-                        <div className="flex-1 min-w-0">
-                          <p className="font-bold text-slate-900 text-sm">{conflict.importedData.nama_lengkap}</p>
-                          <div className="text-xs text-slate-500 mt-1 space-y-0.5"><p><span className="font-semibold">DB Lama:</span> NIS: {conflict.existingData.nis || '-'} | Alamat: {conflict.existingData.alamat_jalan || '-'}</p><p><span className="font-semibold text-sky-700">File Baru:</span> NIS: {conflict.importedData.nis || '-'} | Alamat: {conflict.importedData.alamat_jalan || '-'}</p></div>
-                        </div>
-                        <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200 shrink-0">
-                          <label className={`cursor-pointer px-2.5 py-1 text-xs font-bold rounded-lg ${conflict.action === 'skip' ? 'bg-white shadow-xs text-slate-900' : 'text-slate-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'skip'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'skip' } : c))} />Abaikan</label>
-                          <label className={`cursor-pointer px-2.5 py-1 text-xs font-bold rounded-lg ${conflict.action === 'replace' ? 'bg-amber-100 shadow-xs text-amber-900' : 'text-slate-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'replace'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'replace' } : c))} />Timpa</label>
-                          <label className={`cursor-pointer px-2.5 py-1 text-xs font-bold rounded-lg ${conflict.action === 'keep_both' ? 'bg-sky-100 shadow-xs text-sky-900' : 'text-slate-500'}`}><input type="radio" className="hidden" checked={conflict.action === 'keep_both'} onChange={() => setImportConflicts(prev => prev.map(c => c.id === conflict.id ? { ...c, action: 'keep_both' } : c))} />Simpan Keduanya</label>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="ui-modal-footer">
-              <IconButton 
-                disabled={isImporting} 
-                onClick={() => setIsImportWizardOpen(false)} 
-                label="Batal"
-                icon={<X className="w-4 h-4" />}
-                variant="gray"
-              />
-              <IconButton 
-                disabled={isImporting} 
-                onClick={executeImport} 
-                label={isImporting ? 'Memproses Data...' : 'Mulai Eksekusi Import'}
-                icon={isImporting ? <RefreshCw className="w-4 h-4 animate-spin"/> : <Upload className="w-4 h-4"/>}
-                variant="emerald"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+        {isImportWizardOpen && (
+          <SantriImportWizardModal
+            isOpen={isImportWizardOpen}
+            onClose={() => setIsImportWizardOpen(false)}
+            importReady={importReady}
+            importConflicts={importConflicts}
+            setImportConflicts={setImportConflicts}
+            isImporting={isImporting}
+            onExecuteImport={executeImport}
+          />
+        )}
 
-      {failedImports.length > 0 && (
-        <div className="ui-overlay !z-[60]">
-          <div className="ui-modal max-w-xl ring-4 ring-rose-500/20">
-            <div className="ui-modal-header bg-rose-50/80">
-              <h3 className="text-base font-extrabold text-rose-800 flex items-center gap-2"><AlertTriangle className="w-5 h-5"/> {failedImports.length} Data Ditolak Server</h3>
-              <IconButton onClick={() => setFailedImports([])} label="Tutup Notifikasi" icon={<X className="w-4 h-4"/>} variant="ghost" size="sm" />
-            </div>
-            <div className="ui-modal-body space-y-3">
-              <p className="text-slate-700 leading-relaxed text-xs sm:text-sm">Server menolak <b>{failedImports.length} baris data</b> karena alasan teknis berikut (misalnya format tanggal tidak valid atau batasan kolom):</p>
-              <div className="bg-rose-50 border border-rose-200 rounded-xl p-3 text-xs max-h-48 overflow-y-auto"><ul className="list-disc pl-4 text-rose-800 space-y-1">{failedImports.slice(0, 15).map((f, i) => (<li key={i}><b>{f.payload.nama_lengkap}</b> (NIS: {f.payload.nis || '-'}, NIK: {f.payload.nik || '-'})<br/><span className="text-[11px] text-rose-600 font-mono">Pesan DB: {f.error}</span></li>))}{failedImports.length > 15 && <li className="font-bold">...dan {failedImports.length - 15} baris lainnya</li>}</ul></div>
-              <p className="text-xs text-slate-500">Data lain yang tidak bermasalah telah berhasil tersimpan di sistem. Anda dapat menyalin rincian error ke clipboard untuk perbaikan file sumber.</p>
-            </div>
-            <div className="ui-modal-footer">
-              <IconButton onClick={handleCopyFailedReport} icon={<FileText className="w-4 h-4" />} label="Salin Rincian Error ke Clipboard" variant="sky" />
-              <IconButton onClick={() => setFailedImports([])} icon={<X className="w-4 h-4" />} label="Tutup Notifikasi" variant="gray" />
-            </div>
-          </div>
-        </div>
-      )}
+        {failedImports.length > 0 && (
+          <SantriFailedImportsModal
+            failedImports={failedImports}
+            onClose={() => setFailedImports([])}
+            onCopyReport={handleCopyFailedReport}
+          />
+        )}
+      </Suspense>
 
       {/* ======================================================== */}
       {/* MODAL TAMBAH SANTRI BARU                                 */}
@@ -2360,15 +1191,17 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
             {/* Body */}
             <div className="ui-modal-body bg-canvas scrollbar-thin">
               <form id="addForm" onSubmit={handleSubmitAdd}>
-                <FormFields 
-                  dataTarget={formData} 
-                  onChange={handleInputChange} 
-                  onRegionChange={handleRegionChange} 
-                  availableTags={allAvailableTags}
-                  onTagsUpdated={(newTag) => {
-                    setAllAvailableTags(prev => sortSystemTags(Array.from(new Set([...prev, newTag]))));
-                  }}
-                />
+                <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Memuat formulir santri...</div>}>
+                  <SantriFormFields
+                    dataTarget={formData}
+                    onChange={handleInputChange}
+                    onRegionChange={handleRegionChange}
+                    availableTags={allAvailableTags}
+                    onTagsUpdated={newTag => {
+                      setAllAvailableTags(prev => sortSystemTags(Array.from(new Set([...prev, newTag]))));
+                    }}
+                  />
+                </Suspense>
               </form>
             </div>
 
@@ -2472,18 +1305,22 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
             <div className="ui-modal-body bg-canvas scrollbar-thin">
               {isDetailEditMode ? (
                 <form id="editForm" onSubmit={handleSubmitEdit}>
-                  <FormFields 
-                    dataTarget={selectedSantri} 
-                    onChange={handleInputChange} 
-                    onRegionChange={handleRegionChange} 
-                    availableTags={allAvailableTags}
-                    onTagsUpdated={(newTag) => {
-                      setAllAvailableTags(prev => sortSystemTags(Array.from(new Set([...prev, newTag]))));
-                    }}
-                  />
+                  <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Memuat formulir edit santri...</div>}>
+                    <SantriFormFields
+                      dataTarget={selectedSantri}
+                      onChange={handleInputChange}
+                      onRegionChange={handleRegionChange}
+                      availableTags={allAvailableTags}
+                      onTagsUpdated={newTag => {
+                        setAllAvailableTags(prev => sortSystemTags(Array.from(new Set([...prev, newTag]))));
+                      }}
+                    />
+                  </Suspense>
                 </form>
               ) : (
-                <SantriDetailView santri={selectedSantri} />
+                <Suspense fallback={<div className="py-10 text-center text-xs text-slate-500">Memuat detail santri...</div>}>
+                  <SantriDetailView santri={selectedSantri} />
+                </Suspense>
               )}
             </div>
 
@@ -2538,216 +1375,85 @@ export default function SantriPage({ canEdit = true }: { canEdit?: boolean }) {
         </div>
       )}
 
-      {/* MODAL GABUNG DATA SANTRI TERPILIH */}
-      <SantriMergeModal
-        isOpen={isMergeModalOpen}
-        onClose={() => setIsMergeModalOpen(false)}
-        selectedSantri={selectedSantriList}
-        onMerged={(mergedMessage) => {
-          setIsMergeModalOpen(false);
-          setSelectedIds([]);
-          showMessage('success', mergedMessage, 7000);
-          fetchData();
-        }}
-      />
+      {/* MODAL GABUNG DATA SANTRI, DUPLIKAT, WA & ARSIP RAPORT (Lazy-Loaded) */}
+      <Suspense fallback={null}>
+        {isMergeModalOpen && (
+          <SantriMergeModal
+            isOpen={isMergeModalOpen}
+            onClose={() => setIsMergeModalOpen(false)}
+            selectedSantri={selectedSantriList}
+            onMerged={(mergedMessage) => {
+              setIsMergeModalOpen(false);
+              setSelectedIds([]);
+              showMessage('success', mergedMessage, 7000);
+              fetchData();
+            }}
+          />
+        )}
 
-      {/* MODAL REVIEW NAMA DOBEL & STANDARISASI TITLE CASE */}
-      <DuplicateReviewModal
-        isOpen={isDuplicateModalOpen}
-        onClose={() => setIsDuplicateModalOpen(false)}
-        onDataChanged={fetchData}
-      />
+        {isDuplicateModalOpen && (
+          <DuplicateReviewModal
+            isOpen={isDuplicateModalOpen}
+            onClose={() => setIsDuplicateModalOpen(false)}
+            onDataChanged={fetchData}
+          />
+        )}
 
-      {/* MODAL KIRIM WHATSAPP KE SANTRI / WALI */}
-      <SantriWhatsAppModal
-        isOpen={isWaModalOpen}
-        onClose={() => setIsWaModalOpen(false)}
-        santri={selectedSantriForWa}
-        onSavePhone={handleSaveSantriPhone}
-      />
+        {isWaModalOpen && (
+          <SantriWhatsAppModal
+            isOpen={isWaModalOpen}
+            onClose={() => setIsWaModalOpen(false)}
+            santri={selectedSantriForWa}
+            onSavePhone={handleSaveSantriPhone}
+          />
+        )}
 
-      {/* MODAL ARSIP RIWAYAT MULTI-RAPORT SANTRI */}
-      {archiveRaportSantri && (
-        <SantriRaportArchiveModal
-          isOpen={!!archiveRaportSantri}
-          santriId={archiveRaportSantri.id}
-          santriName={archiveRaportSantri.nama_lengkap}
-          santriNis={archiveRaportSantri.nis}
-          santriKelas={archiveRaportSantri.kelas}
-          onClose={() => setArchiveRaportSantri(null)}
-        />
-      )}
+        {archiveRaportSantri && (
+          <SantriRaportArchiveModal
+            isOpen={!!archiveRaportSantri}
+            santriId={archiveRaportSantri.id}
+            santriName={archiveRaportSantri.nama_lengkap}
+            santriNis={archiveRaportSantri.nis}
+            santriKelas={archiveRaportSantri.kelas}
+            onClose={() => setArchiveRaportSantri(null)}
+          />
+        )}
+      </Suspense>
 
-      {/* MODAL EKSPOR EXCEL BUKU INDUK SANTRI (SEMUA HALAMAN / HASIL FILTER) */}
+      {/* MODAL EKSPOR EXCEL BUKU INDUK SANTRI (Lazy-Loaded) */}
       {isExportModalOpen && (
-        <div
-          {...exportDialogProps}
-          aria-labelledby="export-buku-induk-title"
-          className="ui-overlay"
-          onClick={() => { if (!isExportingExcel) setIsExportModalOpen(false); }}
-        >
-          <div
-            className="ui-modal max-w-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="ui-modal-header bg-gradient-to-r from-emerald-50/80 via-white to-white">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center shrink-0 shadow-xs">
-                  <FileSpreadsheet className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 id="export-buku-induk-title" className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-                    Ekspor Buku Induk Santri
-                  </h3>
-                  <p className="text-xs text-slate-500 truncate">
-                    Mencakup seluruh halaman data yang sedang ditampilkan
-                  </p>
-                </div>
-              </div>
-              <IconButton
-                onClick={() => setIsExportModalOpen(false)}
-                disabled={isExportingExcel}
-                label="Tutup Modal Ekspor"
-                icon={<X className="w-4 h-4" />}
-                variant="ghost"
-                size="sm"
-              />
-            </div>
-
-            <form onSubmit={handleExecuteExport} className="flex flex-col flex-1 min-h-0">
-              <div className="ui-modal-body space-y-3.5">
-              {/* Ringkasan Cakupan Data */}
-              <div className={`p-3.5 rounded-2xl border ${
-                exportRecommendation.isFiltered
-                  ? 'bg-amber-50/70 border-amber-200'
-                  : 'bg-emerald-50/70 border-emerald-200'
-              }`}>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className={`ui-badge ${
-                    exportRecommendation.isFiltered ? 'ui-badge-amber' : 'ui-badge-emerald'
-                  }`}>
-                    {exportRecommendation.isFiltered ? 'Hasil Filter / Pencarian Aktif' : 'Semua Data Buku Induk'}
-                  </span>
-                  <span className="text-xs font-extrabold text-slate-800">
-                    {exportTargetRows.length} Santri
-                  </span>
-                </div>
-                <p className="text-xs text-slate-700 font-medium leading-relaxed">
-                  {exportRecommendation.scopeSummary}
-                </p>
-              </div>
-
-              {/* Nama File Rekomendasi (dapat disesuaikan) */}
-              <div>
-                <label htmlFor="export-buku-induk-filename" className="ui-label">
-                  Nama File Rekomendasi
-                </label>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1 flex items-center">
-                    <input
-                      id="export-buku-induk-filename"
-                      type="text"
-                      required
-                      disabled={isExportingExcel}
-                      value={exportFilename}
-                      onChange={(e) => setExportFilename(e.target.value)}
-                      placeholder={exportRecommendation.baseName}
-                      className="ui-input !pr-14 font-semibold"
-                    />
-                    <span className="absolute right-3 text-xs font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg pointer-events-none">
-                      .{exportFormat}
-                    </span>
-                  </div>
-                  <IconButton
-                    type="button"
-                    disabled={isExportingExcel || exportFilename === exportRecommendation.baseName}
-                    onClick={() => setExportFilename(exportRecommendation.baseName)}
-                    label="Kembalikan ke Nama File Rekomendasi"
-                    icon={<RotateCcw className="w-4 h-4" />}
-                    variant="gray"
-                    size="md"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-600 mt-1.5">
-                  Nama file otomatis menyesuaikan filter/pencarian aktif dan tanggal hari ini.
-                </p>
-              </div>
-
-              {/* Pilihan Format File */}
-              <div>
-                <label htmlFor="export-buku-induk-format" className="ui-label">
-                  Format File Excel
-                </label>
-                <select
-                  id="export-buku-induk-format"
-                  disabled={isExportingExcel}
-                  value={exportFormat}
-                  onChange={(e) => setExportFormat(e.target.value as BukuIndukExportFormat)}
-                  className="ui-input cursor-pointer"
-                >
-                  <option value="xls">Excel 97–2003 (.xls) — Rekomendasi Kompatibilitas Luas</option>
-                  <option value="xlsx">Excel Modern (.xlsx) — Header Berwarna &amp; Auto-Filter</option>
-                </select>
-              </div>
-
-              {/* Opsi Catatan Internal (khusus pengguna yang berhak edit) */}
-              {canEdit && (
-                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={isExportingExcel}
-                    checked={includeInternalNotes}
-                    onChange={(e) => setIncludeInternalNotes(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded accent-emerald-700 shrink-0"
-                  />
-                  <span className="text-xs text-slate-700 leading-relaxed">
-                    <strong className="block text-slate-900">Sertakan kolom Catatan Internal Pengurus</strong>
-                    Matikan opsi ini jika file Excel akan dibagikan ke pihak luar atau wali santri.
-                  </span>
-                </label>
-              )}
-
-              </div>
-
-              {/* Footer Aksi Sticky */}
-              <div className="ui-modal-footer justify-between">
-                <span className="text-xs text-slate-600 truncate" title={normalizeExportFilename(exportFilename, exportRecommendation.baseName, exportFormat)}>
-                  File: <strong className="text-slate-900">{normalizeExportFilename(exportFilename, exportRecommendation.baseName, exportFormat)}</strong>
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <IconButton
-                    type="button"
-                    disabled={isExportingExcel}
-                    onClick={() => setIsExportModalOpen(false)}
-                    label="Batal Ekspor"
-                    icon={<X className="w-4 h-4" />}
-                    variant="gray"
-                    size="md"
-                  />
-                  <IconButton
-                    type="submit"
-                    disabled={isExportingExcel || exportTargetRows.length === 0}
-                    label={isExportingExcel ? 'Mengekspor Excel...' : `Unduh ${exportFormat.toUpperCase()} (${exportTargetRows.length} Santri)`}
-                    icon={isExportingExcel ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                    variant="emerald"
-                    size="md"
-                  />
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <SantriExportModal
+            isOpen={isExportModalOpen}
+            onClose={() => setIsExportModalOpen(false)}
+            isExportingExcel={isExportingExcel}
+            exportRecommendation={exportRecommendation}
+            exportTargetCount={exportTargetRows.length}
+            exportFilename={exportFilename}
+            setExportFilename={setExportFilename}
+            exportFormat={exportFormat}
+            setExportFormat={setExportFormat}
+            canEdit={canEdit}
+            includeInternalNotes={includeInternalNotes}
+            setIncludeInternalNotes={setIncludeInternalNotes}
+            onSubmit={handleExecuteExport}
+          />
+        </Suspense>
       )}
 
       {/* MODAL MANAJEMEN LABEL & KELAS */}
-      <LabelManagementModal
-        isOpen={isLabelModalOpen}
-        onClose={() => setIsLabelModalOpen(false)}
-        onLabelsUpdated={() => {
-          fetchData();
-          loadAllSystemTags();
-        }}
-      />
+      {isLabelModalOpen && (
+        <Suspense fallback={null}>
+          <LabelManagementModal
+            isOpen={isLabelModalOpen}
+            onClose={() => setIsLabelModalOpen(false)}
+            onLabelsUpdated={() => {
+              fetchData();
+              loadAllSystemTags();
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

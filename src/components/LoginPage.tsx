@@ -109,13 +109,18 @@ export default function LoginPage() {
   const handleGoogleLogin = async () => {
     setErrorMsg(null);
     setLoading(true);
-    const redirectUrl = window.location.origin;
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: redirectUrl }
-    });
-    if (error) {
-      setErrorMsg(formatFriendlyError(error, 'Gagal menghubungkan ke layanan login Google. Silakan coba lagi.'));
+    try {
+      const redirectUrl = `${window.location.origin}/`;
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: redirectUrl }
+      });
+      if (error) {
+        setErrorMsg(formatFriendlyError(error, 'Gagal menghubungkan ke layanan login Google. Silakan coba lagi.'));
+        setLoading(false);
+      }
+    } catch (err) {
+      setErrorMsg(formatFriendlyError(err, 'Gagal menghubungkan ke layanan login Google. Silakan coba lagi.'));
       setLoading(false);
     }
   };
@@ -215,6 +220,8 @@ export default function LoginPage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
+                    title={`Masuk dengan ${tab.label}`}
+                    aria-label={`Masuk dengan ${tab.label}`}
                     onClick={() => {
                       setMethod(tab.id);
                       setErrorMsg(null);

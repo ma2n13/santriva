@@ -488,66 +488,79 @@ export default function DataSantriBayarTab({ initialSearch = '' }: { initialSear
 
       {/* Modal Salin Link Massal */}
       {isCopyModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg p-6 max-h-[90vh] flex flex-col border-t-8 border-sky-500">
-            <div className="flex justify-between items-center mb-5 shrink-0">
-              <h3 className="font-black text-xl text-slate-800 flex items-center">
-                <Copy className="mr-2 text-sky-600"/> Salin Link Massal untuk Wali
+        <div className="ui-overlay" onClick={() => setIsCopyModalOpen(false)}>
+          <div className="ui-modal w-full max-w-lg border-t-4 border-sky-600" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 className="font-extrabold text-base sm:text-lg text-slate-900 flex items-center gap-2 font-display">
+                <Copy className="w-4 h-4 text-sky-600 shrink-0" />
+                <span>Salin Link Massal untuk Wali</span>
               </h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 iconOnly={true} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsCopyModalOpen(false)} 
               />
             </div>
-            
-            <div className="mb-4 shrink-0">
-              <p className="text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Filter Target Salin:</p>
-              <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-thin">
-                <button 
-                  onClick={() => setCopyLabels([])} 
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
-                    copyLabels.length === 0 ? 'bg-sky-600 text-white border-sky-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  Semua Santri
-                </button>
-                {labels.map(l => (
+
+            <div className="ui-modal-body flex flex-col gap-3.5">
+              <div>
+                <p className="ui-label">Filter Target Salin</p>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-thin">
                   <button 
-                    key={l} 
-                    onClick={() => setCopyLabels(handleToggleSmartLabel(copyLabels, l))} 
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
-                      copyLabels.includes(l) ? 'bg-sky-600 text-white border-sky-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    type="button"
+                    onClick={() => setCopyLabels([])} 
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
+                      copyLabels.length === 0 ? 'bg-sky-600 text-white border-sky-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
-                    {l} {copyLabels.includes(l) && '✓'}
+                    Semua Santri
                   </button>
-                ))}
+                  {labels.map(l => (
+                    <button 
+                      key={l} 
+                      type="button"
+                      onClick={() => setCopyLabels(handleToggleSmartLabel(copyLabels, l))} 
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
+                        copyLabels.includes(l) ? 'bg-sky-600 text-white border-sky-600 shadow-xs' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {l} {copyLabels.includes(l) && '✓'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-[180px] flex flex-col">
+                <p className="text-xs text-slate-500 mb-1.5 shrink-0">
+                  Format link disesuaikan: <b>Nama : Link</b>.
+                </p>
+                <textarea 
+                  readOnly 
+                  rows={8}
+                  value={getCopyText()} 
+                  className="ui-input flex-1 text-xs bg-slate-50 whitespace-pre font-mono resize-none text-slate-700"
+                />
               </div>
             </div>
 
-            <div className="mb-5 flex-1 min-h-[180px] flex flex-col">
-              <p className="text-xs text-slate-500 mb-2 shrink-0">
-                Format link disesuaikan: <b>Nama : Link</b>.
-              </p>
-              <textarea 
-                readOnly 
-                value={getCopyText()} 
-                className="w-full flex-1 border border-slate-200 rounded-2xl p-4 text-xs bg-slate-50 outline-none whitespace-pre focus:ring-2 focus:ring-emerald-500/20 font-mono resize-none text-slate-700"
+            <div className="ui-modal-footer">
+              <IconButton
+                type="button"
+                label="Tutup"
+                icon={<X size={16} />}
+                variant="gray"
+                size="md"
+                onClick={() => setIsCopyModalOpen(false)}
               />
-            </div>
-
-            <div className="flex justify-end shrink-0 pt-4 border-t border-slate-100">
               <IconButton
                 label={copySuccess ? "Berhasil Disalin ke Clipboard!" : "Salin ke Clipboard"}
-
                 variant={copySuccess ? "emerald" : "sky"}
                 size="md"
                 icon={copySuccess ? <CheckCircle2 size={16} /> : <Copy size={16} />}
                 onClick={executeCopy}
-                className="w-full justify-center"
               />
             </div>
           </div>
@@ -563,59 +576,61 @@ export default function DataSantriBayarTab({ initialSearch = '' }: { initialSear
 
       {/* Modal Tambah/Edit Santri */}
       {isModalOpen && (
-        <div {...santriModalDialogProps} aria-label={formData.id ? 'Edit Data Santri' : 'Tambah Santri'} className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90dvh] flex flex-col border-t-8 border-emerald-800">
-            <div className="flex justify-between items-center p-6 border-b border-slate-100 shrink-0">
-              <h3 className="font-black text-xl text-slate-800">{formData.id ? 'Edit Data Santri' : 'Tambah Santri'}</h3>
+        <div {...santriModalDialogProps} aria-label={formData.id ? 'Edit Data Santri' : 'Tambah Santri'} className="ui-overlay" onClick={() => !isSavingSantri && setIsModalOpen(false)}>
+          <div className="ui-modal w-full max-w-md border-t-4 border-emerald-800" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 className="font-extrabold text-base sm:text-lg text-slate-900 font-display">{formData.id ? 'Edit Data Santri' : 'Tambah Santri'}</h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 iconOnly={true} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsModalOpen(false)} 
               />
             </div>
-            <div className="p-6 overflow-y-auto">
-              {!formData.id && (
-                <div className="flex gap-2 mb-6 bg-slate-100 p-1.5 rounded-2xl">
-                  <button 
-                    type="button" 
-                    onClick={() => setFormMode('single')} 
-                    className={`flex-1 py-2 text-sm font-bold rounded-xl transition ${
-                      formMode === 'single' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    Individu
-                  </button>
-                  <button 
-                    type="button" 
-                    onClick={() => setFormMode('mass')} 
-                    className={`flex-1 py-2 text-sm font-bold rounded-xl transition ${
-                      formMode === 'mass' ? 'bg-white shadow-xs text-slate-800' : 'text-slate-500 hover:text-slate-700'
-                    }`}
-                  >
-                    Massal
-                  </button>
-                </div>
-              )}
 
-              <form onSubmit={handleSaveSantri} className="space-y-4">
+            <form onSubmit={handleSaveSantri} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4">
+                {!formData.id && (
+                  <div className="ui-tabs w-full">
+                    <button 
+                      type="button" 
+                      onClick={() => setFormMode('single')} 
+                      className={`ui-tab flex-1 ${
+                        formMode === 'single' ? 'ui-tab-active' : 'ui-tab-inactive'
+                      }`}
+                    >
+                      Individu
+                    </button>
+                    <button 
+                      type="button" 
+                      onClick={() => setFormMode('mass')} 
+                      className={`ui-tab flex-1 ${
+                        formMode === 'mass' ? 'ui-tab-active' : 'ui-tab-inactive'
+                      }`}
+                    >
+                      Massal
+                    </button>
+                  </div>
+                )}
+
                 {formMode === 'single' ? (
                   <>
                     <div>
-                      <label htmlFor="bayar-santri-name" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Nama Lengkap Santri</label>
+                      <label htmlFor="bayar-santri-name" className="ui-label">Nama Lengkap Santri *</label>
                       <input 
                         id="bayar-santri-name"
                         required 
                         disabled={isSavingSantri}
                         value={formData.name} 
                         onChange={e => setFormData({ ...formData, name: e.target.value })} 
-                        className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-700 transition" 
+                        className="ui-input font-semibold" 
                         placeholder="Misal: Ahmad Zaki" 
                       />
                     </div>
                     <div>
-                      <label htmlFor="bayar-santri-phone" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">No. WhatsApp Wali (Opsional)</label>
+                      <label htmlFor="bayar-santri-phone" className="ui-label">No. WhatsApp Wali (Opsional)</label>
                       <div className="flex gap-2 items-center w-full">
                         <input 
                           id="bayar-santri-phone"
@@ -623,24 +638,23 @@ export default function DataSantriBayarTab({ initialSearch = '' }: { initialSear
                           disabled={isSavingSantri}
                           value={formData.phone} 
                           onChange={e => setFormData({ ...formData, phone: e.target.value })} 
-                          className="flex-1 min-w-0 border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-700 transition" 
+                          className="ui-input flex-1 min-w-0 font-semibold tabular-nums" 
                           placeholder="Contoh: 08123456789" 
                         />
-                        <button 
-                          type="button" 
-                          onClick={handlePickContact} 
-                          className="shrink-0 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 px-4 py-3 rounded-xl font-bold transition flex items-center justify-center shadow-xs" 
-                          title="Ambil dari Kontak HP"
-                          aria-label="Ambil nomor dari Kontak HP"
-                        >
-                          <Contact size={20} />
-                        </button>
+                        <IconButton
+                          type="button"
+                          onClick={handlePickContact}
+                          icon={<Contact size={18} />}
+                          label="Ambil nomor dari Kontak HP"
+                          variant="emerald"
+                          size="md"
+                        />
                       </div>
                     </div>
                   </>
                 ) : (
                   <div>
-                    <label htmlFor="bayar-santri-mass" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Daftar Nama &amp; WA (Format: Nama, No WA)</label>
+                    <label htmlFor="bayar-santri-mass" className="ui-label">Daftar Nama &amp; WA (Format: Nama, No WA) *</label>
                     <textarea 
                       id="bayar-santri-mass"
                       required 
@@ -649,15 +663,15 @@ export default function DataSantriBayarTab({ initialSearch = '' }: { initialSear
                       placeholder="Ahmad Zaki, 0812345678&#10;Budi Santoso, +628987654&#10;Muhammad Ali" 
                       value={massNames} 
                       onChange={e => setMassNames(e.target.value)} 
-                      className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-emerald-500/20 font-medium text-slate-700 transition leading-relaxed" 
+                      className="ui-input leading-relaxed" 
                     />
-                    <p className="text-[11px] text-slate-600 mt-1.5 font-semibold">Gunakan tanda koma (,) untuk memisahkan Nama dan Nomor WA.</p>
+                    <p className="ui-helper-text">Gunakan tanda koma (,) untuk memisahkan Nama dan Nomor WA.</p>
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Pilih Label / Kelas</label>
-                  <div className="flex flex-wrap gap-2 mb-3 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
+                  <label className="ui-label">Pilih Label / Kelas</label>
+                  <div className="flex flex-wrap gap-2 mb-2.5 bg-slate-50 p-3 rounded-xl border border-slate-200 max-h-36 overflow-y-auto">
                     {modalAvailableLabels.map(l => (
                       <label key={l} className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
                         <input 
@@ -677,64 +691,78 @@ export default function DataSantriBayarTab({ initialSearch = '' }: { initialSear
                     placeholder="+ Tambah Label Baru (Ketik di sini)" 
                     value={formData.newTag} 
                     onChange={e => setFormData({ ...formData, newTag: e.target.value })} 
-                    className="w-full border border-sky-200 rounded-xl px-4 py-2.5 bg-sky-50/50 outline-none focus:ring-2 focus:ring-sky-500/20 font-bold text-sky-900 transition text-sm" 
+                    className="ui-input !border-sky-200 !bg-sky-50/60 focus:!bg-white font-semibold text-sky-900" 
                   />
                 </div>
+              </div>
 
-                <div className="flex justify-end gap-2 pt-4 mt-2 border-t border-slate-100">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-                    variant="gray"
-                    size="md"
-                    disabled={isSavingSantri}
-                    onClick={() => setIsModalOpen(false)}
-                  />
-                  <IconButton
-                    type="submit"
-                    label={isSavingSantri ? 'Menyimpan...' : 'Simpan Data'}
-                    variant="emerald"
-                    size="md"
-                    disabled={isSavingSantri}
-                    icon={isSavingSantri ? <Loader2 size={16} className="animate-spin" /> : undefined}
-                  />
-                </div>
-              </form>
-            </div>
+              <div className="ui-modal-footer">
+                <IconButton
+                  type="button"
+                  label="Batal"
+                  icon={<X size={16} />}
+                  variant="gray"
+                  size="md"
+                  disabled={isSavingSantri}
+                  onClick={() => setIsModalOpen(false)}
+                />
+                <IconButton
+                  type="submit"
+                  label={isSavingSantri ? 'Menyimpan...' : 'Simpan Data'}
+                  variant="emerald"
+                  size="md"
+                  disabled={isSavingSantri}
+                  icon={isSavingSantri ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* Modal QR Code */}
       {isQRModalOpen && selectedSantri && (
-        <div {...qrModalDialogProps} aria-labelledby="qr-modal-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 w-full max-w-sm max-h-[90dvh] overflow-y-auto text-center relative shadow-2xl border-t-8 border-emerald-800">
-            <IconButton 
-              label="Tutup" 
-              icon={<X size={18}/>} 
-              variant="ghost" 
-              onClick={() => setIsQRModalOpen(false)} 
-              className="absolute top-4 right-4"
-            />
-            <h3 id="qr-modal-title" className="font-black text-xl mb-6 text-slate-800">Tautan &amp; QR Portal Santri</h3>
-            <div className="flex justify-center mb-6 p-5 bg-white border-2 border-slate-100 rounded-3xl shadow-xs inline-block">
-              <QRCodeSVG value={`${window.location.origin}/s/${selectedSantri.kode_unik}`} size={180} />
+        <div {...qrModalDialogProps} aria-labelledby="qr-modal-title" className="ui-overlay" onClick={() => setIsQRModalOpen(false)}>
+          <div className="ui-modal w-full max-w-sm border-t-4 border-emerald-800" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 id="qr-modal-title" className="font-extrabold text-base sm:text-lg text-slate-900 font-display">Tautan &amp; QR Portal Santri</h3>
+              <IconButton 
+                label="Tutup" 
+                icon={<X size={18}/>} 
+                variant="ghost" 
+                size="sm"
+                onClick={() => setIsQRModalOpen(false)} 
+              />
             </div>
-            <p className="text-lg text-slate-800 mb-1 font-black">{selectedSantri.name}</p>
-            <p className="text-[11px] text-slate-600 font-bold uppercase mb-6 tracking-widest">
-              {parseTags(selectedSantri.tag).join(', ') || 'Tanpa Label'} {selectedSantri.phone ? `• ${selectedSantri.phone}` : ''}
-            </p>
-            <IconButton
-              label="Salin Link Portal Santri"
-              variant="emerald"
-              size="lg"
-              icon={<Share2 size={18} />}
-              onClick={async () => { 
-                await navigator.clipboard.writeText(`${window.location.origin}/s/${selectedSantri.kode_unik}`); 
-                alert('Tautan Portal Santri (Keuangan & Akademik) berhasil disalin!'); 
-              }}
-              className="w-full justify-center"
-            />
+            <div className="ui-modal-body text-center">
+              <div className="inline-flex justify-center mb-4 p-4 bg-white border border-slate-200 rounded-2xl shadow-xs">
+                <QRCodeSVG value={`${window.location.origin}/s/${selectedSantri.kode_unik}`} size={180} />
+              </div>
+              <p className="text-base text-slate-900 mb-1 font-extrabold">{selectedSantri.name}</p>
+              <p className="text-[11px] text-slate-500 font-bold uppercase tracking-wider tabular-nums">
+                {parseTags(selectedSantri.tag).join(', ') || 'Tanpa Label'} {selectedSantri.phone ? `• ${selectedSantri.phone}` : ''}
+              </p>
+            </div>
+            <div className="ui-modal-footer">
+              <IconButton
+                type="button"
+                label="Tutup"
+                icon={<X size={16} />}
+                variant="gray"
+                size="md"
+                onClick={() => setIsQRModalOpen(false)}
+              />
+              <IconButton
+                label="Salin Link Portal Santri"
+                variant="emerald"
+                size="md"
+                icon={<Share2 size={16} />}
+                onClick={async () => { 
+                  await navigator.clipboard.writeText(`${window.location.origin}/s/${selectedSantri.kode_unik}`); 
+                  alert('Tautan Portal Santri (Keuangan & Akademik) berhasil disalin!'); 
+                }}
+              />
+            </div>
           </div>
         </div>
       )}

@@ -194,9 +194,33 @@ export function toArabicDigits(num: number | string): string {
 }
 
 // ==========================================
+// FORMAT NILAI RATA-RATA (2 DIGIT DESIMAL, KOMA INDONESIA: cth 67,90)
+// ==========================================
+export function roundRataRata(val: number): number {
+  if (!Number.isFinite(val)) return 0;
+  return Number(val.toFixed(2));
+}
+
+export function formatRataRata(
+  val: number | string | null | undefined,
+  emptyFallback = '0,00'
+): string {
+  if (val === null || val === undefined || val === '') return emptyFallback;
+  const num = typeof val === 'string' ? Number(val.replace(',', '.')) : Number(val);
+  if (!Number.isFinite(num)) return emptyFallback;
+  return num.toFixed(2).replace('.', ',');
+}
+
+// ==========================================
 // PREDIKAT ARAB & INDONESIA
 // ==========================================
-export function getPredikatRaport(nilai: number): { ar: PredikatRaportAr; id: PredikatRaportId; badgeColor: string } {
+export function getPredikatRaport(
+  nilai: number,
+  kkm = 40
+): { ar: PredikatRaportAr; id: PredikatRaportId; badgeColor: string } {
+  if (nilai < kkm) {
+    return { ar: 'راسب', id: 'Kurang', badgeColor: 'bg-rose-100 text-rose-800 border-rose-300' };
+  }
   if (nilai >= 90) {
     return { ar: 'ممتاز', id: 'Istimewa', badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-300' };
   }
@@ -206,10 +230,7 @@ export function getPredikatRaport(nilai: number): { ar: PredikatRaportAr; id: Pr
   if (nilai >= 70) {
     return { ar: 'جيد', id: 'Baik', badgeColor: 'bg-blue-100 text-blue-800 border-blue-300' };
   }
-  if (nilai >= 60) {
-    return { ar: 'مقبول', id: 'Cukup', badgeColor: 'bg-amber-100 text-amber-800 border-amber-300' };
-  }
-  return { ar: 'راسب', id: 'Kurang', badgeColor: 'bg-rose-100 text-rose-800 border-rose-300' };
+  return { ar: 'مقبول', id: 'Cukup', badgeColor: 'bg-amber-100 text-amber-800 border-amber-300' };
 }
 
 // ==========================================
@@ -338,7 +359,7 @@ export const SAMPLE_PERCOBAAN_RAPORT: RaportSemesterRecord = {
     generated_at: new Date().toISOString()
   },
   wali_kelas_nama: 'Ustadz Ahmad Sirojudin Abbas, S.E., M.Pd.',
-  wali_kelas_nip: '19840212 201201 1 003',
+  wali_kelas_nip: '',
   kepala_madrasah_nama: 'KH. Mundziri Jauhari',
   tanggal_raport_hijri: '٢٠ جُمَادَى الآخِرَةِ ١٤٤٨ هـ',
   tanggal_raport_masehi: '22 Oktober 2026',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue, lazy, Suspense } from 'react';
 import { 
   Calendar, BookOpen, Users, Download, Upload, Plus, 
   RotateCcw, Search, AlertTriangle, 
@@ -38,15 +38,17 @@ import {
 import { KNOWN_TEACHER_PHONES } from '../../services/teacherAccountSyncService';
 import { exportJadwalToExcelOfficial, exportJadwalToPdfOfficial } from '../../services/jadwalExportService';
 import { formatWhatsAppUrl } from '../../utils/phoneFormat';
-import JadwalSlotDetailModal from './JadwalSlotDetailModal';
-import JadwalImportModal from './JadwalImportModal';
-import JadwalBuilderModal from './JadwalBuilderModal';
-import GuruEditModal from './GuruEditModal';
-import AiSchedulePlannerModal from './AiSchedulePlannerModal';
-import TeacherUserSyncModal from './TeacherUserSyncModal';
-import UserQuickDetailModal from '../common/UserQuickDetailModal';
-import { JadwalHistoryModal } from './JadwalHistoryModal';
-import JurnalKelasPrintModal from './JurnalKelasPrintModal';
+const JadwalSlotDetailModal = lazy(() => import('./JadwalSlotDetailModal'));
+const JadwalImportModal = lazy(() => import('./JadwalImportModal'));
+const JadwalBuilderModal = lazy(() => import('./JadwalBuilderModal'));
+const GuruEditModal = lazy(() => import('./GuruEditModal'));
+const AiSchedulePlannerModal = lazy(() => import('./AiSchedulePlannerModal'));
+const TeacherUserSyncModal = lazy(() => import('./TeacherUserSyncModal'));
+const UserQuickDetailModal = lazy(() => import('../common/UserQuickDetailModal'));
+const JadwalHistoryModal = lazy(() =>
+  import('./JadwalHistoryModal').then(m => ({ default: m.JadwalHistoryModal }))
+);
+const JurnalKelasPrintModal = lazy(() => import('./JurnalKelasPrintModal'));
 import {
   ensureInitialJadwalVersion,
   recordJadwalVersionSnapshot,
@@ -69,6 +71,7 @@ export default function JadwalDashboard({ currentUser }: Props) {
   const [selectedClassFilter, setSelectedClassFilter] = useState<string>('all');
   const [selectedTeacherFilter, setSelectedTeacherFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // Data State
   const [teachers, setTeachers] = useState<MasterGuru[]>([]);
@@ -156,8 +159,8 @@ export default function JadwalDashboard({ currentUser }: Props) {
       if (selectedDayFilter !== 'all' && slot.hari !== selectedDayFilter) return false;
       if (selectedClassFilter !== 'all' && slot.kelas !== selectedClassFilter) return false;
       if (selectedTeacherFilter !== 'all' && slot.kode_guru.toUpperCase() !== selectedTeacherFilter.toUpperCase()) return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (deferredSearchQuery.trim()) {
+        const q = deferredSearchQuery.toLowerCase();
         const matchGuru = slot.nama_guru?.toLowerCase().includes(q);
         const matchMapel = slot.nama_mapel?.toLowerCase().includes(q);
         const matchKode = slot.kode_slot?.toLowerCase().includes(q);
@@ -165,7 +168,15 @@ export default function JadwalDashboard({ currentUser }: Props) {
       }
       return true;
     });
-  }, [slots, selectedDayFilter, selectedClassFilter, selectedTeacherFilter, searchQuery]);
+  }, [slots, selectedDayFilter, selectedClassFilter, selectedTeacherFilter, deferredSearchQuery]);
+
+  const filteredSlotIdSet = useMemo(() => new Set(filteredSlots.map(s => s.id)), [filteredSlots]);
+  const hasActiveSlotFilter = selectedTeacherFilter !== 'all' || Boolean(searchQuery.trim());
+  const hasAnyMatrixFilter =
+    selectedDayFilter !== 'all' ||
+    selectedClassFilter !== 'all' ||
+    selectedTeacherFilter !== 'all' ||
+    Boolean(searchQuery.trim());
 
   // Slot Lookup Map: [Day][Hour][Class] -> Slot
   const slotMap = useMemo(() => {
@@ -380,118 +391,128 @@ export default function JadwalDashboard({ currentUser }: Props) {
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="ui-page space-y-3.5">
       {/* ========================================================= */}
       {/* HEADER UTAMA KOMPAK: JADWAL PELAJARAN & KBM               */}
       {/* ========================================================= */}
-      <div className="bg-white rounded-2xl px-4 py-3 sm:px-5 sm:py-3.5 shadow-xs border border-slate-200/80">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="ui-card rounded-2xl sm:rounded-3xl p-3.5 sm:p-5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight font-display">
+              <h1 className="ui-page-title text-lg sm:text-xl">
                 Jadwal Pelajaran &amp; Perencanaan KBM
               </h1>
-              <span className="text-[10px] font-black text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
+              <span className="ui-badge ui-badge-amber !text-[10px] tabular-nums">
                 TA {tahunAjaran} ({semester})
               </span>
-              <span className="hidden sm:inline-flex text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full items-center gap-1">
-                <GraduationCap className="w-3 h-3 text-emerald-700" />
+              <span className="hidden sm:inline-flex ui-badge ui-badge-emerald !text-[10px] uppercase tracking-wider">
+                <GraduationCap className="w-3 h-3" />
                 MTs-MA Daruttauhid
               </span>
             </div>
-            <p className="text-xs text-slate-500 truncate mt-0.5">
-              Penyusunan jadwal madrasah, ketersediaan guru, riwayat versi, &amp; integrasi absensi/raport.
+            <p className="ui-page-subtitle mt-0.5 truncate">
+              Penyusunan jadwal madrasah, beban mengajar guru, riwayat versi, &amp; integrasi absensi/raport.
             </p>
           </div>
 
-          {/* Action Toolbar dengan Tombol Icon Saja (Floating Tooltip, Bebas Layout Shift & Anti-Flickering) */}
+          {/* Action Toolbar Terkelompok (Pure Icon-Only sesuai GEMINI.md) */}
           <div className="flex flex-wrap items-center gap-2">
-            <IconButton
-              onClick={() => setIsAiModalOpen(true)}
-              icon={<Sparkles className="w-4 h-4 text-amber-300" />}
-              label="Rancang Jadwal AI (Otomatis &amp; Bebas Bentrok)"
-              variant="dark"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => setIsSyncModalOpen(true)}
-              icon={<UserCheck className="w-4 h-4 text-emerald-300" />}
-              label="Sinkronkan Akun User &amp; Phonebook Guru"
-              variant="dark"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => exportJadwalToExcelOfficial(slots, teachers, tahunAjaran)}
-              icon={<Download className="w-4 h-4" />}
-              label="Ekspor Excel Resmi"
-              title="Unduh jadwal format resmi madrasah (.xlsx)"
-              variant="emerald"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => exportJadwalToPdfOfficial(slots, teachers, tahunAjaran)}
-              icon={<FileText className="w-4 h-4 text-rose-300" />}
-              label="Ekspor PDF Resmi (Cetak A4)"
-              title="Cetak jadwal resmi dokumen PDF (A4 Landscape)"
-              variant="dark"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => setIsJurnalPrintModalOpen(true)}
-              icon={<Printer className="w-4 h-4" />}
-              label="Cetak Jurnal Kelas F4 (2 Hari/Halaman)"
-              title="Cetak Jurnal Mengajar Kelas sesuai Jadwal Pelajaran (Kertas F4, 2 hari per halaman)"
-              variant="sky"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={downloadJadwalTemplateExcel}
-              icon={<FileSpreadsheet className="w-4 h-4" />}
-              label="Download Template Excel"
-              variant="gray"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => setIsImportModalOpen(true)}
-              icon={<Upload className="w-4 h-4" />}
-              label="Import Excel / CSV / Gambar AI"
-              variant="amber"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => setIsHistoryModalOpen(true)}
-              icon={<History className="w-4 h-4" />}
-              label={`Log & Riwayat Versi Jadwal (${versionLogs.length} Versi)`}
-              variant="sky"
-              badge={versionLogs.length > 0 ? versionLogs.length : null}
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => setIsBuilderModalOpen(true)}
-              icon={<Plus className="w-4 h-4" />}
-              label="Perencana &amp; Tambah Slot"
-              variant="gray"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => {
-                setEditingGuru(null);
-                setIsGuruModalOpen(true);
-              }}
-              icon={<Users className="w-4 h-4" />}
-              label="Tambah Guru Baru"
-              variant="gray"
-              tooltip={true}
-            />
-            <IconButton
-              onClick={() => setIsConflictsModalOpen(true)}
-              icon={<AlertTriangle className={`w-4 h-4 ${conflicts.length > 0 ? 'text-amber-700' : 'text-emerald-700'}`} />}
-              label={conflicts.length > 0 ? `Peringatan Jadwal (${conflicts.length} perlu dicek)` : 'Peringatan Jadwal (Bersih)'}
-              title={conflicts.length > 0 ? `Klik untuk melihat ${conflicts.length} rincian peringatan jadwal` : 'Jadwal 100% bersih tanpa konflik'}
-              variant={conflicts.length > 0 ? 'amber' : 'gray'}
-              badge={conflicts.length > 0 ? conflicts.length : null}
-              tooltip={true}
-            />
+            {/* Grup 1: Perencanaan, AI, Guru & Riwayat */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <IconButton
+                onClick={() => setIsAiModalOpen(true)}
+                icon={<Sparkles className="w-4 h-4" />}
+                label="Rancang Jadwal AI (Otomatis & Bebas Bentrok)"
+                variant="amber"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => setIsBuilderModalOpen(true)}
+                icon={<Plus className="w-4 h-4" />}
+                label="Perencana & Tambah / Tukar Slot"
+                variant="emerald"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => {
+                  setEditingGuru(null);
+                  setIsGuruModalOpen(true);
+                }}
+                icon={<Users className="w-4 h-4" />}
+                label="Tambah Guru Baru"
+                variant="gray"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => setIsSyncModalOpen(true)}
+                icon={<UserCheck className="w-4 h-4" />}
+                label="Sinkronkan Akun User & Phonebook Guru"
+                variant="sky"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => setIsHistoryModalOpen(true)}
+                icon={<History className="w-4 h-4" />}
+                label={`Log & Riwayat Versi Jadwal (${versionLogs.length} Versi)`}
+                variant="gray"
+                badge={versionLogs.length > 0 ? versionLogs.length : null}
+                badgeColor="bg-sky-600"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => setIsConflictsModalOpen(true)}
+                icon={<AlertTriangle className="w-4 h-4" />}
+                label={conflicts.length > 0 ? `Peringatan Jadwal (${conflicts.length} perlu dicek)` : 'Peringatan Jadwal (Bersih)'}
+                title={conflicts.length > 0 ? `Klik untuk melihat ${conflicts.length} rincian peringatan jadwal` : 'Jadwal 100% bersih tanpa konflik'}
+                variant={conflicts.length > 0 ? 'rose' : 'gray'}
+                badge={conflicts.length > 0 ? conflicts.length : null}
+                size="sm"
+              />
+            </div>
+
+            {/* Grup 2: Import, Ekspor & Cetak */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-slate-50 border border-slate-200/80">
+              <IconButton
+                onClick={() => setIsImportModalOpen(true)}
+                icon={<Upload className="w-4 h-4" />}
+                label="Import Excel / CSV / Gambar AI"
+                variant="amber"
+                size="sm"
+              />
+              <IconButton
+                onClick={downloadJadwalTemplateExcel}
+                icon={<FileSpreadsheet className="w-4 h-4" />}
+                label="Download Template Excel"
+                variant="gray"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => exportJadwalToExcelOfficial(slots, teachers, tahunAjaran)}
+                icon={<Download className="w-4 h-4" />}
+                label="Ekspor Excel Resmi (.xlsx)"
+                title="Unduh jadwal format resmi madrasah (.xlsx)"
+                variant="emerald"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => exportJadwalToPdfOfficial(slots, teachers, tahunAjaran)}
+                icon={<FileText className="w-4 h-4" />}
+                label="Ekspor PDF Resmi (Cetak A4)"
+                title="Cetak jadwal resmi dokumen PDF (A4 Landscape)"
+                variant="dark"
+                size="sm"
+              />
+              <IconButton
+                onClick={() => setIsJurnalPrintModalOpen(true)}
+                icon={<Printer className="w-4 h-4" />}
+                label="Cetak Jurnal Kelas F4 (2 Hari/Halaman)"
+                title="Cetak Jurnal Mengajar Kelas sesuai Jadwal Pelajaran (Kertas F4, 2 hari per halaman)"
+                variant="sky"
+                size="sm"
+              />
+            </div>
+
+            {/* Grup 3: Pemulihan */}
             <IconButton
               onClick={async () => {
                 if (confirm('Kembalikan jadwal pelajaran ke susunan resmi awal MTs-MA Daruttauhid 2026/2027?')) {
@@ -509,44 +530,54 @@ export default function JadwalDashboard({ currentUser }: Props) {
                 }
               }}
               icon={<RotateCcw className="w-4 h-4" />}
-              label="Reset ke Default 2026/2027"
+              label="Reset ke Jadwal Default 2026/2027"
               variant="ghost"
-              tooltip={true}
+              size="sm"
             />
           </div>
         </div>
 
-        {/* Status Ringkasan Metrik Cepat (Bisa Diklik Langsung Mengarah ke Bagian Terkait) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-5 border-t border-slate-100">
+        {/* Status Ringkasan Metrik Cepat (Interaktif) */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 mt-3.5 pt-3.5 border-t border-slate-100 tabular-nums">
           <div 
             onClick={() => setActiveTab('matriks')}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab('matriks'); } }}
             role="button"
             tabIndex={0}
             title="Klik untuk melihat Matriks Jadwal Mingguan"
-            className="p-3 bg-emerald-50/60 hover:bg-emerald-100/70 rounded-2xl border border-emerald-100 hover:border-emerald-300 flex items-center gap-3 cursor-pointer transition-all active:scale-98 shadow-2xs"
+            className={`p-2.5 sm:p-3 rounded-2xl border flex items-center gap-2.5 cursor-pointer transition-all active:scale-98 ${
+              activeTab === 'matriks'
+                ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/15'
+                : 'bg-emerald-50/50 hover:bg-emerald-50 border-emerald-100 hover:border-emerald-300'
+            }`}
           >
             <div className="w-9 h-9 rounded-xl bg-emerald-800 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
               {slots.length}
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold text-emerald-800 uppercase block truncate">Slot Terjadwal</span>
-              <p className="text-xs font-black text-slate-900 truncate">7 Jam x 7 Kelas →</p>
+              <p className="text-xs font-extrabold text-slate-900 truncate">{KBM_HOURS_DEF.length} Jam × {KBM_CLASSES.length} Kelas</p>
             </div>
           </div>
 
           <div 
             onClick={() => setActiveTab('beban')}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab('beban'); } }}
             role="button"
             tabIndex={0}
             title="Klik untuk membuka Master Guru & Beban Mengajar"
-            className="p-3 bg-amber-50/60 hover:bg-amber-100/70 rounded-2xl border border-amber-100 hover:border-amber-300 flex items-center gap-3 cursor-pointer transition-all active:scale-98 shadow-2xs"
+            className={`p-2.5 sm:p-3 rounded-2xl border flex items-center gap-2.5 cursor-pointer transition-all active:scale-98 ${
+              activeTab === 'beban'
+                ? 'bg-amber-50 border-amber-300 ring-2 ring-amber-500/15'
+                : 'bg-amber-50/50 hover:bg-amber-50 border-amber-100 hover:border-amber-300'
+            }`}
           >
             <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
               {teachers.length}
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold text-amber-800 uppercase block truncate">Dewan Guru</span>
-              <p className="text-xs font-black text-slate-900 truncate">38 Guru + 5 Piket →</p>
+              <p className="text-xs font-extrabold text-slate-900 truncate">{teachers.length} Ustadz &amp; Piket</p>
             </div>
           </div>
 
@@ -555,35 +586,42 @@ export default function JadwalDashboard({ currentUser }: Props) {
               setActiveTab('matriks');
               setSelectedClassFilter('all');
             }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab('matriks'); setSelectedClassFilter('all'); } }}
             role="button"
             tabIndex={0}
             title="Klik untuk menampilkan seluruh Rombel di Matriks Jadwal"
-            className="p-3 bg-sky-50/60 hover:bg-sky-100/70 rounded-2xl border border-sky-100 hover:border-sky-300 flex items-center gap-3 cursor-pointer transition-all active:scale-98 shadow-2xs"
+            className="p-2.5 sm:p-3 bg-sky-50/50 hover:bg-sky-50 rounded-2xl border border-sky-100 hover:border-sky-300 flex items-center gap-2.5 cursor-pointer transition-all active:scale-98"
           >
             <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
               {KBM_CLASSES.length}
             </div>
             <div className="min-w-0">
-              <span className="text-[10px] font-bold text-sky-800 uppercase block truncate">Rombongan Belajar</span>
-              <p className="text-xs font-black text-slate-900 truncate">VII - XII (Paralel IX) →</p>
+              <span className="text-[10px] font-bold text-sky-800 uppercase block truncate">Rombel Aktif</span>
+              <p className="text-xs font-extrabold text-slate-900 truncate">VII – XII (Paralel IX)</p>
             </div>
           </div>
 
           <div 
             onClick={() => setIsConflictsModalOpen(true)}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsConflictsModalOpen(true); } }}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setIsConflictsModalOpen(true); } }}
             role="button"
             tabIndex={0}
             title="Klik untuk membuka rincian Peringatan Jadwal"
-            className="p-3 bg-rose-50/60 hover:bg-rose-100/70 rounded-2xl border border-rose-100 hover:border-rose-300 flex items-center gap-3 cursor-pointer transition-all active:scale-98 shadow-2xs"
+            className={`p-2.5 sm:p-3 rounded-2xl border flex items-center gap-2.5 cursor-pointer transition-all active:scale-98 ${
+              conflicts.length > 0
+                ? 'bg-rose-50/70 hover:bg-rose-50 border-rose-200 hover:border-rose-300'
+                : 'bg-emerald-50/40 hover:bg-emerald-50 border-emerald-100 hover:border-emerald-300'
+            }`}
           >
             <div className={`w-9 h-9 rounded-xl text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs ${conflicts.length > 0 ? 'bg-rose-600 animate-pulse' : 'bg-emerald-600'}`}>
               {conflicts.length}
             </div>
             <div className="min-w-0">
-              <span className="text-[10px] font-bold text-rose-800 uppercase block truncate">Peringatan Jadwal</span>
-              <p className="text-xs font-black text-slate-900 truncate">
-                {conflicts.length === 0 ? 'Jadwal 100% Bersih ✓' : `${conflicts.length} Rincian Peringatan →`}
+              <span className={`text-[10px] font-bold uppercase block truncate ${conflicts.length > 0 ? 'text-rose-800' : 'text-emerald-800'}`}>
+                Status Konflik
+              </span>
+              <p className="text-xs font-extrabold text-slate-900 truncate">
+                {conflicts.length === 0 ? '100% Bersih ✓' : `${conflicts.length} Perlu Dicek →`}
               </p>
             </div>
           </div>
@@ -591,77 +629,95 @@ export default function JadwalDashboard({ currentUser }: Props) {
       </div>
 
       {/* ========================================================= */}
-      {/* TAB NAVIGATION: MATRIKS | BEBAN | RAPORT */}
+      {/* TAB NAVIGATION: MATRIKS | BEBAN | RAPORT                  */}
       {/* ========================================================= */}
-      <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto pb-1">
+      <div role="tablist" aria-label="Menu Jadwal Pelajaran" className="ui-tabs w-full sm:w-fit">
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'matriks'}
           onClick={() => setActiveTab('matriks')}
-          className={`py-3 px-4 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'matriks'
-              ? 'bg-emerald-800 text-white shadow-md shadow-emerald-900/20'
-              : 'text-slate-600 hover:text-emerald-900 hover:bg-slate-100'
-          }`}
+          className={`ui-tab ${activeTab === 'matriks' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
         >
-          <Calendar className="w-4 h-4" />
-          <span>Matriks Jadwal Mingguan</span>
-          <span className="ml-1 text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full">
+          <Calendar className="w-4 h-4 shrink-0" />
+          <span>Matriks Jadwal</span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${activeTab === 'matriks' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'}`}>
             {slots.length}
           </span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'beban'}
           onClick={() => setActiveTab('beban')}
-          className={`py-3 px-4 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'beban'
-              ? 'bg-emerald-800 text-white shadow-md shadow-emerald-900/20'
-              : 'text-slate-600 hover:text-emerald-900 hover:bg-slate-100'
-          }`}
+          className={`ui-tab ${activeTab === 'beban' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
         >
-          <BookOpen className="w-4 h-4" />
-          <span>Master Guru &amp; Beban Mengajar</span>
-          <span className="ml-1 text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full">
+          <BookOpen className="w-4 h-4 shrink-0" />
+          <span>Master Guru &amp; Beban</span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full tabular-nums ${activeTab === 'beban' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'}`}>
             {teachers.length}
           </span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'raport'}
           onClick={() => setActiveTab('raport')}
-          className={`py-3 px-4 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center gap-2 whitespace-nowrap ${
-            activeTab === 'raport'
-              ? 'bg-emerald-800 text-white shadow-md shadow-emerald-900/20'
-              : 'text-slate-600 hover:text-emerald-900 hover:bg-slate-100'
-          }`}
+          className={`ui-tab ${activeTab === 'raport' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
         >
-          <FileText className="w-4 h-4" />
-          <span>Sinkronisasi Raport Madrasah</span>
+          <FileText className="w-4 h-4 shrink-0" />
+          <span>Sinkronisasi Raport</span>
         </button>
       </div>
 
       {/* ========================================================= */}
-      {/* TAB 1: MATRIKS JADWAL MINGGUAN (INTERACTIVE GRID) */}
+      {/* TAB 1: MATRIKS JADWAL MINGGUAN (INTERACTIVE GRID)         */}
       {/* ========================================================= */}
       {activeTab === 'matriks' && (
-        <div className="space-y-4">
-          {/* Filter Bar */}
-          <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
-              {/* Filter Hari */}
-              <select
-                value={selectedDayFilter}
-                onChange={e => setSelectedDayFilter(e.target.value)}
-                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+        <div className="space-y-3.5">
+          {/* Filter Bar & Quick Day Pills */}
+          <div className="ui-card p-3 sm:p-4 space-y-3">
+            {/* Quick Day Pills (1-Tap Filter Hari — Optimal di HP & PC) */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none w-full">
+              <button
+                type="button"
+                onClick={() => setSelectedDayFilter('all')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
+                  selectedDayFilter === 'all'
+                    ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white hover:text-emerald-900'
+                }`}
               >
-                <option value="all">Semua Hari (Sabtu - Kamis)</option>
-                {KBM_DAYS.map(d => <option key={d} value={d}>Hari {d}</option>)}
-              </select>
+                Semua Hari
+              </button>
+              {KBM_DAYS.map(d => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDayFilter(d)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
+                    selectedDayFilter === d
+                      ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white hover:text-emerald-900'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
 
+            {/* Dropdown & Search Controls */}
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${hasAnyMatrixFilter ? 'lg:grid-cols-[170px_220px_1fr_auto]' : 'lg:grid-cols-[170px_220px_1fr]'} gap-2 items-center`}>
               {/* Filter Kelas */}
               <select
                 value={selectedClassFilter}
                 onChange={e => setSelectedClassFilter(e.target.value)}
-                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                aria-label="Filter Kelas"
+                className="ui-input !py-2 text-xs font-bold cursor-pointer"
               >
-                <option value="all">Semua Kelas (VII - XII)</option>
+                <option value="all">Semua Kelas (VII – XII)</option>
                 {KBM_CLASSES.map(c => <option key={c} value={c}>Kelas {c}</option>)}
               </select>
 
@@ -669,7 +725,8 @@ export default function JadwalDashboard({ currentUser }: Props) {
               <select
                 value={selectedTeacherFilter}
                 onChange={e => setSelectedTeacherFilter(e.target.value)}
-                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer max-w-[200px]"
+                aria-label="Filter Guru Pengampu"
+                className="ui-input !py-2 text-xs font-bold cursor-pointer"
               >
                 <option value="all">Semua Guru Pengampu</option>
                 {teachers.map(t => (
@@ -678,58 +735,76 @@ export default function JadwalDashboard({ currentUser }: Props) {
               </select>
 
               {/* Search Box */}
-              <div className="relative flex-1 min-w-[180px]">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  placeholder="Cari mapel / kode / guru..."
+                  placeholder="Cari mapel, kode slot, atau nama guru..."
                   value={searchQuery}
                   onChange={e => setSearchQuery(e.target.value)}
-                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="ui-input !pl-8 !py-2 text-xs font-medium"
                 />
               </div>
 
-              {(searchQuery.trim() || selectedTeacherFilter !== 'all' || selectedClassFilter !== 'all') && (
-                <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 px-2 py-1 rounded-lg border border-emerald-200 whitespace-nowrap">
-                  {filteredSlots.length} slot sesuai filter
-                </span>
+              {/* Status & Clear Filter */}
+              {hasAnyMatrixFilter && (
+                <div className="flex items-center justify-between sm:justify-end gap-2">
+                  <span className="ui-badge ui-badge-emerald !text-[11px] tabular-nums">
+                    {filteredSlots.length} slot cocok
+                  </span>
+                  <IconButton
+                    type="button"
+                    onClick={() => {
+                      setSelectedDayFilter('all');
+                      setSelectedClassFilter('all');
+                      setSelectedTeacherFilter('all');
+                      setSearchQuery('');
+                    }}
+                    icon={<X className="w-3.5 h-3.5" />}
+                    label="Reset Semua Filter Jadwal"
+                    variant="gray"
+                    size="sm"
+                  />
+                </div>
               )}
-            </div>
-
-            {/* Petunjuk KBM Bersama */}
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              <span className="w-3 h-3 rounded-full bg-emerald-500 inline-block" />
-              <span>KBM Bersama Paralel (IX A &amp; IX B)</span>
             </div>
           </div>
 
           {/* Grid Jadwal Mingguan Per Hari */}
           {(selectedDayFilter === 'all' ? KBM_DAYS : [selectedDayFilter as DayOfWeek]).map(day => {
             const displayClasses = selectedClassFilter === 'all' ? KBM_CLASSES : [selectedClassFilter as any];
+            const daySlotCount = displayClasses.reduce((sum, cls) => {
+              return sum + KBM_HOURS_DEF.filter(h => slotMap.has(`${day}_${h.jam_ke}_${cls}`)).length;
+            }, 0);
 
             return (
-              <div key={day} className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
+              <div key={day} className="ui-card overflow-hidden">
                 {/* Header Hari */}
-                <div className="bg-gradient-to-r from-emerald-900 to-teal-900 text-white px-5 py-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <Calendar className="w-4 h-4 text-amber-300" />
-                    <h3 className="text-sm sm:text-base font-black tracking-wide uppercase">
+                <div className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Calendar className="w-4 h-4 text-amber-300 shrink-0" />
+                    <h3 className="text-sm font-black tracking-wide uppercase font-display truncate">
                       Hari {day}
                     </h3>
+                    <span className="text-[10px] font-bold text-amber-200 bg-white/10 px-2 py-0.5 rounded-full tabular-nums shrink-0">
+                      {daySlotCount} slot
+                    </span>
                   </div>
-                  <span className="text-[11px] font-bold text-emerald-200 bg-white/10 px-2.5 py-0.5 rounded-full">
-                    KBM Aktif (07.00 - 12.15)
+                  <span className="text-[10.5px] font-bold text-emerald-100 bg-white/10 px-2.5 py-0.5 rounded-full tabular-nums shrink-0">
+                    07.00 – 12.15
                   </span>
                 </div>
 
-                {/* Matriks Tabel Responsive */}
+                {/* Matriks Tabel Responsive dengan Kolom Jam Sticky */}
                 <div className="overflow-x-auto">
                   <table className="w-full text-center border-collapse">
                     <thead>
-                      <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-700 text-xs font-black">
-                        <th className="p-3 w-28 text-left border-r border-slate-200">Jam &amp; Waktu</th>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 text-[11px] font-extrabold uppercase tracking-wider">
+                        <th className="sticky left-0 z-20 bg-slate-100/95 backdrop-blur-xs px-3 py-2.5 w-28 min-w-[104px] text-left border-r border-slate-200 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                          Jam &amp; Waktu
+                        </th>
                         {displayClasses.map(cls => (
-                          <th key={cls} className="p-3 min-w-[130px] border-r border-slate-200 last:border-r-0">
+                          <th key={cls} className="px-2.5 py-2.5 min-w-[122px] border-r border-slate-200/80 last:border-r-0">
                             Kelas {cls}
                           </th>
                         ))}
@@ -743,23 +818,23 @@ export default function JadwalDashboard({ currentUser }: Props) {
                         return (
                           <React.Fragment key={hour.jam_ke}>
                             {isAfterJam4 && (
-                              <tr className="bg-amber-50/70 border-y border-amber-200/70 font-extrabold text-amber-900">
-                                <td className="p-2.5 text-left border-r border-amber-200">
-                                  09.55 - 10.15
+                              <tr className="bg-amber-50/80 border-y border-amber-200/80 font-extrabold text-amber-900 text-[11px]">
+                                <td className="sticky left-0 z-10 bg-amber-100/95 px-3 py-2 text-left border-r border-amber-200 tabular-nums shadow-[2px_0_6px_-2px_rgba(15,23,42,0.06)]">
+                                  09.55 – 10.15
                                 </td>
-                                <td colSpan={displayClasses.length} className="p-2.5 tracking-wider uppercase">
-                                  ☕ ISTIRAHAT &amp; REHAT DHUHA
+                                <td colSpan={displayClasses.length} className="px-3 py-2 tracking-wider uppercase">
+                                  Istirahat &amp; Rehat Sholat Dhuha
                                 </td>
                               </tr>
                             )}
 
                             <tr className="hover:bg-slate-50/50 transition-colors">
-                              {/* Kolom Waktu */}
-                              <td className="p-3 text-left border-r border-slate-200 bg-slate-50/40 font-semibold text-slate-700">
-                                <span className="font-black text-slate-900 block text-xs">
+                              {/* Kolom Waktu (Sticky Left) */}
+                              <td className="sticky left-0 z-10 bg-slate-50/95 backdrop-blur-xs px-3 py-2 text-left border-r border-slate-200 font-semibold text-slate-700 shadow-[2px_0_6px_-2px_rgba(15,23,42,0.08)]">
+                                <span className="font-extrabold text-slate-900 block text-xs">
                                   {hour.label}
                                 </span>
-                                <span className="text-[10px] text-slate-500 font-medium">
+                                <span className="text-[10px] text-slate-500 font-medium tabular-nums">
                                   {hour.waktu}
                                 </span>
                               </td>
@@ -768,6 +843,8 @@ export default function JadwalDashboard({ currentUser }: Props) {
                               {displayClasses.map(cls => {
                                 const slot = slotMap.get(`${day}_${hour.jam_ke}_${cls}`);
                                 const hasConflict = slot && conflictSlotIdSet.has(slot.id);
+                                const isFilterMatch = slot && hasActiveSlotFilter && filteredSlotIdSet.has(slot.id);
+                                const isDimmed = hasActiveSlotFilter && (!slot || !filteredSlotIdSet.has(slot.id));
 
                                 if (!slot) {
                                   return (
@@ -790,9 +867,9 @@ export default function JadwalDashboard({ currentUser }: Props) {
                                           is_kbm_bersama: false
                                         });
                                       }}
-                                      className="p-2 border-r border-slate-100 last:border-r-0 cursor-pointer hover:bg-emerald-50/30 text-slate-300"
+                                      className={`p-2 border-r border-slate-100 last:border-r-0 cursor-pointer hover:bg-emerald-50/40 text-slate-300 hover:text-emerald-700 transition ${isDimmed ? 'opacity-30' : ''}`}
                                     >
-                                      <span className="text-[10px] italic font-medium">+ Isi Slot</span>
+                                      <span className="text-[10px] font-semibold">+ Isi Slot</span>
                                     </td>
                                   );
                                 }
@@ -801,18 +878,20 @@ export default function JadwalDashboard({ currentUser }: Props) {
                                   <td
                                     key={cls}
                                     onClick={() => setSelectedSlotForEdit(slot)}
-                                    className={`p-2 border-r border-slate-100 last:border-r-0 cursor-pointer transition-all duration-150 relative group ${
-                                      slot.is_kbm_bersama
-                                        ? 'bg-emerald-50 hover:bg-emerald-100/80 border-emerald-200'
+                                    className={`p-1.5 sm:p-2 border-r border-slate-100 last:border-r-0 cursor-pointer transition-all duration-150 relative group ${
+                                      isFilterMatch
+                                        ? 'bg-emerald-50 ring-2 ring-inset ring-emerald-500 shadow-2xs'
+                                        : slot.is_kbm_bersama
+                                        ? 'bg-emerald-50/70 hover:bg-emerald-100/70'
                                         : hasConflict
-                                        ? 'bg-rose-50 hover:bg-rose-100/80 border-rose-200'
+                                        ? 'bg-rose-50 hover:bg-rose-100/80'
                                         : 'hover:bg-emerald-50/40'
-                                    }`}
+                                    } ${isDimmed ? 'opacity-25 hover:opacity-85' : ''}`}
                                   >
                                     <div className="flex flex-col items-center justify-center gap-0.5">
                                       {/* Kode Slot Badge */}
                                       <div className="flex items-center gap-1">
-                                        <span className={`px-2 py-0.5 rounded-lg text-xs font-black shadow-xs ${
+                                        <span className={`px-2 py-0.5 rounded-lg text-[11px] font-black shadow-2xs tabular-nums ${
                                           slot.is_kbm_bersama
                                             ? 'bg-emerald-700 text-white'
                                             : hasConflict
@@ -827,7 +906,7 @@ export default function JadwalDashboard({ currentUser }: Props) {
                                       </div>
 
                                       {/* Nama Mapel */}
-                                      <span className="text-[11px] font-bold text-slate-900 leading-tight truncate max-w-[130px] mt-0.5">
+                                      <span className="text-[11px] font-bold text-slate-900 leading-tight truncate max-w-[120px] mt-0.5" title={slot.nama_mapel}>
                                         {slot.nama_mapel}
                                       </span>
 
@@ -837,17 +916,11 @@ export default function JadwalDashboard({ currentUser }: Props) {
                                           e.stopPropagation();
                                           setSelectedUserDetail({ emailOrName: slot.nama_guru, teacherCode: slot.kode_guru });
                                         }}
-                                        className="text-[10px] text-slate-500 font-medium truncate max-w-[130px] hover:text-emerald-800 hover:underline cursor-pointer"
+                                        className="text-[10px] text-slate-500 font-medium truncate max-w-[120px] hover:text-emerald-800 hover:underline cursor-pointer"
                                         title={`Klik untuk melihat akun & role pengguna: ${slot.nama_guru}`}
                                       >
                                         {slot.nama_guru}
                                       </span>
-
-                                      {slot.is_kbm_bersama && (
-                                        <span className="text-[10px] font-black text-emerald-800 uppercase tracking-tight bg-emerald-200/60 px-1.5 rounded mt-0.5">
-                                          KBM Bersama
-                                        </span>
-                                      )}
                                     </div>
                                   </td>
                                 );
@@ -858,12 +931,12 @@ export default function JadwalDashboard({ currentUser }: Props) {
                       })}
 
                       {/* Baris Dhuhur Berjamaah */}
-                      <tr className="bg-emerald-950 text-white font-black text-xs tracking-wider">
-                        <td className="p-3 text-left border-r border-emerald-800">
-                          12.15 - Selesai
+                      <tr className="bg-emerald-950 text-white font-extrabold text-[11px] tracking-wider">
+                        <td className="sticky left-0 z-10 bg-emerald-950 px-3 py-2.5 text-left border-r border-emerald-800 tabular-nums">
+                          12.15 – Selesai
                         </td>
-                        <td colSpan={displayClasses.length} className="p-3 uppercase">
-                          🕌 SHOLAT DHUHUR BERJAMAAH &amp; DZIKIR
+                        <td colSpan={displayClasses.length} className="px-3 py-2.5 uppercase">
+                          Sholat Dhuhur Berjamaah &amp; Dzikir
                         </td>
                       </tr>
                     </tbody>
@@ -879,93 +952,84 @@ export default function JadwalDashboard({ currentUser }: Props) {
       {/* TAB 2: MASTER GURU & BEBAN MENGAJAR (GABUNGAN & INTERAKTIF) */}
       {/* ========================================================= */}
       {activeTab === 'beban' && (
-        <div className="space-y-6">
-          {/* Header Subtab & Action Toolbar */}
-          <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1.5">
-                  <BookOpen className="w-3.5 h-3.5 text-emerald-700" />
-                  Sinkronisasi Beban &amp; Master Guru
-                </span>
-                <span className="text-[10px] font-bold text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
-                  Dokumen Resmi MTs-MA Terpadu Daruttauhid
-                </span>
+        <div className="space-y-3.5">
+          {/* Header Subtab & Search Bar Terpadu */}
+          <div className="ui-card p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="ui-badge ui-badge-emerald !text-[10px] uppercase tracking-wider">
+                    <BookOpen className="w-3 h-3" />
+                    Beban &amp; Master Guru
+                  </span>
+                  <span className="ui-badge ui-badge-amber !text-[10px]">
+                    Dokumen Resmi MTs-MA Daruttauhid
+                  </span>
+                </div>
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 font-display">
+                  Daftar Dewan Guru, Kontak &amp; Beban Mengajar Resmi
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Klik baris ustadz atau tombol edit untuk memperbarui alokasi mapel dan target jam mingguan.
+                </p>
               </div>
-              <h3 className="text-base sm:text-lg font-black text-slate-900">
-                Daftar Dewan Guru, Kontak Phonebook &amp; Beban Mengajar Resmi
-              </h3>
-              <p className="text-xs text-slate-500 max-w-2xl">
-                Alokasi resmi per mata pelajaran, kelas sasaran, dan total jam mingguan. Klik pada baris ustadz atau tombol edit untuk memperbarui alokasi beban mengajar secara instan.
-              </p>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <IconButton
+                  onClick={() => setIsSyncModalOpen(true)}
+                  icon={<UserCheck className="w-4 h-4" />}
+                  label="Sinkronkan Akun & Phonebook"
+                  variant="sky"
+                  size="md"
+                />
+                <IconButton
+                  onClick={() => {
+                    setEditingGuru(null);
+                    setIsGuruModalOpen(true);
+                  }}
+                  icon={<Plus className="w-4 h-4" />}
+                  label="Tambah Guru & Beban Mengajar"
+                  variant="emerald"
+                  size="md"
+                />
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <IconButton
-                onClick={() => setIsSyncModalOpen(true)}
-                icon={<UserCheck className="w-4 h-4" />}
-                label="Sinkronkan Akun &amp; Phonebook"
-                variant="emerald"
-                tooltip={true}
-              />
-              <IconButton
-                onClick={() => {
-                  setEditingGuru(null);
-                  setIsGuruModalOpen(true);
-                }}
-                icon={<Plus className="w-4 h-4" />}
-                label="Tambah Guru &amp; Beban"
-                variant="dark"
-                tooltip={true}
-              />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Cari nama ustadz, kode, mapel, target kelas, atau nomor telepon..."
+                  value={searchBebanQuery}
+                  onChange={e => setSearchBebanQuery(e.target.value)}
+                  className="ui-input !pl-8 !py-2 text-xs font-medium"
+                />
+              </div>
+              <span className="ui-badge ui-badge-slate shrink-0 tabular-nums self-start sm:self-auto">
+                {filteredBebanTeachers.length} / {teachers.length} Ustadz
+              </span>
             </div>
           </div>
 
-          {/* Search & Filter Bar Beban Mengajar */}
-          <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[240px]">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Cari nama ustadz, kode, mapel, target kelas, atau nomor telepon..."
-                value={searchBebanQuery}
-                onChange={e => setSearchBebanQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-            <div className="text-xs font-semibold text-slate-500 flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
-              <span>{filteredBebanTeachers.length} dari {teachers.length} Ustadz Terdata</span>
-            </div>
-          </div>
-
-          {/* Tabel Pembagian Jam Mengajar Dokumen Resmi & Master Guru (Interaktif & Klik Langsung Edit) */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
-              <div>
-                <span className="text-xs font-black uppercase text-slate-700 tracking-wider block">
-                  Tabel Pembagian Jam Mengajar Dokumen Resmi MTs-MA Terpadu Daruttauhid
-                </span>
-                <span className="text-[11px] text-slate-500 font-medium">
-                  Klik baris atau tombol edit untuk memperbarui data guru, mapel, dan target jam mingguan
-                </span>
-              </div>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 uppercase font-black tracking-wider">
+          {/* Tabel Desktop + Mobile Card List */}
+          <div className="ui-card overflow-hidden">
+            {/* Desktop Table */}
+            <div className="hidden md:block ui-table-wrap !border-0 !rounded-none !shadow-none">
+              <table className="ui-table">
+                <thead>
                   <tr>
-                    <th className="p-3 w-12 text-center">No</th>
-                    <th className="p-3 w-16 text-center">Kode</th>
-                    <th className="p-3">Nama Ustadz / Guru</th>
-                    <th className="p-3">Kontak WA / Telepon</th>
-                    <th className="p-3 min-w-[220px]">Rincian Mapel &amp; Target Kelas</th>
-                    <th className="p-3">Ketersediaan Hari &amp; Jam</th>
-                    <th className="p-3 text-center">Beban Jam</th>
-                    <th className="p-3 text-right">Aksi</th>
+                    <th className="w-10 text-center">No</th>
+                    <th className="w-16 text-center">Kode</th>
+                    <th>Nama Ustadz / Guru</th>
+                    <th>Kontak WA</th>
+                    <th className="min-w-[220px]">Rincian Mapel &amp; Kelas</th>
+                    <th>Ketersediaan</th>
+                    <th className="text-center">Beban (Resmi / Jadwal)</th>
+                    <th className="text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {filteredBebanTeachers.map((guru, idx) => {
                     const beban = bebanList.find(b => b.kode.toUpperCase() === guru.kode.toUpperCase());
                     const stats = teacherLoadStats.find(t => t.kode.toUpperCase() === guru.kode.toUpperCase());
@@ -981,14 +1045,16 @@ export default function JadwalDashboard({ currentUser }: Props) {
                           setEditingGuru(guru);
                           setIsGuruModalOpen(true);
                         }}
-                        className="hover:bg-emerald-50/40 cursor-pointer transition-colors group"
+                        className="cursor-pointer"
                       >
-                        <td className="p-3 text-center font-bold text-slate-400">{idx + 1}</td>
-                        <td className="p-3 text-center font-black text-amber-900 bg-amber-50/80 rounded-xl">
-                          {guru.kode}
+                        <td className="text-center font-bold text-slate-400 tabular-nums">{idx + 1}</td>
+                        <td className="text-center">
+                          <span className="inline-block px-2 py-0.5 rounded-lg font-black text-amber-900 bg-amber-100/80 border border-amber-200 text-xs">
+                            {guru.kode}
+                          </span>
                         </td>
-                        <td className="p-3 font-bold text-slate-900">
-                          <div className="flex items-center gap-1.5">
+                        <td>
+                          <div className="flex items-center gap-1.5 flex-wrap">
                             <button
                               type="button"
                               onClick={e => {
@@ -1001,30 +1067,30 @@ export default function JadwalDashboard({ currentUser }: Props) {
                               {guru.nama_guru}
                             </button>
                             {guru.catatan && (
-                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.2 rounded">
+                              <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
                                 {guru.catatan}
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="p-3">
+                        <td className="tabular-nums">
                           {phone ? (
-                            <span className="font-mono text-xs text-slate-700 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200">
+                            <span className="font-mono text-[11px] text-slate-700 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200">
                               {phone}
                             </span>
                           ) : (
                             <span className="text-slate-400 italic text-[11px]">-</span>
                           )}
                         </td>
-                        <td className="p-3 text-slate-700">
+                        <td className="text-slate-700">
                           {beban && beban.details && beban.details.length > 0 ? (
-                            <div className="space-y-1">
+                            <div className="space-y-0.5">
                               {beban.details.map((d, i) => (
-                                <div key={i} className="text-[11px] leading-relaxed flex items-center gap-1">
+                                <div key={i} className="text-[11px] leading-snug flex items-center gap-1 flex-wrap">
                                   <span className="font-bold text-slate-800">• {d.mapel}</span>
                                   <span className="text-slate-500">({d.target_kelas})</span>
-                                  <span className="font-bold text-emerald-800 ml-1 bg-emerald-50 px-1.5 rounded">
-                                    {d.jam} Jam
+                                  <span className="font-bold text-emerald-800 bg-emerald-50 px-1.5 rounded tabular-nums">
+                                    {d.jam}J
                                   </span>
                                 </div>
                               ))}
@@ -1033,7 +1099,7 @@ export default function JadwalDashboard({ currentUser }: Props) {
                             <span className="text-slate-400 italic text-[11px]">Pembina / Cadangan</span>
                           )}
                         </td>
-                        <td className="p-3 text-slate-700 font-medium">
+                        <td>
                           <div className="text-[11px]">
                             <span className="block font-semibold text-slate-800">
                               {guru.hari_mengajar || 'Setiap Hari'}
@@ -1043,47 +1109,44 @@ export default function JadwalDashboard({ currentUser }: Props) {
                             </span>
                           </div>
                         </td>
-                        <td className="p-3 text-center">
+                        <td className="text-center tabular-nums">
                           <div className="flex flex-col items-center gap-1">
                             <div className="flex items-center gap-1">
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-950 font-bold text-xs" title="Target Jam Resmi Dokumen">
-                                {jamResmi} Jam
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-950 font-bold text-[11px]" title="Target Jam Resmi Dokumen">
+                                {jamResmi}J
                               </span>
                               <span className="text-[10px] text-slate-400">/</span>
-                              <span className={`px-2 py-0.5 rounded-full text-xs font-bold ${
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                                 isMatch ? 'bg-teal-100 text-teal-900' : 'bg-slate-100 text-slate-700'
                               }`} title="Jam Terjadwal di Matriks KBM">
-                                {jamTerjadwal} Jam
+                                {jamTerjadwal}J
                               </span>
                             </div>
                             {jamResmi > 0 && (
-                              <span className={`text-[10px] font-black px-1.5 py-0.2 rounded ${
+                              <span className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
                                 isMatch 
                                   ? 'bg-emerald-100 text-emerald-800' 
                                   : jamTerjadwal < jamResmi 
                                   ? 'bg-amber-100 text-amber-800' 
-                                  : 'bg-purple-100 text-purple-800'
+                                  : 'bg-sky-100 text-sky-800'
                               }`}>
-                                {isMatch ? '100% Sesuai' : jamTerjadwal < jamResmi ? `Kurang ${jamResmi - jamTerjadwal} Jam` : `Lebih ${jamTerjadwal - jamResmi} Jam`}
+                                {isMatch ? 'Sesuai' : jamTerjadwal < jamResmi ? `-${jamResmi - jamTerjadwal}J` : `+${jamTerjadwal - jamResmi}J`}
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="p-3 text-right">
-                          <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                        <td className="text-right">
+                          <div className="flex items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
                             {phone && (
                               <a
                                 href={formatWhatsAppUrl(phone, `Assalamu'alaikum Ustadz/Kyai ${guru.nama_guru}, terkait jadwal KBM madrasah di Santriva.`)}
                                 target="_blank"
                                 rel="noreferrer"
+                                title={`WhatsApp ke ${phone}`}
+                                aria-label={`WhatsApp ke ${guru.nama_guru}`}
+                                className="inline-flex items-center justify-center rounded-xl min-h-[34px] min-w-[34px] p-2 bg-[#16A34A] hover:bg-[#15803D] text-white shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0"
                               >
-                                <IconButton
-                                  icon={<MessageSquare className="w-3.5 h-3.5" />}
-                                  label={`WhatsApp ke ${phone}`}
-                                  variant="whatsapp"
-                                  tooltip={true}
-                                  size="sm"
-                                />
+                                <MessageSquare className="w-3.5 h-3.5" />
                               </a>
                             )}
                             <IconButton
@@ -1092,9 +1155,8 @@ export default function JadwalDashboard({ currentUser }: Props) {
                                 setIsGuruModalOpen(true);
                               }}
                               icon={<Edit3 className="w-3.5 h-3.5" />}
-                              label="Edit Guru &amp; Beban Mengajar"
-                              variant="emerald"
-                              tooltip={true}
+                              label="Edit Guru & Beban Mengajar"
+                              variant="amber"
                               size="sm"
                             />
                           </div>
@@ -1105,75 +1167,168 @@ export default function JadwalDashboard({ currentUser }: Props) {
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Card List (Bebas Horizontal Overflow di HP 360px-430px) */}
+            <div className="md:hidden divide-y divide-slate-100">
+              {filteredBebanTeachers.map(guru => {
+                const beban = bebanList.find(b => b.kode.toUpperCase() === guru.kode.toUpperCase());
+                const stats = teacherLoadStats.find(t => t.kode.toUpperCase() === guru.kode.toUpperCase());
+                const jamTerjadwal = stats?.totalJamTerjadwal || 0;
+                const jamResmi = beban?.total_jam || 0;
+                const phone = KNOWN_TEACHER_PHONES[guru.kode] || guru.kontak_wa || '';
+                const isMatch = jamResmi > 0 && jamResmi === jamTerjadwal;
+
+                return (
+                  <div key={guru.id || guru.kode} className="p-3.5 space-y-2.5 bg-white">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-amber-100 text-amber-900 border border-amber-200 font-black text-xs flex items-center justify-center shrink-0">
+                          {guru.kode}
+                        </span>
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedUserDetail({ emailOrName: guru.nama_guru, teacherCode: guru.kode })}
+                            className="font-extrabold text-sm text-slate-900 hover:text-emerald-800 text-left truncate block max-w-full"
+                          >
+                            {guru.nama_guru}
+                          </button>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            {guru.hari_mengajar || 'Setiap Hari'} • Jam {guru.waktu_mengajar || 'FULL'}
+                          </p>
+                        </div>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 tabular-nums ${
+                        isMatch
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : jamResmi > 0 && jamTerjadwal < jamResmi
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-slate-100 text-slate-700'
+                      }`}>
+                        {jamTerjadwal}/{jamResmi} Jam
+                      </span>
+                    </div>
+
+                    {beban && beban.details && beban.details.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {beban.details.map((d, i) => (
+                          <span key={i} className="text-[11px] bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-lg text-slate-700 font-semibold tabular-nums">
+                            {d.mapel} <span className="text-slate-400">({d.target_kelas})</span> • <strong className="text-emerald-800">{d.jam}J</strong>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <span className="text-[11px] font-mono text-slate-500 tabular-nums truncate">
+                        {phone || 'Belum ada nomor WA'}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {phone && (
+                          <a
+                            href={formatWhatsAppUrl(phone, `Assalamu'alaikum Ustadz/Kyai ${guru.nama_guru}, terkait jadwal KBM madrasah di Santriva.`)}
+                            target="_blank"
+                            rel="noreferrer"
+                            title={`WhatsApp ke ${phone}`}
+                            aria-label={`WhatsApp ke ${guru.nama_guru}`}
+                            className="inline-flex items-center justify-center rounded-xl min-h-[38px] min-w-[38px] p-2 bg-[#16A34A] hover:bg-[#15803D] text-white shadow-xs transition-all active:scale-95 shrink-0"
+                          >
+                            <MessageSquare className="w-4 h-4" />
+                          </a>
+                        )}
+                        <IconButton
+                          onClick={() => {
+                            setEditingGuru(guru);
+                            setIsGuruModalOpen(true);
+                          }}
+                          icon={<Edit3 className="w-4 h-4" />}
+                          label="Edit Guru & Beban Mengajar"
+                          variant="amber"
+                          size="sm"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
 
       {/* ========================================================= */}
-      {/* TAB 3: SINKRONISASI RAPORT MADRASAH */}
+      {/* TAB 3: SINKRONISASI RAPORT MADRASAH                       */}
       {/* ========================================================= */}
       {activeTab === 'raport' && (
-        <div className="space-y-6">
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
-                Struktur Kurikulum &amp; Nilai
+        <div className="space-y-3.5">
+          <div className="ui-card p-3.5 sm:p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="ui-badge ui-badge-emerald !text-[10px] uppercase tracking-wider">
+                  Struktur Kurikulum &amp; Nilai
+                </span>
+                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 mt-1 font-display">
+                  Sinkronisasi Mata Pelajaran Raport Madrasah
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Daftar mata pelajaran &amp; pengampu resmi dari jadwal pelajaran yang otomatis terhubung ke template raport.
+                </p>
+              </div>
+              <span className="ui-badge ui-badge-amber tabular-nums">
+                {raportSubjects.length} Mapel • {raportSubjects.reduce((s, r) => s + r.total_jam_seminggu, 0)} Jam/Minggu
               </span>
-              <h3 className="text-base font-black text-slate-900 mt-1">
-                Sinkronisasi Mata Pelajaran Raport Madrasah
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Daftar mata pelajaran resmi beserta guru pengampu yang terdata di jadwal pelajaran, siap dipakai untuk template raport santri.
-              </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <label className="text-xs font-bold text-slate-700">Pilih Kelas:</label>
-              <select
-                value={selectedRaportClass}
-                onChange={e => setSelectedRaportClass(e.target.value)}
-                className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-              >
-                {KBM_CLASSES.map(c => (
-                  <option key={c} value={c}>Kelas {c}</option>
-                ))}
-              </select>
+            {/* Quick Class Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none pt-2 border-t border-slate-100">
+              {KBM_CLASSES.map(c => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setSelectedRaportClass(c)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition border ${
+                    selectedRaportClass === c
+                      ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white hover:text-emerald-900'
+                  }`}
+                >
+                  Kelas {c}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-4 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-black uppercase text-slate-700 tracking-wider">
-                Mata Pelajaran &amp; Pengampu Kelas {selectedRaportClass} ({raportSubjects.length} Mapel)
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-700 uppercase font-black tracking-wider">
+          <div className="ui-card overflow-hidden">
+            <div className="hidden sm:block ui-table-wrap !border-0 !rounded-none !shadow-none">
+              <table className="ui-table">
+                <thead>
                   <tr>
-                    <th className="p-3 w-12 text-center">No</th>
-                    <th className="p-3">Mata Pelajaran</th>
-                    <th className="p-3">Kode Guru</th>
-                    <th className="p-3">Guru / Ustadz Pengampu</th>
-                    <th className="p-3 text-center">Alokasi Jam / Minggu</th>
-                    <th className="p-3 text-right">Status Raport</th>
+                    <th className="w-12 text-center">No</th>
+                    <th>Mata Pelajaran</th>
+                    <th className="w-24 text-center">Kode Guru</th>
+                    <th>Guru / Ustadz Pengampu</th>
+                    <th className="text-center">Alokasi Jam</th>
+                    <th className="text-right">Status Raport</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {raportSubjects.map((sub, idx) => (
-                    <tr key={idx} className="hover:bg-emerald-50/30 transition-colors">
-                      <td className="p-3 text-center font-bold text-slate-400">{idx + 1}</td>
-                      <td className="p-3 font-bold text-slate-900 text-sm">{sub.nama_mapel}</td>
-                      <td className="p-3 font-black text-amber-700">{sub.kode_guru}</td>
-                      <td className="p-3 text-slate-800 font-medium">{sub.nama_guru}</td>
-                      <td className="p-3 text-center font-black text-emerald-800">
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-950 font-bold text-xs">
+                    <tr key={idx}>
+                      <td className="text-center font-bold text-slate-400 tabular-nums">{idx + 1}</td>
+                      <td className="font-bold text-slate-900">{sub.nama_mapel}</td>
+                      <td className="text-center">
+                        <span className="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 font-black text-xs">
+                          {sub.kode_guru}
+                        </span>
+                      </td>
+                      <td className="text-slate-800 font-medium">{sub.nama_guru}</td>
+                      <td className="text-center tabular-nums">
+                        <span className="ui-badge ui-badge-emerald">
                           {sub.total_jam_seminggu} Jam / Minggu
                         </span>
                       </td>
-                      <td className="p-3 text-right">
-                        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                      <td className="text-right">
+                        <span className="ui-badge ui-badge-sky !text-[10px]">
                           Tersinkron Jadwal
                         </span>
                       </td>
@@ -1182,13 +1337,34 @@ export default function JadwalDashboard({ currentUser }: Props) {
                 </tbody>
               </table>
             </div>
+
+            {/* Mobile Card List Raport Subjects */}
+            <div className="sm:hidden divide-y divide-slate-100">
+              {raportSubjects.map((sub, idx) => (
+                <div key={idx} className="p-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 shrink-0">
+                        {sub.kode_guru}
+                      </span>
+                      <span className="font-bold text-sm text-slate-900 truncate">{sub.nama_mapel}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 truncate">{sub.nama_guru}</p>
+                  </div>
+                  <span className="ui-badge ui-badge-emerald shrink-0 tabular-nums">
+                    {sub.total_jam_seminggu}J/mgg
+                  </span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
       {/* ========================================================= */}
-      {/* MODAL EDIT SLOT JADWAL */}
+      {/* MODAL EDIT SLOT JADWAL (Lazy-Loaded untuk Performa)       */}
       {/* ========================================================= */}
+      <Suspense fallback={null}>
       {selectedSlotForEdit && (
         <JadwalSlotDetailModal
           slot={selectedSlotForEdit}
@@ -1200,108 +1376,109 @@ export default function JadwalDashboard({ currentUser }: Props) {
         />
       )}
 
-      {/* ========================================================= */}
       {/* MODAL IMPORT EXCEL / CSV */}
-      {/* ========================================================= */}
-      <JadwalImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        knownTeachers={teachers}
-        knownMapels={mapels}
-        tahunAjaran={tahunAjaran}
-        semester={semester}
-        onImportSuccess={handleImportSuccess}
-      />
+      {isImportModalOpen && (
+        <JadwalImportModal
+          isOpen={isImportModalOpen}
+          onClose={() => setIsImportModalOpen(false)}
+          knownTeachers={teachers}
+          knownMapels={mapels}
+          tahunAjaran={tahunAjaran}
+          semester={semester}
+          onImportSuccess={handleImportSuccess}
+        />
+      )}
 
-      {/* ========================================================= */}
       {/* MODAL BUILDER & PERENCANAAN JADWAL */}
-      {/* ========================================================= */}
-      <JadwalBuilderModal
-        isOpen={isBuilderModalOpen}
-        onClose={() => setIsBuilderModalOpen(false)}
-        currentTahunAjaran={tahunAjaran}
-        currentSemester={semester}
-        teachers={teachers}
-        mapels={mapels}
-        allSlots={slots}
-        onAddSlot={handleSaveSlot}
-        onDuplicate={handleDuplicateToPeriod}
-        onSwapSlots={handleSwapSlots}
-      />
+      {isBuilderModalOpen && (
+        <JadwalBuilderModal
+          isOpen={isBuilderModalOpen}
+          onClose={() => setIsBuilderModalOpen(false)}
+          currentTahunAjaran={tahunAjaran}
+          currentSemester={semester}
+          teachers={teachers}
+          mapels={mapels}
+          allSlots={slots}
+          onAddSlot={handleSaveSlot}
+          onDuplicate={handleDuplicateToPeriod}
+          onSwapSlots={handleSwapSlots}
+        />
+      )}
 
-      {/* ========================================================= */}
       {/* MODAL GURU, MAPEL & BEBAN MENGAJAR EDIT */}
-      {/* ========================================================= */}
-      <GuruEditModal
-        guru={editingGuru}
-        mapels={mapels}
-        beban={editingGuru ? (bebanList.find(b => b.kode.toUpperCase() === editingGuru.kode.toUpperCase()) || null) : null}
-        isOpen={isGuruModalOpen}
-        onClose={() => {
-          setIsGuruModalOpen(false);
-          setEditingGuru(null);
-        }}
-        onSaveGuru={handleSaveGuru}
-        onDeleteGuru={async id => {
-          await deleteMasterGuruItem(id);
-          const fresh = await fetchMasterGuru();
-          setTeachers(fresh);
-        }}
-      />
+      {isGuruModalOpen && (
+        <GuruEditModal
+          guru={editingGuru}
+          mapels={mapels}
+          beban={editingGuru ? (bebanList.find(b => b.kode.toUpperCase() === editingGuru.kode.toUpperCase()) || null) : null}
+          isOpen={isGuruModalOpen}
+          onClose={() => {
+            setIsGuruModalOpen(false);
+            setEditingGuru(null);
+          }}
+          onSaveGuru={handleSaveGuru}
+          onDeleteGuru={async id => {
+            await deleteMasterGuruItem(id);
+            const fresh = await fetchMasterGuru();
+            setTeachers(fresh);
+          }}
+        />
+      )}
 
-      {/* ========================================================= */}
       {/* MODAL PERANCANG JADWAL AI (BEBAS BENTROK) */}
-      {/* ========================================================= */}
-      <AiSchedulePlannerModal
-        isOpen={isAiModalOpen}
-        onClose={() => setIsAiModalOpen(false)}
-        teachers={teachers}
-        mapels={mapels}
-        bebanList={bebanList}
-        tahunAjaran={tahunAjaran}
-        semester={semester}
-        onApplyGeneratedSchedule={handleApplyAiSchedule}
-      />
+      {isAiModalOpen && (
+        <AiSchedulePlannerModal
+          isOpen={isAiModalOpen}
+          onClose={() => setIsAiModalOpen(false)}
+          teachers={teachers}
+          mapels={mapels}
+          bebanList={bebanList}
+          tahunAjaran={tahunAjaran}
+          semester={semester}
+          onApplyGeneratedSchedule={handleApplyAiSchedule}
+        />
+      )}
 
-      {/* ========================================================= */}
       {/* MODAL SINKRONISASI USER GURU MAPEL & PHONEBOOK */}
-      {/* ========================================================= */}
-      <TeacherUserSyncModal
-        isOpen={isSyncModalOpen}
-        onClose={() => setIsSyncModalOpen(false)}
-        teachers={teachers}
-        onSyncCompleted={handleSyncCompleted}
-      />
+      {isSyncModalOpen && (
+        <TeacherUserSyncModal
+          isOpen={isSyncModalOpen}
+          onClose={() => setIsSyncModalOpen(false)}
+          teachers={teachers}
+          onSyncCompleted={handleSyncCompleted}
+        />
+      )}
 
-      {/* ========================================================= */}
       {/* MODAL DETAIL CEPAT USER / DEWAN GURU (POIN 17) */}
-      {/* ========================================================= */}
-      <UserQuickDetailModal
-        userEmailOrName={selectedUserDetail?.emailOrName || null}
-        teacherCode={selectedUserDetail?.teacherCode || null}
-        isOpen={Boolean(selectedUserDetail)}
-        onClose={() => setSelectedUserDetail(null)}
-        onEditUser={user => {
-          setSelectedUserDetail(null);
-          const g = teachers.find(t => t.nama_guru.toLowerCase() === user.nama_lengkap.toLowerCase() || t.kode === user.kode);
-          if (g) {
-            setEditingGuru(g);
-            setIsGuruModalOpen(true);
-          }
-        }}
-      />
-      {/* ========================================================= */}
-      {/* MODAL LOG & RIWAYAT VERSI JADWAL PELAJARAN (TASK 2)       */}
-      {/* ========================================================= */}
-      <JadwalHistoryModal
-        isOpen={isHistoryModalOpen}
-        onClose={() => setIsHistoryModalOpen(false)}
-        tahunAjaran={tahunAjaran}
-        semester={semester}
-        versions={versionLogs}
-        onCreateManualSnapshot={handleCreateManualSnapshot}
-        onRestoreVersion={handleRestoreVersion}
-      />
+      {selectedUserDetail && (
+        <UserQuickDetailModal
+          userEmailOrName={selectedUserDetail?.emailOrName || null}
+          teacherCode={selectedUserDetail?.teacherCode || null}
+          isOpen={Boolean(selectedUserDetail)}
+          onClose={() => setSelectedUserDetail(null)}
+          onEditUser={user => {
+            setSelectedUserDetail(null);
+            const g = teachers.find(t => t.nama_guru.toLowerCase() === user.nama_lengkap.toLowerCase() || t.kode === user.kode);
+            if (g) {
+              setEditingGuru(g);
+              setIsGuruModalOpen(true);
+            }
+          }}
+        />
+      )}
+
+      {/* MODAL LOG & RIWAYAT VERSI JADWAL PELAJARAN (TASK 2) */}
+      {isHistoryModalOpen && (
+        <JadwalHistoryModal
+          isOpen={isHistoryModalOpen}
+          onClose={() => setIsHistoryModalOpen(false)}
+          tahunAjaran={tahunAjaran}
+          semester={semester}
+          versions={versionLogs}
+          onCreateManualSnapshot={handleCreateManualSnapshot}
+          onRestoreVersion={handleRestoreVersion}
+        />
+      )}
 
       {/* ========================================================= */}
       {/* POPUP RINCIAN PERINGATAN JADWAL (TASK 6)                  */}
@@ -1339,38 +1516,54 @@ export default function JadwalDashboard({ currentUser }: Props) {
               />
             </div>
 
-            <div className="p-5 overflow-y-auto flex-1 space-y-2.5">
+            <div className="ui-modal-body space-y-2.5">
               {conflicts.length === 0 ? (
-                <div className="py-10 text-center space-y-2">
-                  <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
+                <div className="ui-empty py-10">
+                  <CheckCircle2 className="w-11 h-11 text-emerald-600" />
                   <h4 className="text-sm font-black text-emerald-950">Jadwal 100% Bersih &amp; Bebas Konflik</h4>
                   <p className="text-xs text-slate-500">
                     Seluruh guru dan kelas telah terjadwal dengan rapi tanpa bentrok jam mengajar.
                   </p>
                 </div>
               ) : (
-                conflicts.map((c, idx) => (
-                  <div
-                    key={`${c.slotId}-${idx}`}
-                    className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-start gap-3 text-xs text-amber-950"
-                  >
-                    <span className="w-6 h-6 rounded-lg bg-amber-500 text-white font-black flex items-center justify-center shrink-0 text-[11px]">
-                      {idx + 1}
-                    </span>
-                    <div className="flex-1">
-                      <p className="font-bold leading-relaxed">{c.message}</p>
+                conflicts.map((c, idx) => {
+                  const matchedSlot = slots.find(s => s.id === c.slotId);
+                  return (
+                    <div
+                      key={`${c.slotId}-${idx}`}
+                      className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-center justify-between gap-3 text-xs text-amber-950"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="w-6 h-6 rounded-lg bg-amber-500 text-white font-black flex items-center justify-center shrink-0 text-[11px] tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <p className="font-bold leading-relaxed">{c.message}</p>
+                      </div>
+                      {matchedSlot && (
+                        <IconButton
+                          type="button"
+                          onClick={() => {
+                            setIsConflictsModalOpen(false);
+                            setSelectedSlotForEdit(matchedSlot);
+                          }}
+                          icon={<Edit3 className="w-3.5 h-3.5" />}
+                          label="Edit Slot Bermasalah Ini"
+                          variant="amber"
+                          size="sm"
+                        />
+                      )}
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
-            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+            <div className="ui-modal-footer">
               <IconButton
                 icon={<X className="w-4 h-4" />}
                 label="Tutup Popup"
                 variant="gray"
-                size="sm"
+                size="md"
                 onClick={() => setIsConflictsModalOpen(false)}
               />
             </div>
@@ -1378,12 +1571,15 @@ export default function JadwalDashboard({ currentUser }: Props) {
         </div>
       )}
       {/* Modal Cetak Jurnal Kelas F4 (2 Hari per Halaman) */}
-      <JurnalKelasPrintModal
-        isOpen={isJurnalPrintModalOpen}
-        onClose={() => setIsJurnalPrintModalOpen(false)}
-        slots={slots}
-        tahunAjaran={tahunAjaran}
-      />
+      {isJurnalPrintModalOpen && (
+        <JurnalKelasPrintModal
+          isOpen={isJurnalPrintModalOpen}
+          onClose={() => setIsJurnalPrintModalOpen(false)}
+          slots={slots}
+          tahunAjaran={tahunAjaran}
+        />
+      )}
+      </Suspense>
     </div>
   );
 }

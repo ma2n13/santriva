@@ -1,4 +1,3 @@
-import * as XLSX from 'xlsx';
 import { supabase } from '../lib/supabase';
 import { isSlotMatchingClass } from '../utils/classMapping';
 import { DEFAULT_MAPEL_RAPORT } from '../data/initialRaportData';
@@ -456,7 +455,8 @@ export function calculateRealtimeTeacherLoad(slots: JadwalSlot[], teachers: Mast
 // ==========================================
 // 7. EXPORT JADWAL KE EXCEL (.XLSX)
 // ==========================================
-export function exportJadwalToExcel(slots: JadwalSlot[], teachers: MasterGuru[], tahunAjaran = '2026/2027'): void {
+export async function exportJadwalToExcel(slots: JadwalSlot[], teachers: MasterGuru[], tahunAjaran = '2026/2027'): Promise<void> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   // SHEET 1: Matriks Jadwal Pelajaran (Format Mirip Dokumen Asli Daruttauhid)
@@ -581,7 +581,8 @@ export function exportJadwalToExcel(slots: JadwalSlot[], teachers: MasterGuru[],
 }
 
 // Download Template Excel Kosong untuk Import
-export function downloadJadwalTemplateExcel(): void {
+export async function downloadJadwalTemplateExcel(): Promise<void> {
+  const XLSX = await import('xlsx');
   const wb = XLSX.utils.book_new();
 
   const templateRows: any[][] = [
@@ -618,6 +619,7 @@ export async function parseExcelJadwal(
   errors: string[];
   warnings: string[];
 }> {
+  const XLSX = await import('xlsx');
   const buffer = await file.arrayBuffer();
   const wb = XLSX.read(buffer, { type: 'array' });
 
@@ -625,7 +627,7 @@ export async function parseExcelJadwal(
   const warnings: string[] = [];
   const slots: JadwalSlot[] = [];
   const previewItems: ImportPreviewItem[] = [];
-  let teachers: MasterGuru[] = [...knownTeachers];
+  const teachers: MasterGuru[] = [...knownTeachers];
   let detectedFormat: 'matriks_daruttauhid' | 'flat_tabular' = 'flat_tabular';
 
   const teacherMap = new Map<string, MasterGuru>();
@@ -637,7 +639,7 @@ export async function parseExcelJadwal(
   });
 
   // Cari apakah ada sheet flat tabular terlebih dahulu
-  let flatSheetName = wb.SheetNames.find(n => n.toLowerCase().includes('flat') || n.toLowerCase().includes('data'));
+  const flatSheetName = wb.SheetNames.find(n => n.toLowerCase().includes('flat') || n.toLowerCase().includes('data'));
   if (!flatSheetName) {
     // Cek sheet pertama
     const firstSheet = wb.Sheets[wb.SheetNames[0]];

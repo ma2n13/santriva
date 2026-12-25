@@ -127,8 +127,8 @@ export const TopViolators = memo(function TopViolators({ logs, onSelectSantri }:
                           {formatSantriName(santri.nama)}
                         </span>
                         {(santri.kelas || santri.asrama) && (
-                          <span className="text-[10px] text-gray-400 block leading-tight truncate">
-                            {santri.kelas ? `Kls ${santri.kelas}` : ''}
+                          <span className="text-[10px] text-slate-400 block leading-tight truncate">
+                            {santri.kelas ? (/^kelas\s+/i.test(santri.kelas) ? santri.kelas : `Kelas ${santri.kelas}`) : ''}
                             {santri.kelas && santri.asrama ? ' • ' : ''}
                             {santri.asrama || ''}
                           </span>

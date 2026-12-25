@@ -28,8 +28,10 @@ const PublicRaportPdfPage = lazy(() => import('./components/raport/PublicRaportP
 const BulkTaggingPage = lazy(() => import('./components/BulkTaggingPage'));
 import { IconButton, IconButtonLink } from './components/common/IconButton';
 import { formatDateLongID } from './utils/dateFormat';
-import { UserSimulationModal } from './components/common/UserSimulationModal';
-import UserProfileModal from './components/common/UserProfileModal';
+const UserSimulationModal = lazy(() =>
+  import('./components/common/UserSimulationModal').then(m => ({ default: m.UserSimulationModal }))
+);
+const UserProfileModal = lazy(() => import('./components/common/UserProfileModal'));
 import { srcSupabase } from './services/legacySyncService';
 import { bayarSupabase } from './lib/bayarSupabase';
 import { ensureLegacyRolesExist, syncUsersFromLegacy, syncUsersFromSantriBayar, ROLE_DEFINITIONS } from './services/userSyncService';
@@ -878,15 +880,14 @@ function AdminLayout({
                     <p className="text-sm font-black text-white">Daruttauhid</p>
                   </div>
                 </div>
-                <button 
-                  type="button"
-                  onClick={() => setIsMobileMenuOpen(false)} 
-                  title="Tutup Menu"
-                  aria-label="Tutup Menu"
-                  className="text-slate-300 hover:text-white p-2 rounded-xl bg-white/10"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <IconButton
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  icon={<X className="w-5 h-5" />}
+                  label="Tutup Menu"
+                  variant="ghost"
+                  size="sm"
+                  className="text-slate-200 hover:text-white hover:bg-white/15"
+                />
               </div>
               
               {/* Navigasi Mobile (Scrollable secara halus, dikelompokkan rapi) */}
@@ -1433,23 +1434,29 @@ export default function App() {
           </Suspense>
         </AdminLayout>
 
-        {isRealSuperAdmin && (
-          <UserSimulationModal
-            isOpen={isSimulationModalOpen}
-            onClose={() => setIsSimulationModalOpen(false)}
-            realUserProfile={userProfile}
-            currentSimulatedUser={simulatedUser}
-            onSelectSimulateUser={handleStartSimulation}
-            onStopSimulation={handleStopSimulation}
-          />
+        {isRealSuperAdmin && isSimulationModalOpen && (
+          <Suspense fallback={null}>
+            <UserSimulationModal
+              isOpen={isSimulationModalOpen}
+              onClose={() => setIsSimulationModalOpen(false)}
+              realUserProfile={userProfile}
+              currentSimulatedUser={simulatedUser}
+              onSelectSimulateUser={handleStartSimulation}
+              onStopSimulation={handleStopSimulation}
+            />
+          </Suspense>
         )}
 
-        <UserProfileModal
-          isOpen={isProfileModalOpen}
-          onClose={() => setIsProfileModalOpen(false)}
-          userProfile={userProfile}
-          onProfileUpdated={(updated) => setUserProfile(updated)}
-        />
+        {isProfileModalOpen && (
+          <Suspense fallback={null}>
+            <UserProfileModal
+              isOpen={isProfileModalOpen}
+              onClose={() => setIsProfileModalOpen(false)}
+              userProfile={userProfile}
+              onProfileUpdated={(updated) => setUserProfile(updated)}
+            />
+          </Suspense>
+        )}
       </>
     );
   };

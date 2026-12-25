@@ -80,30 +80,31 @@ export default function JadwalSlotDetailModal({
   };
 
   return (
-    <div className="ui-overlay">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal w-full max-w-lg flex flex-col"
+        className="ui-modal w-full max-w-lg"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Modal Draggable */}
         <div 
           {...handleProps}
-          className="bg-white border-b border-slate-100 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 cursor-move select-none shrink-0"
+          className="ui-modal-header cursor-move select-none"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-100 flex items-center justify-center font-black text-base shrink-0">
-              {slot.kode_slot}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 flex items-center justify-center font-black text-sm shrink-0 tabular-nums">
+              {slot.kode_slot || '+'}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="ui-badge ui-badge-amber !text-[10px] uppercase tracking-wider">
                   Kelas {slot.kelas}
                 </span>
-                <span className="text-xs font-semibold text-slate-500">
+                <span className="text-xs font-semibold text-slate-500 tabular-nums">
                   {slot.hari}, Jam ke-{slot.jam_ke}
                 </span>
               </div>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-1 leading-snug">
+              <h3 className="text-base font-extrabold text-slate-900 mt-0.5 leading-snug font-display truncate">
                 Detail &amp; Edit Slot Jadwal
               </h3>
             </div>
@@ -113,15 +114,15 @@ export default function JadwalSlotDetailModal({
             icon={<X className="w-4 h-4" />}
             label="Tutup Modal"
             variant="ghost"
-            tooltip={true}
-            size="md"
+            size="sm"
           />
         </div>
 
-        {/* Content Form */}
-        <form onSubmit={handleSave} className="p-4 sm:p-6 space-y-5 overflow-y-auto flex-1">
+        {/* Content Form dengan Sticky Footer */}
+        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0">
+          <div className="ui-modal-body space-y-4">
           {/* Info Waktu & Hari */}
-          <div className="p-3.5 bg-emerald-50/70 rounded-2xl border border-emerald-100 flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-emerald-900">
+          <div className="p-3 bg-emerald-50/70 rounded-2xl border border-emerald-100 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-emerald-900 tabular-nums">
             <div className="flex items-center gap-2">
               <Calendar className="w-4 h-4 text-emerald-700" />
               <span>Hari: <strong>{slot.hari}</strong></span>
@@ -135,13 +136,13 @@ export default function JadwalSlotDetailModal({
           {/* Pilih Guru / Ustadz */}
           <div>
             <label className="ui-label">
-              Guru / Ustadz Pengampu
+              Guru / Ustadz Pengampu *
             </label>
             <select
               value={selectedKodeGuru}
               onChange={e => handleTeacherChange(e.target.value)}
               required
-              className="ui-input"
+              className="ui-input font-semibold"
             >
               <option value="" disabled>-- Pilih Guru Pengampu --</option>
               {teachers.map(t => (
@@ -151,7 +152,7 @@ export default function JadwalSlotDetailModal({
               ))}
             </select>
             {selectedTeacher && (
-              <p className="text-xs text-slate-500 mt-1.5">
+              <p className="ui-helper-text">
                 Ketersediaan: <strong>{selectedTeacher.hari_mengajar || 'Setiap Hari'}</strong> | Jam: <strong>{selectedTeacher.waktu_mengajar || 'FULL'}</strong>
               </p>
             )}
@@ -167,7 +168,7 @@ export default function JadwalSlotDetailModal({
                 value={selectedIndexMapel}
                 onChange={e => setSelectedIndexMapel(Number(e.target.value))}
                 required
-                className="ui-input"
+                className="ui-input font-semibold"
               >
                 {availableMapels.map(m => (
                   <option key={m.id} value={m.index_mapel}>
@@ -184,16 +185,16 @@ export default function JadwalSlotDetailModal({
           </div>
 
           {/* Toggle KBM Bersama */}
-          <div className="p-3.5 bg-slate-50 hover:bg-emerald-50/50 rounded-2xl border border-slate-200 transition-colors focus-within:ring-4 focus-within:ring-emerald-500/15">
+          <div className="p-3 bg-slate-50 hover:bg-emerald-50/50 rounded-2xl border border-slate-200 transition-colors focus-within:ring-4 focus-within:ring-emerald-500/15">
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"
                 checked={isKbmBersama}
                 onChange={e => setIsKbmBersama(e.target.checked)}
-                className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500 cursor-pointer"
+                className="mt-0.5 w-4 h-4 accent-emerald-700 rounded border-slate-300 cursor-pointer"
               />
               <div>
-                <span className="text-sm font-bold text-slate-900 block">
+                <span className="text-xs sm:text-sm font-bold text-slate-900 block">
                   KBM Bersama / Gabungan (Paralel)
                 </span>
                 <span className="text-xs text-slate-500 block leading-relaxed mt-0.5">
@@ -230,9 +231,10 @@ export default function JadwalSlotDetailModal({
               />
             </div>
           </div>
+          </div>
 
-          {/* Tombol Aksi */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
+          {/* Sticky Footer */}
+          <div className="ui-modal-footer !justify-between">
             {onDelete ? (
               <IconButton
                 type="button"
@@ -245,7 +247,7 @@ export default function JadwalSlotDetailModal({
                 icon={<Trash2 className="w-4 h-4" />}
                 label="Kosongkan Slot"
                 variant="rose"
-                tooltip={true}
+                size="md"
               />
             ) : <div />}
 
@@ -256,14 +258,14 @@ export default function JadwalSlotDetailModal({
                 icon={<X className="w-4 h-4" />}
                 label="Batal"
                 variant="gray"
-                tooltip={true}
+                size="md"
               />
               <IconButton
                 type="submit"
                 icon={<Check className="w-4 h-4" />}
                 label="Simpan Perubahan Slot"
                 variant="emerald"
-                tooltip={true}
+                size="md"
               />
             </div>
           </div>

@@ -1,5 +1,4 @@
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
+import type ExcelJS from 'exceljs';
 import { 
   type JadwalSlot, 
   type MasterGuru, 
@@ -22,6 +21,10 @@ export async function exportJadwalToExcelOfficial(
   _teachers?: MasterGuru[],
   tahunAjaran = '2026/2027'
 ): Promise<void> {
+  const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+    import('exceljs'),
+    import('file-saver')
+  ]);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Santriva - MTs-MA Terpadu Daruttauhid';
   workbook.created = new Date();

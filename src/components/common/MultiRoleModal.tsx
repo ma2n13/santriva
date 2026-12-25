@@ -164,16 +164,16 @@ export default function MultiRoleModal({
       <div className="ui-modal w-full max-w-lg flex flex-col">
         
         {/* Header Modal */}
-        <div className="px-5 py-4 bg-white border-b border-slate-100 flex justify-between items-center gap-3 shrink-0">
+        <div className="ui-modal-header">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate">
+              <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight truncate font-display">
                 Atur Multi-Role Pengguna
               </h2>
-              <p className="text-xs text-slate-500 font-medium">
+              <p className="text-xs text-slate-500 font-medium truncate">
                 Pilih satu atau beberapa role sekaligus untuk akun ini.
               </p>
             </div>
@@ -191,7 +191,7 @@ export default function MultiRoleModal({
 
         {/* Form Body */}
         <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0">
-         <div className="p-5 overflow-y-auto space-y-4 flex-1">
+         <div className="ui-modal-body space-y-4">
           
           {/* User Preview Box */}
           <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-3.5 flex items-center justify-between gap-3">
@@ -285,7 +285,7 @@ export default function MultiRoleModal({
          </div>
 
           {/* Footer Actions */}
-          <div className="flex items-center justify-end gap-2 px-5 py-3.5 border-t border-slate-100 bg-slate-50/60 shrink-0">
+          <div className="ui-modal-footer">
             <IconButton
               type="button"
               onClick={onClose}

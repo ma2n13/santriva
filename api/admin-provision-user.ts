@@ -105,12 +105,13 @@ export async function POST(request: Request): Promise<Response> {
         page,
         perPage: 200
       });
-      if (listErr || !listed?.users?.length) break;
-      listed.users.forEach(u => {
+      const authUsers = (listed?.users || []) as Array<{ id: string; email?: string | null }>;
+      if (listErr || authUsers.length === 0) break;
+      authUsers.forEach(u => {
         existingAuthById.add(u.id);
         if (u.email) existingAuthByEmail.set(u.email.toLowerCase(), u.id);
       });
-      if (listed.users.length < 200) break;
+      if (authUsers.length < 200) break;
       page++;
     }
   } catch {

@@ -71,12 +71,13 @@ export default function AdminPengaduanPanel({ currentUser }: { currentUser?: any
   return (
     <div className="space-y-4">
       {/* Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-2xl border border-slate-200">
+      <div className="ui-card p-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={filterTujuan}
             onChange={e => setFilterTujuan(e.target.value as any)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 outline-none"
+            aria-label="Filter Tujuan Pengaduan"
+            className="ui-input !w-auto !py-1.5 text-xs font-bold"
           >
             <option value="Semua">Semua Tujuan</option>
             {PENGADUAN_TUJUAN_LIST.map(t => (
@@ -86,7 +87,8 @@ export default function AdminPengaduanPanel({ currentUser }: { currentUser?: any
           <select
             value={filterStatus}
             onChange={e => setFilterStatus(e.target.value as any)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 outline-none"
+            aria-label="Filter Status Pengaduan"
+            className="ui-input !w-auto !py-1.5 text-xs font-bold"
           >
             <option value="Semua">Semua Status</option>
             <option value="Menunggu">Menunggu</option>
@@ -246,7 +248,7 @@ export default function AdminPengaduanPanel({ currentUser }: { currentUser?: any
                     value={tanggapanInput}
                     onChange={e => setTanggapanInput(e.target.value)}
                     placeholder="Tuliskan tanggapan resmi / hasil tindak lanjut untuk dilihat wali santri di portal..."
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-medium"
+                    className="ui-input text-xs sm:text-sm font-medium"
                   />
                   <div className="flex justify-end">
                     <IconButton

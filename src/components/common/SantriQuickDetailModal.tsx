@@ -63,28 +63,29 @@ export default function SantriQuickDetailModal({
     : '';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-150">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
         role="dialog"
         aria-modal="true"
         aria-label="Detail singkat santri"
-        className="bg-white rounded-3xl shadow-pop border border-slate-200/80 max-w-md w-full overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 slide-in-from-bottom-4 duration-200"
+        className="ui-modal max-w-md w-full"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Draggable */}
         <div 
           {...handleProps}
-          className="bg-gradient-to-r from-emerald-900 to-emerald-800 text-white px-5 py-4 flex items-center justify-between gap-3 cursor-move select-none"
+          className="bg-gradient-to-r from-emerald-900 to-emerald-800 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-move select-none shrink-0"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-400 text-emerald-950 flex items-center justify-center shadow-soft shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-400 text-emerald-950 flex items-center justify-center shadow-soft shrink-0">
               <User className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-bold uppercase tracking-wider text-amber-200 bg-amber-400/20 px-2 py-0.5 rounded-md">
                 Buku Induk Santri
               </span>
-              <h3 className="text-base font-bold text-white mt-1 truncate">
+              <h3 className="text-base font-extrabold text-white mt-0.5 truncate font-display">
                 {santri ? formatSantriName(santri.nama_lengkap) : 'Detail Santri'}
               </h3>
             </div>
@@ -101,7 +102,7 @@ export default function SantriQuickDetailModal({
         </div>
 
         {/* Content Body */}
-        <div className="p-5 space-y-4 overflow-y-auto flex-1 text-sm">
+        <div className="ui-modal-body space-y-3.5 text-sm">
           {loading ? (
             <div className="py-10 flex flex-col items-center gap-3 text-center text-slate-500">
               <div className="w-8 h-8 rounded-full border-2 border-emerald-200 border-t-emerald-600 animate-spin" />
@@ -115,10 +116,10 @@ export default function SantriQuickDetailModal({
           ) : (
             <>
               {/* Badge Identitas Utama */}
-              <div className="p-4 bg-emerald-50/70 border border-emerald-200/70 rounded-2xl flex items-center justify-between gap-3">
+              <div className="p-3.5 bg-emerald-50/70 border border-emerald-200/70 rounded-2xl flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <span className="text-[11px] uppercase tracking-wide font-semibold text-emerald-800 block">NIS / Kode Unik</span>
-                  <span className="font-mono font-bold text-slate-900 text-sm break-all">
+                  <span className="font-mono font-bold text-slate-900 text-sm break-all tabular-nums">
                     {santri.nis || santri.kode_unik || '-'}
                   </span>
                 </div>
@@ -132,7 +133,7 @@ export default function SantriQuickDetailModal({
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
                   <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide block mb-0.5">Kelas</span>
                   <span className="font-semibold text-slate-900 text-sm">
-                    {santri.kelas ? `Kelas ${santri.kelas}` : 'Belum Ditentukan'}
+                    {santri.kelas ? (/^kelas\s+/i.test(santri.kelas) ? santri.kelas : `Kelas ${santri.kelas}`) : 'Belum Ditentukan'}
                   </span>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/70">
@@ -168,39 +169,48 @@ export default function SantriQuickDetailModal({
                 </div>
                 <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200">
                   <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">No. WhatsApp / HP</span>
-                  <span className="font-mono text-slate-800 font-semibold">{santri.no_hp || santri.no_wa || '-'}</span>
+                  <span className="font-mono text-slate-800 font-semibold tabular-nums">{santri.no_hp || santri.no_wa || '-'}</span>
                 </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="pt-3 flex items-center justify-between gap-2 border-t border-slate-100">
-                {waUrl ? (
-                  <a href={waUrl} target="_blank" rel="noreferrer" className="flex-1">
-                    <IconButton
-                      icon={<MessageSquare className="w-4 h-4" />}
-                      label="Kirim WhatsApp ke Wali"
-                      variant="whatsapp"
-                      tooltip={true}
-                      className="w-full"
-                    />
-                  </a>
-                ) : <div />}
-
-                {onNavigateToBukuInduk && (
-                  <IconButton
-                    onClick={() => {
-                      onNavigateToBukuInduk(santri.id);
-                      onClose();
-                    }}
-                    icon={<ExternalLink className="w-4 h-4" />}
-                    label="Buka di Buku Induk"
-                    variant="emerald"
-                    tooltip={true}
-                  />
-                )}
               </div>
             </>
           )}
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="ui-modal-footer !justify-between">
+          <IconButton
+            onClick={onClose}
+            icon={<X className="w-4 h-4" />}
+            label="Tutup"
+            variant="gray"
+            size="md"
+          />
+          <div className="flex items-center gap-2">
+            {waUrl && (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noreferrer"
+                title="Kirim WhatsApp ke Wali"
+                aria-label="Kirim WhatsApp ke Wali"
+                className="inline-flex items-center justify-center rounded-xl min-h-[42px] min-w-[42px] sm:min-h-[38px] sm:min-w-[38px] p-2.5 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold shadow-xs hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-95 transition-all shrink-0"
+              >
+                <MessageSquare className="w-4 h-4" />
+              </a>
+            )}
+            {santri && onNavigateToBukuInduk && (
+              <IconButton
+                onClick={() => {
+                  onNavigateToBukuInduk(santri.id);
+                  onClose();
+                }}
+                icon={<ExternalLink className="w-4 h-4" />}
+                label="Buka di Buku Induk"
+                variant="emerald"
+                size="md"
+              />
+            )}
+          </div>
         </div>
       </div>
     </div>

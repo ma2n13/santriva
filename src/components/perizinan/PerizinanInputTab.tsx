@@ -401,11 +401,11 @@ export const PerizinanInputTab: React.FC<InputTabProps> = ({
             </div>
             <div>
               <label className="ui-label">
-                Rencana Balik Pondok (DD/MM/YYYY)
+                Rencana Balik Pondok (DD/MM/YYYY){status === 'Tanpa Izin' ? ' (Opsional)' : ''}
               </label>
               <IndoDateInput
                 showCalendarIcon
-                required
+                required={status !== 'Tanpa Izin'}
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="ui-input"

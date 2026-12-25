@@ -1,4 +1,4 @@
-import { getGeminiApiKey, runWithGeminiFailover, GEMINI_DEFAULT_MODEL } from '../lib/gemini';
+import { getGeminiApiKey, syncGeminiKeysFromSupabase, runGeminiVisionWithFallback } from '../lib/gemini';
 import type { Santri } from '../types';
 import type { KbmStatus } from './kbmAbsensiService';
 
@@ -118,7 +118,7 @@ export function matchStudentByName(
     }
 
     // Prefix / substring match (sering terjadi saat nama terpotong di kolom kertas, cth "Achmad Romatullah Asy S")
-    let score = 0;
+    let score: number;
     if (normTarget.startsWith(normQuery) || normQuery.startsWith(normTarget)) {
       score = 92;
     } else {
@@ -233,42 +233,17 @@ TUGAS ANDA:
   ]
 }`;
 
-  const modelsToTry = [GEMINI_DEFAULT_MODEL, 'gemini-2.0-flash', 'gemini-1.5-flash'];
   let rawText = '';
-  let usedModel = modelsToTry[0];
+  let usedModel = 'gemini-2.5-flash';
   let lastError: any = null;
 
   try {
-    const out = await runWithGeminiFailover(
-      async (genAI) => {
-        let innerErr: any = null;
-        for (const modelName of modelsToTry) {
-          try {
-            const model = genAI.getGenerativeModel({ model: modelName });
-            const res = await model.generateContent([
-              prompt,
-              {
-                inlineData: {
-                  data: base64,
-                  mimeType
-                }
-              }
-            ]);
-            const txt = res.response.text();
-            if (txt) return { txt, modelName };
-          } catch (err) {
-            innerErr = err;
-            const msg = String((err as any)?.message || err).toLowerCase();
-            if (msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted')) {
-              throw err;
-            }
-          }
-        }
-        throw innerErr || new Error('Tidak ada respons dari model AI');
-      },
+    if (!apiKeyOverride) await syncGeminiKeysFromSupabase();
+    const out = await runGeminiVisionWithFallback(
+      [prompt, { inlineData: { data: base64, mimeType } }],
       { preferredApiKey: apiKey }
     );
-    rawText = out.txt;
+    rawText = out.text;
     usedModel = out.modelName;
   } catch (err) {
     lastError = err;

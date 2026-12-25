@@ -1,4 +1,5 @@
 export type SemesterType = 'Ganjil' | 'Genap';
+export type RaportInputSource = 'sistem' | 'manual' | 'ocr';
 
 export interface MataPelajaranRaportDef {
   id: string;
@@ -54,6 +55,12 @@ export interface AiReviewSection {
   model_used?: string;
   ditinjau_oleh?: string;
   ditinjau_at?: string;
+  /** Metadata sumber input (disimpan di JSONB agar kompatibel lintas migrasi DB) */
+  input_source?: RaportInputSource;
+  is_historical?: boolean;
+  preserve_manual_summary?: boolean;
+  manual_peringkat?: boolean;
+  ocr_model_used?: string;
 }
 
 export interface KeputusanKenaikan {
@@ -102,6 +109,11 @@ export interface RaportSemesterRecord {
 
   status: 'Draft' | 'Ditinjau' | 'Final';
   catatan_wali_kelas?: string;
+  input_source?: RaportInputSource;
+  is_historical?: boolean;
+  preserve_manual_summary?: boolean;
+  manual_peringkat?: boolean;
+  ocr_model_used?: string;
   created_at: string;
   updated_at: string;
 }

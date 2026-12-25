@@ -18,7 +18,14 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-async function verifyAdminCaller(request: Request): Promise<{ ok: true; email: string } | { ok: false; status: number; error: string }> {
+interface VerifyAdminResult {
+  ok: boolean;
+  email?: string;
+  status?: number;
+  error?: string;
+}
+
+async function verifyAdminCaller(request: Request): Promise<VerifyAdminResult> {
   const authHeader = request.headers.get('authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return { ok: false, status: 401, error: 'Sesi login tidak ditemukan. Silakan login kembali.' };
@@ -57,7 +64,7 @@ async function verifyAdminCaller(request: Request): Promise<{ ok: true; email: s
 
   const isAdmin =
     profile?.status_akun === 'Aktif' &&
-    (roleName.includes('super admin') || roleName.includes('admin') || perms.includes('pengaturan_sistem'));
+    (roleName.includes('super admin') || roleName.includes('admin') || perms.includes('kelola_pengguna'));
 
   if (!isAdmin) {
     return { ok: false, status: 403, error: 'Akses ditolak. Hanya Admin yang dapat menjalankan backup cloud Mega.nz.' };
@@ -72,7 +79,7 @@ async function verifyAdminCaller(request: Request): Promise<{ ok: true; email: s
 export async function GET(request: Request): Promise<Response> {
   const auth = await verifyAdminCaller(request);
   if (!auth.ok) {
-    return jsonResponse({ error: auth.error }, auth.status);
+    return jsonResponse({ error: auth.error || 'Akses ditolak.' }, auth.status || 403);
   }
   const status = getMegaEnvStatus();
   return jsonResponse({
@@ -91,7 +98,7 @@ export async function POST(request: Request): Promise<Response> {
   const startedAt = performance.now();
   const auth = await verifyAdminCaller(request);
   if (!auth.ok) {
-    return jsonResponse({ error: auth.error }, auth.status);
+    return jsonResponse({ error: auth.error || 'Akses ditolak.' }, auth.status || 403);
   }
 
   let mode: BackupScope = 'full';

@@ -5,6 +5,7 @@ import {
 import { IconButton } from './common/IconButton';
 import { fetchUserActivities, type UserActivityRecord } from '../services/activityService';
 import { useModalA11y } from '../hooks/useModalA11y';
+import { formatDateTimeShortID } from '../utils/dateFormat';
 
 interface UserActivityModalProps {
   isOpen: boolean;
@@ -50,19 +51,8 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
   if (!isOpen || !user) return null;
 
   const formatDateDisplay = (isoStr: string) => {
-    try {
-      const d = new Date(isoStr);
-      if (isNaN(d.getTime())) return isoStr;
-      return d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-      }) + ' WIB';
-    } catch {
-      return isoStr;
-    }
+    const formatted = formatDateTimeShortID(isoStr, isoStr);
+    return formatted && formatted !== '-' ? `${formatted} WIB` : isoStr;
   };
 
   const getBadgeStyle = (type: string) => {
@@ -81,18 +71,18 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
   };
 
   return (
-    <div {...dialogProps} aria-label="40 Aktivitas Terakhir" className="ui-overlay z-[70]">
-      <div className="ui-modal max-w-2xl w-full flex flex-col">
+    <div {...dialogProps} aria-label="40 Aktivitas Terakhir" className="ui-overlay !z-[70]" onClick={onClose}>
+      <div className="ui-modal max-w-2xl w-full" onClick={e => e.stopPropagation()}>
         
         {/* Modal Header */}
-        <div className="px-5 py-4 sm:px-6 border-b border-slate-100 flex items-start justify-between gap-4 bg-white shrink-0">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+        <div className="ui-modal-header">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
               <History className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900">
+                <h3 className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 font-display">
                   40 Aktivitas Terakhir
                 </h3>
                 <span className="ui-badge ui-badge-amber !text-[10px] !py-0">
@@ -105,7 +95,7 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <IconButton
               onClick={loadActivities}
               icon={<RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />}
@@ -128,7 +118,7 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
         </div>
 
         {/* Modal Content Body */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-3 bg-canvas">
+        <div className="ui-modal-body space-y-3 bg-canvas">
           {loading ? (
             <div className="ui-empty" role="status">
               <RefreshCw className="animate-spin mb-1 w-7 h-7 text-emerald-700" />
@@ -181,7 +171,7 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
                         </div>
 
                         {/* Waktu / Kapan */}
-                        <div className="flex items-center gap-1.5 text-xs text-slate-500 shrink-0 font-medium bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-100">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 shrink-0 font-medium bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-100 tabular-nums">
                           <Clock className="w-3.5 h-3.5 text-emerald-700" />
                           <span>{formatDateDisplay(act.timestamp)}</span>
                         </div>
@@ -200,7 +190,7 @@ export const UserActivityModal: React.FC<UserActivityModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-5 py-3.5 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <p className="text-xs text-slate-500 font-medium">
             Merekam kapan &amp; apa yang dilakukan tiap pengguna di database Santriva &amp; santri-app.
           </p>

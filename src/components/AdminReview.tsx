@@ -55,10 +55,17 @@ export default function AdminReview({ currentUser }: { currentUser?: any }) {
 
   const fetchData = async () => {
     setLoading(true);
-      const { data } = await supabase.from('pengajuan_santri')
-      .select('*').eq('status_pengajuan', 'Menunggu').neq('jenis_pengajuan', 'Pengaduan').order('created_at', { ascending: false });
-    setPengajuanList(data || []);
-    setLoading(false);
+    try {
+      const { data, error } = await supabase.from('pengajuan_santri')
+        .select('*').eq('status_pengajuan', 'Menunggu').neq('jenis_pengajuan', 'Pengaduan').order('created_at', { ascending: false });
+      if (error) console.warn('Gagal memuat pengajuan santri:', error.message);
+      setPengajuanList(data || []);
+    } catch (err) {
+      console.error('Error memuat pengajuan santri:', err);
+      setPengajuanList([]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => { fetchData(); }, []);
@@ -214,6 +221,8 @@ export default function AdminReview({ currentUser }: { currentUser?: any }) {
               type="button"
               role="tab"
               aria-selected={activeTab === 'pengajuan'}
+              title="Lihat Antrean Pengajuan Data Santri"
+              aria-label="Lihat Antrean Pengajuan Data Santri"
               onClick={() => setActiveTab('pengajuan')}
               className={`ui-tab ${activeTab === 'pengajuan' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
             >
@@ -223,6 +232,8 @@ export default function AdminReview({ currentUser }: { currentUser?: any }) {
               type="button"
               role="tab"
               aria-selected={activeTab === 'pengaduan'}
+              title="Lihat Daftar Pengaduan Wali Santri"
+              aria-label="Lihat Daftar Pengaduan Wali Santri"
               onClick={() => setActiveTab('pengaduan')}
               className={`ui-tab ${
                 activeTab === 'pengaduan' ? 'bg-rose-700 text-white shadow-xs' : 'ui-tab-inactive'
@@ -269,7 +280,7 @@ export default function AdminReview({ currentUser }: { currentUser?: any }) {
                   <h4 className="font-bold text-slate-900 text-sm truncate">
                     {p.data_pengajuan?.nama_lengkap ? formatSantriName(p.data_pengajuan.nama_lengkap) : '(Tanpa Nama)'}
                   </h4>
-                  <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{p.data_pengajuan.alamat_jalan || p.data_pengajuan.desa_kelurahan || 'Alamat tidak diisi'}</p>
+                  <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{p.data_pengajuan?.alamat_jalan || p.data_pengajuan?.desa_kelurahan || 'Alamat tidak diisi'}</p>
                 </div>
               ))}
             </div>

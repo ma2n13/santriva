@@ -112,17 +112,17 @@ Wali Kelas ${kelas}
   };
 
   return (
-    <div className="ui-overlay z-50" role="dialog" aria-modal="true">
-      <div className="ui-modal flex flex-col w-full max-w-xl">
+    <div className="ui-overlay z-50" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="ui-modal flex flex-col w-full max-w-xl" onClick={e => e.stopPropagation()}>
 
         {/* Header Modal */}
-        <div className="px-4 sm:px-6 py-4 bg-white border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div className="ui-modal-header">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-100">
-              <MessageSquare className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 border border-emerald-100">
+              <MessageSquare className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-extrabold text-base text-slate-900 leading-tight">
+              <h3 className="font-extrabold text-base text-slate-900 leading-tight font-display">
                 {mode === 'wali_santri' ? 'Hubungi Wali Santri' : 'Pengingat Nilai Guru Mapel'}
               </h3>
               <p className="text-xs text-slate-500 truncate">
@@ -140,12 +140,12 @@ Wali Kelas ${kelas}
             icon={<X className="w-4 h-4" />}
             label="Tutup"
             variant="ghost"
-            size="md"
+            size="sm"
           />
         </div>
 
         {/* Body Modal */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 text-sm">
+        <div className="ui-modal-body space-y-4 text-sm">
           {/* Input No Telepon */}
           <div>
             <label className="ui-label" htmlFor="wa-reminder-phone">
@@ -157,7 +157,7 @@ Wali Kelas ${kelas}
               value={phone}
               onChange={e => setPhone(e.target.value)}
               placeholder="Contoh: 081234567890"
-              className="ui-input font-mono"
+              className="ui-input font-mono tabular-nums"
             />
             {!phone && (
               <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mt-2 leading-relaxed">
@@ -192,7 +192,7 @@ Wali Kelas ${kelas}
         </div>
 
         {/* Footer Modal */}
-        <div className="px-4 sm:px-6 py-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <IconButton
             onClick={handleCopy}
             icon={copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}

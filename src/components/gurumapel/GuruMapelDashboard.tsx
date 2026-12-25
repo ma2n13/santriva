@@ -28,6 +28,7 @@ import {
   saveTeacherAttendanceItem
 } from '../../services/jadwalPelajaranService';
 import { formatWhatsAppUrl } from '../../utils/phoneFormat';
+import { formatDateShortID } from '../../utils/dateFormat';
 import type { MasterGuru, JadwalSlot, IzinGuruRecord, DayOfWeek } from '../../types/jadwal';
 
 interface Props {
@@ -270,11 +271,11 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="ui-page space-y-5">
       {/* ========================================================= */}
       {/* HEADER UTAMA MODUL GURU MAPEL                             */}
       {/* ========================================================= */}
-      <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xs border border-slate-200/80">
+      <div className="ui-card rounded-2xl sm:rounded-3xl p-4 sm:p-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
@@ -377,7 +378,7 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
           )}
 
           {/* FORMULIR RESMI PENGAJUAN IZIN (LEBAR, PROMINENT, ELEGAN & FONT JELAS) */}
-          <div className="bg-white p-6 sm:p-8 md:p-10 rounded-3xl border border-emerald-200/90 shadow-md space-y-7 relative overflow-hidden">
+          <div className="ui-card p-4 sm:p-6 rounded-2xl sm:rounded-3xl border-emerald-200/80 space-y-5 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-bl from-emerald-500/10 via-amber-500/5 to-transparent rounded-full blur-3xl pointer-events-none" />
 
             {/* Header Form */}
@@ -414,13 +415,14 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
 
             <form onSubmit={handleSubmitIzin} className="space-y-6">
               {/* Row 1: Tanggal & Kategori (Grid 3 Kolom Responsif & Huruf Jelas) */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block font-black text-slate-800 uppercase text-xs sm:text-sm tracking-wide mb-2">
-                    Mulai Tanggal *
+                  <label className="ui-label">
+                    Mulai Tanggal (DD/MM/YYYY) *
                   </label>
                   <IndoDateInput
                     required
+                    showCalendarIcon
                     value={tanggalMulai}
                     onChange={e => {
                       setTanggalMulai(e.target.value);
@@ -428,30 +430,31 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
                         setTanggalSelesai(e.target.value);
                       }
                     }}
-                    className="w-full p-3.5 sm:p-4 rounded-2xl border-2 border-slate-200 bg-slate-50/80 text-sm sm:text-base font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/10 shadow-2xs transition-all"
+                    className="ui-input font-semibold"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-black text-slate-800 uppercase text-xs sm:text-sm tracking-wide mb-2">
-                    Sampai Tanggal *
+                  <label className="ui-label">
+                    Sampai Tanggal (DD/MM/YYYY) *
                   </label>
                   <IndoDateInput
                     required
+                    showCalendarIcon
                     value={tanggalSelesai}
                     onChange={e => setTanggalSelesai(e.target.value)}
-                    className="w-full p-3.5 sm:p-4 rounded-2xl border-2 border-slate-200 bg-slate-50/80 text-sm sm:text-base font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/10 shadow-2xs transition-all"
+                    className="ui-input font-semibold"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-black text-slate-800 uppercase text-xs sm:text-sm tracking-wide mb-2">
+                  <label className="ui-label">
                     Kategori Izin *
                   </label>
                   <select
                     value={kategoriIzin}
                     onChange={e => setKategoriIzin(e.target.value as any)}
-                    className="w-full p-3.5 sm:p-4 rounded-2xl border-2 border-slate-200 bg-slate-50/80 text-sm sm:text-base font-bold text-slate-900 outline-none focus:bg-white focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/10 shadow-2xs transition-all cursor-pointer"
+                    className="ui-input font-semibold cursor-pointer"
                   >
                     <option value="Sakit">Sakit</option>
                     <option value="Keperluan Keluarga">Keperluan Keluarga</option>
@@ -751,14 +754,14 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
       {/* MODAL PRATINJAU SURAT IZIN RESMI UNTUK KEPALA MADRASAH   */}
       {/* ========================================================= */}
       {previewSurat && (
-        <div className="ui-overlay">
-          <div className="ui-modal w-full max-w-lg flex flex-col">
+        <div className="ui-overlay" onClick={() => setPreviewSurat(null)}>
+          <div className="ui-modal w-full max-w-lg" onClick={e => e.stopPropagation()}>
             {/* Kop Surat */}
-            <div className="text-center pb-3 border-b-2 border-slate-800 space-y-1">
+            <div className="ui-modal-header !flex-col !items-center text-center !border-b-2 !border-slate-800 space-y-0.5">
               <span className="text-[10px] font-black uppercase tracking-widest text-emerald-800">
                 Pondok Pesantren Daruttauhid Potroyudan
               </span>
-              <h2 className="text-base font-black text-slate-900 tracking-tight">
+              <h2 className="text-base font-black text-slate-900 tracking-tight font-display">
                 SURAT PERMOHONAN IZIN BERHALANGAN MENGAJAR
               </h2>
               <p className="text-[10px] text-slate-500">
@@ -767,10 +770,10 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
             </div>
 
             {/* Isi Surat */}
-            <div className="space-y-3 text-xs text-slate-800 leading-relaxed">
-              <div className="flex justify-between items-center text-[11px] text-slate-500">
+            <div className="ui-modal-body space-y-3 text-xs text-slate-800 leading-relaxed">
+              <div className="flex justify-between items-center text-[11px] text-slate-500 tabular-nums">
                 <span>Perihal: Permohonan Izin Mengajar</span>
-                <span>Tanggal: {previewSurat.tanggal_mulai}</span>
+                <span>Tanggal: {formatDateShortID(previewSurat.tanggal_mulai)}</span>
               </div>
 
               <p>
@@ -787,11 +790,11 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
                 Dengan hormat, saya yang bertanda tangan di bawah ini dewan guru pengampu:
               </p>
 
-              <div className="p-3 bg-slate-50 rounded-xl space-y-1 text-xs">
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1 text-xs">
                 <p><strong>Nama Dewan Guru:</strong> {previewSurat.nama_guru}</p>
                 <p><strong>Kode Guru:</strong> {previewSurat.kode_guru}</p>
                 <p><strong>Kategori Izin:</strong> {previewSurat.kategori_izin}</p>
-                <p><strong>Periode Izin:</strong> {previewSurat.tanggal_mulai} s/d {previewSurat.tanggal_selesai}</p>
+                <p className="tabular-nums"><strong>Periode Izin:</strong> {formatDateShortID(previewSurat.tanggal_mulai)} s/d {formatDateShortID(previewSurat.tanggal_selesai)}</p>
                 <p><strong>Alasan / Keterangan:</strong> {previewSurat.keterangan}</p>
               </div>
 
@@ -811,11 +814,11 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
               </p>
 
               {/* Tanda Tangan */}
-              <div className="grid grid-cols-2 gap-4 pt-6 text-center text-xs">
+              <div className="grid grid-cols-2 gap-4 pt-4 text-center text-xs">
                 <div>
                   <p className="text-[10px] text-slate-500">Mengetahui &amp; Menyetujui,</p>
                   <p className="font-bold text-slate-800">Kepala Madrasah</p>
-                  <div className="h-16 flex items-center justify-center">
+                  <div className="h-14 flex items-center justify-center">
                     {previewSurat.status === 'Disetujui' ? (
                       <span className="text-[10px] font-black text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded">
                         [ DISETUJUI ]
@@ -832,7 +835,7 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
                 <div>
                   <p className="text-[10px] text-slate-500">Hormat Saya,</p>
                   <p className="font-bold text-slate-800">Guru Pemohon</p>
-                  <div className="h-16 flex items-center justify-center">
+                  <div className="h-14 flex items-center justify-center">
                     <span className="text-[11px] font-bold text-slate-700 italic">
                       {previewSurat.nama_guru}
                     </span>
@@ -845,15 +848,7 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
             </div>
 
             {/* Tombol Aksi Modal (Pure Icon-Only) */}
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2 print:hidden">
-              <IconButton
-                type="button"
-                onClick={() => window.print()}
-                icon={<Printer className="w-4 h-4" />}
-                label="Cetak Surat Izin"
-                tooltip={true}
-                variant="emerald"
-              />
+            <div className="ui-modal-footer print:hidden">
               <IconButton
                 type="button"
                 onClick={() => setPreviewSurat(null)}
@@ -861,6 +856,14 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
                 label="Tutup Pratinjau Surat"
                 tooltip={true}
                 variant="gray"
+              />
+              <IconButton
+                type="button"
+                onClick={() => window.print()}
+                icon={<Printer className="w-4 h-4" />}
+                label="Cetak Surat Izin"
+                tooltip={true}
+                variant="emerald"
               />
             </div>
           </div>

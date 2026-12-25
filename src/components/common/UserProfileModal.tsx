@@ -139,9 +139,9 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
       // Update cache telepon lokal agar terintegrasi dengan modul lain
       if (cleanPhone && userProfile.email) {
         try {
-          const map = JSON.parse(localStorage.getItem('santriva_user_phones_v1') || '{}');
+          const map = JSON.parse(localStorage.getItem('santriva_user_phones') || '{}');
           map[userProfile.email.toLowerCase()] = cleanPhone;
-          localStorage.setItem('santriva_user_phones_v1', JSON.stringify(map));
+          localStorage.setItem('santriva_user_phones', JSON.stringify(map));
         } catch {
           // ignore
         }
@@ -207,16 +207,16 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
+    <div className="ui-overlay !z-[80]" onClick={onClose}>
+      <div className="ui-modal w-full max-w-2xl" onClick={e => e.stopPropagation()}>
         {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
               <User className="w-5 h-5 text-amber-300" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-extrabold truncate">Edit Profil &amp; Tautan Login</h3>
+              <h3 className="text-sm sm:text-base font-extrabold truncate font-display">Edit Profil &amp; Tautan Login</h3>
               <p className="text-[11px] text-emerald-100 truncate">
                 {userProfile.email} &bull; {userProfile.master_role?.nama_role || 'Staff'}
               </p>
@@ -232,7 +232,7 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
           />
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-5 flex-1">
+        <div className="ui-modal-body space-y-4">
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
@@ -244,7 +244,7 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
           <form id="user-profile-form" onSubmit={handleSaveProfile} className="space-y-3.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-extrabold text-slate-600 uppercase mb-1">
+                <label className="ui-label">
                   Nama Lengkap *
                 </label>
                 <input
@@ -252,11 +252,11 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
                   required
                   value={namaLengkap}
                   onChange={e => setNamaLengkap(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-bold"
+                  className="ui-input font-semibold"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-extrabold text-slate-600 uppercase mb-1">
+                <label className="ui-label">
                   Username (5 Angka untuk Login)
                 </label>
                 <input
@@ -264,25 +264,25 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
                   value={username}
                   onChange={e => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''))}
                   placeholder="cth: 30001"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-mono font-bold"
+                  className="ui-input font-mono font-bold tabular-nums"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-extrabold text-slate-600 uppercase mb-1 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-emerald-700" /> Tanggal Lahir
+                <label className="ui-label flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 text-emerald-700" /> Tanggal Lahir (DD/MM/YYYY)
                 </label>
                 <IndoDateInput
                   showCalendarIcon
                   value={tanggalLahir}
                   onChange={e => setTanggalLahir(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-bold"
+                  className="ui-input font-semibold"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-extrabold text-slate-600 uppercase mb-1 flex items-center gap-1">
+                <label className="ui-label flex items-center gap-1">
                   <Phone className="w-3.5 h-3.5 text-emerald-700" /> Nomor Telepon / WhatsApp
                 </label>
                 <input
@@ -290,13 +290,13 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
                   value={phone}
                   onChange={e => setPhone(e.target.value)}
                   placeholder="08xxxxxxxxxx"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-mono font-bold"
+                  className="ui-input font-mono font-semibold tabular-nums"
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-[11px] font-extrabold text-slate-600 uppercase mb-1 flex items-center gap-1">
+              <label className="ui-label flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5 text-emerald-700" /> Alamat Lengkap
               </label>
               <textarea
@@ -304,24 +304,13 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
                 value={alamat}
                 onChange={e => setAlamat(e.target.value)}
                 placeholder="Desa/Kelurahan, Kecamatan, Kabupaten/Kota..."
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-medium"
-              />
-            </div>
-
-            <div className="flex justify-end">
-              <IconButton
-                type="submit"
-                disabled={saving}
-                icon={<Save className="w-4 h-4" />}
-                label={saving ? 'Menyimpan Profil...' : 'Simpan Perubahan Profil'}
-                variant="emerald"
-                size="md"
+                className="ui-input"
               />
             </div>
           </form>
 
           {/* TAUTAN AKUN GOOGLE (LOGIN CEPAT) */}
-          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2.5">
             <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide flex items-center gap-1.5">
               <ShieldCheck className="w-4 h-4 text-emerald-700" /> Tautan Akun Google (Untuk Login Cepat)
             </h4>
@@ -337,7 +326,7 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
                 </p>
               </div>
               {isGoogleLinked ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold shrink-0">
+                <span className="ui-badge ui-badge-emerald !text-[10px] shrink-0">
                   <CheckCircle2 className="w-3 h-3" /> Tertaut
                 </span>
               ) : (
@@ -354,29 +343,29 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
           </div>
 
           {/* UBAH PASSWORD */}
-          <div className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-3">
+          <div className="p-3.5 rounded-2xl bg-amber-50/50 border border-amber-200/80 space-y-2.5">
             <h4 className="text-xs font-extrabold text-amber-950 uppercase tracking-wide flex items-center gap-1.5">
               <Lock className="w-4 h-4 text-amber-700" /> Ubah / Setel Password Login
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Password Baru</label>
+                <label className="ui-label">Password Baru</label>
                 <input
                   type="password"
                   value={newPassword}
                   onChange={e => setNewPassword(e.target.value)}
                   placeholder="Minimal 6 karakter"
-                  className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-white outline-none text-xs font-semibold"
+                  className="ui-input !border-amber-200 !bg-white text-xs font-semibold"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Konfirmasi Password</label>
+                <label className="ui-label">Konfirmasi Password</label>
                 <input
                   type="password"
                   value={confirmPassword}
                   onChange={e => setConfirmPassword(e.target.value)}
                   placeholder="Ulangi password baru"
-                  className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-white outline-none text-xs font-semibold"
+                  className="ui-input !border-amber-200 !bg-white text-xs font-semibold"
                 />
               </div>
               <IconButton
@@ -389,6 +378,27 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
               />
             </div>
           </div>
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="ui-modal-footer">
+          <IconButton
+            type="button"
+            onClick={onClose}
+            icon={<X className="w-4 h-4" />}
+            label="Tutup"
+            variant="gray"
+            size="md"
+          />
+          <IconButton
+            type="submit"
+            form="user-profile-form"
+            disabled={saving}
+            icon={<Save className="w-4 h-4" />}
+            label={saving ? 'Menyimpan Profil...' : 'Simpan Perubahan Profil'}
+            variant="emerald"
+            size="md"
+          />
         </div>
       </div>
     </div>

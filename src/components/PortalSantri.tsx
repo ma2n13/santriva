@@ -172,12 +172,13 @@ export default function PortalSantri() {
         setSantri(sData);
         initForm(sData);
 
-        // 3. Cek usulan perubahan santri yang masih menunggu (Pending)
+        // 3. Cek usulan perubahan santri yang masih menunggu (Pending, kecualikan pengaduan)
         const { count } = await supabase
           .from('pengajuan_santri')
           .select('*', { count: 'exact', head: true })
           .eq('santri_id', sData.id)
-          .eq('status_pengajuan', 'Menunggu');
+          .eq('status_pengajuan', 'Menunggu')
+          .neq('jenis_pengajuan', 'Pengaduan');
         setHasPendingRequest((count || 0) > 0);
 
         // 4. Fetch Tagihan Riil dari Modul Pembayaran (bayarSupabase)
@@ -384,11 +385,15 @@ export default function PortalSantri() {
     setIsSaving(true);
     
     try {
+      const sanitizedEditForm = {
+        ...editForm,
+        ...(editForm.nama_lengkap ? { nama_lengkap: formatSantriName(editForm.nama_lengkap) } : {})
+      };
       const payload = {
         santri_id: santri.id,
         jenis_pengajuan: 'Update',
         status_pengajuan: 'Menunggu',
-        data_pengajuan: editForm 
+        data_pengajuan: sanitizedEditForm
       };
 
       const { error } = await supabase.from('pengajuan_santri').insert([payload]);
@@ -557,7 +562,7 @@ export default function PortalSantri() {
               <img src={santri.foto_profil} alt="Foto Profil" className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl object-cover border-4 border-amber-200 shadow-md" />
             ) : (
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-tr from-emerald-800 to-emerald-600 text-white border-4 border-amber-200 flex items-center justify-center text-3xl font-black shadow-md">
-                {santri.nama_lengkap.charAt(0)}
+                {(santri.nama_lengkap || '?').charAt(0).toUpperCase()}
               </div>
             )}
             <span className="absolute -bottom-1.5 -right-1.5 bg-amber-500 text-white p-1.5 rounded-xl shadow-md border-2 border-white">
@@ -583,7 +588,7 @@ export default function PortalSantri() {
                 NIS: {santri.nis || '-'}
               </span>
               <span className="bg-emerald-800 text-white text-xs font-bold px-2.5 py-1 rounded-xl shadow-xs">
-                {santri.kelas ? `Kelas: ${santri.kelas}` : 'Kelas: Belum Diatur'}
+                {santri.kelas ? (santri.kelas.toLowerCase().startsWith('kelas') ? santri.kelas : `Kelas: ${santri.kelas}`) : 'Kelas: Belum Diatur'}
               </span>
               <span className="bg-amber-50 text-amber-900 text-xs font-bold px-2.5 py-1 rounded-xl border border-amber-200">
                 {santri.asrama ? `Asrama: ${santri.asrama}` : 'Asrama: Belum Diatur'}
@@ -1007,9 +1012,13 @@ export default function PortalSantri() {
               <div className="space-y-2.5">
                 {perizinanLogs.map((pLog: any) => {
                   const hasReturned = !!pLog.actualReturnDate;
-                  const isLate = hasReturned 
-                    ? new Date(pLog.actualReturnDate) > new Date(pLog.endDate)
-                    : new Date() > new Date(pLog.endDate);
+                  const endDay = String(pLog.endDate || '').slice(0, 10);
+                  const returnDay = String(pLog.actualReturnDate || '').slice(0, 10);
+                  const nowLocal = new Date();
+                  const todayDay = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+                  const isLate = endDay
+                    ? (hasReturned ? returnDay > endDay : todayDay > endDay)
+                    : false;
 
                   return (
                     <div key={pLog.id} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/70 hover:bg-white transition-all space-y-2">

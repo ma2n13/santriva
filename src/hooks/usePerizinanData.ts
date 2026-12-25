@@ -421,8 +421,8 @@ export function usePerizinanData(santrivaUserProfile?: any) {
       return false;
     }
     const { selectedStudent, startDate, endDate, status, reason, actualReturnDate, editModeId } = payload;
-    if (!selectedStudent || !startDate || !endDate) {
-      addToast("Lengkapi nama santri, tanggal pulang dan rencana kembali!", "error");
+    if (!selectedStudent || !startDate || (status !== 'Tanpa Izin' && !endDate)) {
+      addToast("Lengkapi nama santri, tanggal pulang, dan rencana kembali!", "error");
       return false;
     }
 
@@ -461,18 +461,19 @@ export function usePerizinanData(santrivaUserProfile?: any) {
         addToast("Catatan kepulangan berhasil disimpan!", "success");
       }
 
-      // Sinkronkan juga ke database Supabase Santriva (periksa error secara eksplisit)
+      // Sinkronkan juga ke database Supabase Santriva (pertahankan created_by/created_at asli saat edit)
       if (finalId) {
+        const existingLog = editModeId ? logs.find(l => l.id === editModeId) : null;
         const { error: sbErr } = await supabase.from('perizinan_pulang').upsert([{
           id: finalId,
           santri_nama: logData.studentName,
           tgl_pulang: logData.startDate,
-          rencana_kembali: logData.endDate,
+          rencana_kembali: logData.endDate || null,
           realisasi_kembali: logData.actualReturnDate || null,
           status: logData.status,
           alasan: logData.reason,
-          created_by: creatorName,
-          created_at: new Date().toISOString()
+          created_by: existingLog?.createdBy || creatorName,
+          created_at: existingLog?.createdAt || new Date().toISOString()
         }]);
         if (sbErr) {
           console.warn('Sinkronisasi perizinan_pulang ke Supabase gagal:', sbErr.message);

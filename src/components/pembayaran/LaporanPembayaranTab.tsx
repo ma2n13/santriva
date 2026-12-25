@@ -1,8 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { Search, Filter, Calendar, Wallet, FileText, Download, X } from 'lucide-react';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { IconButton } from '../common/IconButton';
 import { IndoDateInput } from '../common/IndoDateInput';
 import {
@@ -11,6 +9,11 @@ import {
   isSantriEligibleForPembayaran
 } from '../../services/labelService';
 import { sanitizeSpreadsheetCell } from '../../utils/security';
+import { formatDateLongID, formatDateShortID } from '../../utils/dateFormat';
+import { formatSantriName } from '../../utils/nameFormat';
+
+const formatLocalIso = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantri?: (name: string) => void }) {
   const [allBills, setAllBills] = useState<any[]>([]);
@@ -21,8 +24,8 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
   const today = new Date();
   const firstDayOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
   
-  const [startDate, setStartDate] = useState(firstDayOfMonth.toISOString().split('T')[0]);
-  const [endDate, setEndDate] = useState(today.toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState(formatLocalIso(firstDayOfMonth));
+  const [endDate, setEndDate] = useState(formatLocalIso(today));
   const [selectedLabel, setSelectedLabel] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -103,6 +106,10 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
     if (filteredData.length === 0) return alert('Tidak ada data laporan untuk diekspor.');
 
     try {
+      const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+        import('exceljs'),
+        import('file-saver')
+      ]);
       const workbook = new ExcelJS.Workbook();
       const worksheet = workbook.addWorksheet('Laporan Pembayaran');
 
@@ -127,12 +134,12 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
       filteredData.forEach((b: any) => {
         const dateVal = b.updated_at || b.created_at;
         worksheet.addRow({
-          date: new Date(dateVal).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' }),
-          name: sanitizeSpreadsheetCell(b.santri?.name || 'Anonim'),
+          date: dateVal ? formatDateShortID(dateVal) : '-',
+          name: sanitizeSpreadsheetCell(formatSantriName(b.santri?.name || 'Anonim')),
           tag: sanitizeSpreadsheetCell(parseTags(b.santri?.tag).join(', ') || '-'),
           title: sanitizeSpreadsheetCell(b.title || ''),
-          amount: b.amount,
-          paid: b.paid_amount
+          amount: Number(b.amount || 0),
+          paid: Number(b.paid_amount || 0)
         });
       });
 
@@ -184,15 +191,16 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
 
   const filteredData = useMemo(() => {
     const filtered = bills.filter(bill => {
-      const dateToCheck = bill.updated_at ? bill.updated_at.split('T')[0] : bill.created_at.split('T')[0];
-      const matchDate = dateToCheck >= startDate && dateToCheck <= endDate;
+      const rawDate = String(bill.updated_at || bill.created_at || '');
+      const dateToCheck = rawDate ? rawDate.split('T')[0] : '';
+      const matchDate = !dateToCheck || (dateToCheck >= startDate && dateToCheck <= endDate);
       
       const sTags = parseTags(bill.santri?.tag);
       const matchLabel = selectedLabel === 'Semua' || sTags.includes(selectedLabel);
       
       const searchLower = searchQuery.toLowerCase();
       const matchSearch = (bill.santri?.name || '').toLowerCase().includes(searchLower) || 
-                          bill.title.toLowerCase().includes(searchLower);
+                          (bill.title || '').toLowerCase().includes(searchLower);
 
       return matchDate && matchLabel && matchSearch;
     });
@@ -200,7 +208,7 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
     const latestDateByName = new Map<string, string>();
     filtered.forEach(bill => {
       const name = bill.santri?.name || "Anonim";
-      const date = (bill.updated_at || bill.created_at).split('T')[0];
+      const date = String(bill.updated_at || bill.created_at || '').split('T')[0];
       if (!latestDateByName.has(name) || date > latestDateByName.get(name)!) {
         latestDateByName.set(name, date);
       }
@@ -219,8 +227,8 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
         return nameA.localeCompare(nameB);
       }
 
-      const dateA = (a.updated_at || a.created_at).split('T')[0];
-      const dateB = (b.updated_at || b.created_at).split('T')[0];
+      const dateA = String(a.updated_at || a.created_at || '').split('T')[0];
+      const dateB = String(b.updated_at || b.created_at || '').split('T')[0];
       if (dateB !== dateA) {
         return dateB.localeCompare(dateA); 
       }
@@ -324,7 +332,7 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
           <p className="text-emerald-100 font-bold uppercase tracking-widest text-[11px] mb-1">
             Total Pemasukan Pembayaran (Rentang Terpilih)
           </p>
-          <p className="text-3xl md:text-5xl font-black drop-shadow-sm font-display">
+          <p className="text-3xl md:text-5xl font-black drop-shadow-sm font-display tabular-nums">
             Rp {totalNominal.toLocaleString('id-ID')}
           </p>
           <p className="text-emerald-100 text-xs sm:text-sm mt-2 font-medium">
@@ -355,25 +363,25 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
         ) : (
           <>
             {/* Tabel Desktop */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-sm whitespace-nowrap">
-                <thead className="bg-slate-50/80 border-b border-slate-200/80">
+            <div className="hidden md:block ui-table-wrap !border-0 !rounded-none !shadow-none">
+              <table className="ui-table whitespace-nowrap">
+                <thead>
                   <tr>
-                    <th className="px-6 py-3.5 font-extrabold text-slate-500 text-[11px] uppercase tracking-wider">Hari &amp; Tanggal</th>
-                    <th className="px-6 py-3.5 font-extrabold text-slate-500 text-[11px] uppercase tracking-wider">Nama Santri</th>
-                    <th className="px-6 py-3.5 font-extrabold text-slate-500 text-[11px] uppercase tracking-wider">Pembayaran Untuk</th>
-                    <th className="px-6 py-3.5 font-extrabold text-slate-500 text-[11px] uppercase tracking-wider text-right">Nominal Bayar</th>
+                    <th>Hari &amp; Tanggal</th>
+                    <th>Nama Santri</th>
+                    <th>Pembayaran Untuk</th>
+                    <th className="text-right">Nominal Bayar</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-50">
+                <tbody>
                   {filteredData.map(bill => {
                     const dateVal = bill.updated_at || bill.created_at;
                     return (
-                      <tr key={bill.id} className="hover:bg-slate-50/80 transition">
-                        <td className="px-6 py-4 text-slate-500 font-medium">
-                          {new Date(dateVal).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' })}
+                      <tr key={bill.id}>
+                        <td className="text-slate-600 font-medium tabular-nums">
+                          {formatDateLongID(dateVal)}
                         </td>
-                        <td className="px-6 py-4">
+                        <td>
                           <div 
                             className="font-bold text-slate-800 hover:text-emerald-700 hover:underline cursor-pointer transition-colors"
                             onClick={() => {
@@ -383,18 +391,18 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
                           >
                             {bill.santri?.name || 'Anonim'}
                           </div>
-                          <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
+                          <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">
                             {parseTags(bill.santri?.tag).join(', ') || 'Tanpa Label'}
                           </div>
                         </td>
-                        <td className="px-6 py-4">
+                        <td>
                           <div className="font-bold text-slate-700">{bill.title}</div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 font-medium">
+                          <div className="text-[11px] text-slate-500 mt-0.5 font-medium tabular-nums">
                             Total tagihan: Rp {bill.amount.toLocaleString('id-ID')}
                           </div>
                         </td>
-                        <td className="px-6 py-4 text-right">
-                          <span className="font-black text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-lg border border-emerald-200 inline-block">
+                        <td className="text-right tabular-nums">
+                          <span className="font-black text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 inline-block">
                             Rp {Number(bill.paid_amount || 0).toLocaleString('id-ID')}
                           </span>
                         </td>
@@ -406,11 +414,11 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
             </div>
 
             {/* Mobile Card */}
-            <div className="md:hidden flex flex-col gap-3 p-4 bg-slate-50/30">
+            <div className="md:hidden flex flex-col gap-2.5 p-3 bg-slate-50/40">
               {filteredData.map(bill => {
                 const dateVal = bill.updated_at || bill.created_at;
                 return (
-                  <div key={bill.id} className="bg-white p-4 rounded-xl border border-slate-100 shadow-xs flex flex-col gap-2">
+                  <div key={bill.id} className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col gap-2">
                     <div className="flex justify-between items-start gap-2">
                       <div className="min-w-0">
                         <div 
@@ -421,28 +429,28 @@ export default function LaporanPembayaranTab({ onSelectSantri }: { onSelectSantr
                         >
                           {bill.santri?.name || 'Anonim'}
                         </div>
-                        <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-0.5">
+                        <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-0.5">
                           {parseTags(bill.santri?.tag).join(', ') || 'Tanpa Label'}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Tgl Bayar</div>
-                        <div className="text-xs font-bold text-slate-600 mt-0.5">
-                          {new Date(dateVal).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Tgl Bayar</div>
+                        <div className="text-xs font-bold text-slate-600 mt-0.5 tabular-nums">
+                          {formatDateShortID(dateVal)}
                         </div>
                       </div>
                     </div>
                     
-                    <div className="border-t border-slate-50 pt-2.5 mt-1">
-                      <div className="font-bold text-slate-700 text-sm leading-tight mb-2">{bill.title}</div>
-                      <div className="flex justify-between items-center bg-slate-50 rounded-lg p-2.5 border border-slate-100">
+                    <div className="border-t border-slate-100 pt-2 mt-0.5">
+                      <div className="font-bold text-slate-700 text-xs sm:text-sm leading-tight mb-2">{bill.title}</div>
+                      <div className="flex justify-between items-center bg-slate-50 rounded-xl p-2.5 border border-slate-100 tabular-nums">
                         <div>
-                          <span className="block text-[10px] text-slate-400 font-bold uppercase tracking-widest">Tagihan</span>
-                          <span className="text-[11px] font-bold text-slate-600">Rp {Number(bill.amount || 0).toLocaleString('id-ID')}</span>
+                          <span className="block text-[10px] text-slate-400 font-bold uppercase tracking-wider">Tagihan</span>
+                          <span className="text-xs font-bold text-slate-600">Rp {Number(bill.amount || 0).toLocaleString('id-ID')}</span>
                         </div>
                         <div className="text-right">
-                          <span className="block text-[10px] text-emerald-700 font-black uppercase tracking-widest mb-0.5">Lunas/Dibayar</span>
-                          <span className="font-black text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-md text-xs inline-block">
+                          <span className="block text-[10px] text-emerald-700 font-black uppercase tracking-wider mb-0.5">Lunas/Dibayar</span>
+                          <span className="font-black text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-md text-xs inline-block">
                             Rp {Number(bill.paid_amount || 0).toLocaleString('id-ID')}
                           </span>
                         </div>

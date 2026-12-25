@@ -182,11 +182,13 @@ export default function PublicPendaftaran() {
     setVerifyError(null);
     try {
       const query = verifyInput.trim();
+      const normalizedQueryDate = normalizeToIsoDate(query);
+      const rpcCredential = normalizedQueryDate || query;
 
       // 1. Prioritaskan verifikasi server-side RPC agar PII tidak pernah dikirim sebelum valid
       const rpcRes = await supabase.rpc('verify_public_santri_for_edit', {
         p_santri_id: verifyingSantri.id,
-        p_credential: query
+        p_credential: rpcCredential
       });
 
       if (!rpcRes.error && rpcRes.data) {
@@ -221,7 +223,6 @@ export default function PublicPendaftaran() {
         return;
       }
 
-      const normalizedQueryDate = normalizeToIsoDate(query);
       const matchTglLahir = data.tanggal_lahir && (data.tanggal_lahir === query || (normalizedQueryDate && data.tanggal_lahir === normalizedQueryDate));
       const matchNis = data.nis && data.nis.toLowerCase() === query.toLowerCase();
       const matchKode = data.kode_unik && data.kode_unik.toLowerCase() === query.toLowerCase();

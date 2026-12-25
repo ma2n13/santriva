@@ -121,26 +121,27 @@ export default function UserWhatsAppModal({
   const hasPhone = Boolean(user.phone);
 
   return (
-    <div className="ui-overlay">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal w-full max-w-lg flex flex-col max-h-[90vh]"
+        className="ui-modal w-full max-w-lg"
+        onClick={e => e.stopPropagation()}
       >
         
         {/* HEADER DRAGGABLE */}
         <div 
           {...handleProps}
-          className="px-6 py-4 bg-gradient-to-r from-emerald-800 to-teal-800 text-white flex justify-between items-center shrink-0 cursor-move select-none"
+          className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-800 to-teal-800 text-white flex justify-between items-center gap-3 shrink-0 cursor-move select-none"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-[#25D366] flex items-center justify-center border border-white/20 shadow-xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#25D366] flex items-center justify-center border border-white/20 shadow-xs shrink-0">
               <WhatsAppIcon className="w-5 h-5 text-white" />
             </div>
-            <div>
-              <h3 className="font-black text-lg font-display tracking-tight text-white flex items-center gap-2">
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-sm sm:text-base font-display tracking-tight text-white truncate">
                 Kirim WhatsApp ke Pengguna
               </h3>
-              <p className="text-xs text-emerald-100/90 font-medium">
+              <p className="text-xs text-emerald-100/90 font-medium truncate">
                 Komunikasi cepat &amp; terpadu dengan staf/pengurus
               </p>
             </div>
@@ -151,23 +152,24 @@ export default function UserWhatsAppModal({
             label="Tutup"
             iconOnly={true}
             variant="ghost"
+            size="sm"
             className="text-white hover:bg-white/20"
           />
         </div>
 
         {/* BODY */}
-        <div className="p-6 overflow-y-auto space-y-5 text-sm">
+        <div className="ui-modal-body space-y-4 text-sm">
           
           {/* INFO PENGGUNA */}
           <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-100 flex items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-emerald-950 text-sm">{user.nama_lengkap}</span>
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-extrabold text-emerald-950 text-sm truncate">{user.nama_lengkap}</span>
                 <span className="text-[10px] font-bold bg-white text-emerald-800 px-2 py-0.5 rounded-md border border-emerald-200">
                   {user.master_role?.nama_role || user.usulan_role || 'Staff'}
                 </span>
               </div>
-              <p className="text-xs text-gray-500 font-mono">{user.email}</p>
+              <p className="text-xs text-slate-500 font-mono truncate">{user.email}</p>
             </div>
             <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
               <UserCheck className="w-5 h-5" />
@@ -176,18 +178,19 @@ export default function UserWhatsAppModal({
 
           {/* STATUS NOMOR TELEPON */}
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider flex items-center justify-between">
-              <span>Nomor WhatsApp Tujuan</span>
+            <div className="flex items-center justify-between">
+              <label className="ui-label !mb-0">Nomor WhatsApp Tujuan</label>
               {hasPhone && !isEditingPhone && (
-                <button
+                <IconButton
                   type="button"
                   onClick={() => setIsEditingPhone(true)}
-                  className="text-emerald-700 hover:text-emerald-900 text-xs font-semibold flex items-center gap-1 hover:underline"
-                >
-                  <Edit2 className="w-3 h-3" /> Ganti Nomor
-                </button>
+                  icon={<Edit2 className="w-3.5 h-3.5" />}
+                  label="Ganti Nomor WhatsApp"
+                  variant="ghost"
+                  size="sm"
+                />
               )}
-            </label>
+            </div>
 
             {!hasPhone || isEditingPhone ? (
               <div className="space-y-2">
@@ -199,15 +202,15 @@ export default function UserWhatsAppModal({
                     </p>
                   </div>
                 )}
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <Phone className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
+                <div className="flex gap-2 items-center">
+                  <div className="relative flex-1 min-w-0">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="tel"
                       placeholder="Contoh: 08123456789 atau 628123456789"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 border border-emerald-300 rounded-xl text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-emerald-500 outline-none bg-white"
+                      className="ui-input !pl-9 font-semibold tabular-nums"
                       autoFocus={!hasPhone}
                     />
                   </div>
@@ -218,18 +221,18 @@ export default function UserWhatsAppModal({
                       label="Kontak HP"
                       title="Ambil dari buku kontak ponsel"
                       variant="gray"
-                      size="sm"
+                      size="md"
                     />
                   )}
                 </div>
               </div>
             ) : (
-              <div className="flex items-center justify-between p-3 bg-gray-50 border border-gray-200 rounded-xl">
+              <div className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
                 <div className="flex items-center gap-2">
                   <Phone className="w-4 h-4 text-emerald-600" />
-                  <span className="font-bold text-gray-900 font-mono text-sm">{phone}</span>
+                  <span className="font-bold text-slate-900 font-mono text-sm tabular-nums">{phone}</span>
                 </div>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md">
+                <span className="ui-badge ui-badge-emerald">
                   Terdaftar
                 </span>
               </div>
@@ -238,7 +241,7 @@ export default function UserWhatsAppModal({
 
           {/* TEMPLATE PESAN */}
           <div className="space-y-2">
-            <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+            <label className="ui-label">
               Pilihan Template Pesan Cepat
             </label>
             <div className="grid grid-cols-3 gap-2">
@@ -248,7 +251,7 @@ export default function UserWhatsAppModal({
                 className={`p-2 rounded-xl text-xs font-bold border transition-all text-center ${
                   selectedTemplate === 'aktivasi'
                     ? 'bg-emerald-100 border-emerald-500 text-emerald-950 shadow-xs'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 Info Akun
@@ -259,7 +262,7 @@ export default function UserWhatsAppModal({
                 className={`p-2 rounded-xl text-xs font-bold border transition-all text-center ${
                   selectedTemplate === 'koordinasi'
                     ? 'bg-emerald-100 border-emerald-500 text-emerald-950 shadow-xs'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 Koordinasi
@@ -270,7 +273,7 @@ export default function UserWhatsAppModal({
                 className={`p-2 rounded-xl text-xs font-bold border transition-all text-center ${
                   selectedTemplate === 'custom'
                     ? 'bg-emerald-100 border-emerald-500 text-emerald-950 shadow-xs'
-                    : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
                 }`}
               >
                 Tulis Bebas
@@ -281,12 +284,12 @@ export default function UserWhatsAppModal({
           {/* TEXTAREA PESAN */}
           <div className="space-y-1.5">
             <div className="flex justify-between items-center">
-              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">
+              <label className="ui-label !mb-0">
                 Isi Pesan WhatsApp
               </label>
               <IconButton
                 onClick={handleCopy}
-                icon={isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-gray-500" />}
+                icon={isCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
                 label={isCopied ? 'Tersalin' : 'Salin Teks'}
                 variant="ghost"
                 size="sm"
@@ -297,17 +300,17 @@ export default function UserWhatsAppModal({
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Tulis pesan WhatsApp Anda di sini..."
-              className="w-full p-3 border border-gray-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-emerald-500 outline-none leading-relaxed bg-gray-50/50 focus:bg-white transition-colors"
+              className="ui-input leading-relaxed"
             />
           </div>
 
         </div>
 
         {/* FOOTER */}
-        <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-between items-center gap-3 shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <IconButton
             onClick={onClose}
-            icon={<X className="w-4 h-4 text-gray-600" />}
+            icon={<X className="w-4 h-4" />}
             label="Batal"
             variant="gray"
             size="md"
@@ -316,9 +319,8 @@ export default function UserWhatsAppModal({
           <IconButton
             onClick={handleSendWhatsApp}
             disabled={isSaving}
-            icon={isSaving ? <Loader2 className="w-4 h-4 animate-spin text-white" /> : <WhatsAppIcon className="w-4 h-4 text-white" />}
+            icon={isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <WhatsAppIcon className="w-4 h-4" />}
             label={isSaving ? 'Menyimpan & Membuka...' : (!hasPhone || isEditingPhone ? 'Simpan & Buka WhatsApp' : 'Kirim via WhatsApp')}
-            solid={true}
             variant="whatsapp"
             size="md"
           />

@@ -18,6 +18,7 @@ import { formatSantriName } from '../../utils/nameFormat';
 import { filterJenisForSantri } from '../../utils/santriTagGroups';
 import { exportWaliCalendarToExcel, exportWaliCalendarToPdf } from '../../utils/exportAttendance';
 import { useModalA11y } from '../../hooks/useModalA11y';
+import { formatDateLongID, formatDateShortID } from '../../utils/dateFormat';
 
 const INDO_DAY_NAMES = ['Ahd', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
@@ -470,7 +471,8 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
                             keterangan: violation.keterangan
                           })
                         }
-                        title={`${jenis.nama} (${d.dateStr}) - Tidak Hadir. Klik untuk rincian.`}
+                        title={`${jenis.nama} (${formatDateShortID(d.dateStr)}) - Tidak Hadir. Klik untuk rincian.`}
+                        aria-label={`${jenis.nama} tanggal ${formatDateShortID(d.dateStr)} tidak hadir`}
                         className="h-10 min-w-[2.4rem] w-[2.4rem] flex items-center justify-center border-r border-slate-100 text-xs transition-colors bg-rose-500 hover:bg-rose-600 text-white font-bold shadow-inner shrink-0 cursor-pointer"
                       >
                         X
@@ -528,7 +530,9 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
                   }
 
                   let cellClass = 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold';
-                  if (rec.status === 'S') {
+                  if (rec.status === 'T') {
+                    cellClass = 'bg-violet-500 text-white hover:bg-violet-600 font-extrabold shadow-inner';
+                  } else if (rec.status === 'S') {
                     cellClass = 'bg-amber-400 text-amber-950 hover:bg-amber-500 font-extrabold shadow-inner';
                   } else if (rec.status === 'I') {
                     cellClass = 'bg-sky-500 text-white hover:bg-sky-600 font-extrabold shadow-inner';
@@ -550,7 +554,8 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
                           keterangan: rec.keterangan
                         })
                       }
-                      title={`Sekolah Jam ke-${hour} (${d.dateStr}): ${STATUS_META[rec.status]?.label || rec.status}`}
+                      title={`Sekolah Jam ke-${hour} (${formatDateShortID(d.dateStr)}): ${STATUS_META[rec.status]?.label || rec.status}`}
+                      aria-label={`Sekolah jam ke-${hour} tanggal ${formatDateShortID(d.dateStr)} ${STATUS_META[rec.status]?.label || rec.status}`}
                       className={`h-10 min-w-[2.4rem] w-[2.4rem] flex items-center justify-center border-r border-slate-100 text-[11px] transition-colors shrink-0 cursor-pointer ${cellClass}`}
                     >
                       {rec.status}
@@ -572,6 +577,10 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
             <span className="inline-flex items-center gap-1.5">
               <span className="w-4 h-4 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 font-black flex items-center justify-center text-[9px]">H</span>
               <span>Hadir Sekolah</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-4 h-4 rounded bg-violet-500 text-white font-black flex items-center justify-center text-[9px]">T</span>
+              <span>Terlambat</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-4 h-4 rounded bg-amber-400 text-amber-950 font-black flex items-center justify-center text-[9px]">S</span>
@@ -622,14 +631,9 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
                     {item.badgeLabel}
                   </span>
                 </div>
-                <p className="text-[11px] text-sky-700 mt-1.5 flex items-center gap-1.5 font-medium tracking-wide">
+                <p className="text-[11px] text-sky-700 mt-1.5 flex items-center gap-1.5 font-medium tracking-wide tabular-nums">
                   <Calendar className="w-3.5 h-3.5 shrink-0" />
-                  {new Date(`${item.tgl}T00:00:00`).toLocaleDateString('id-ID', {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric'
-                  })}
+                  {formatDateLongID(item.tgl)}
                 </p>
                 {item.keterangan && (
                   <div className="mt-2.5 text-xs text-sky-900 bg-white p-3 rounded-xl border border-sky-100 italic shadow-2xs">
@@ -647,19 +651,19 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
         <div
           {...detailDialogProps}
           aria-label={activeDetail.kind === 'kegiatan' ? 'Detail Absensi Kegiatan' : 'Detail Absensi Sekolah'}
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="ui-overlay"
           onClick={() => setActiveDetail(null)}
         >
           <div
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-sm w-full max-h-[90dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            className="ui-modal max-w-sm w-full"
             onClick={e => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between p-5 pb-3 border-b border-slate-100 shrink-0">
-              <div>
-                <h4 className="font-extrabold text-base text-slate-900">
+            <div className="ui-modal-header">
+              <div className="min-w-0">
+                <h4 className="font-extrabold text-base text-slate-900 font-display truncate">
                   {activeDetail.kind === 'kegiatan' ? 'Detail Absensi Kegiatan' : 'Detail Absensi Sekolah'}
                 </h4>
-                <p className="text-xs text-slate-600 font-medium">{santriNama}</p>
+                <p className="text-xs text-slate-500 font-medium truncate">{santriNama}</p>
               </div>
               <IconButton
                 type="button"
@@ -671,7 +675,7 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
               />
             </div>
 
-            <div className="p-5 pt-4 overflow-y-auto flex-1 space-y-2.5 text-xs">
+            <div className="ui-modal-body space-y-2.5 text-xs">
               <div className="flex justify-between items-center py-1 border-b border-slate-100">
                 <span className="text-slate-500 font-medium">
                   {activeDetail.kind === 'kegiatan' ? 'Kegiatan:' : 'Jam Pelajaran:'}
@@ -684,14 +688,9 @@ export const WaliAttendanceCalendar: React.FC<WaliAttendanceCalendarProps> = ({
               </div>
               <div className="flex justify-between items-center py-1 border-b border-slate-100">
                 <span className="text-slate-500 font-medium">Tanggal:</span>
-                <span className="font-bold text-slate-800 flex items-center gap-1">
+                <span className="font-bold text-slate-800 flex items-center gap-1 tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                  {new Date(`${activeDetail.tgl}T00:00:00`).toLocaleDateString('id-ID', {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric'
-                  })}
+                  {formatDateLongID(activeDetail.tgl)}
                 </span>
               </div>
 

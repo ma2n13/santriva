@@ -118,21 +118,22 @@ export default function JadwalBuilderModal({
   };
 
   return (
-    <div className="ui-overlay">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal w-full max-w-lg flex flex-col"
+        className="ui-modal w-full max-w-lg"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Modal Draggable */}
         <div 
           {...handleProps}
-          className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white p-5 sm:p-6 flex items-center justify-between cursor-move select-none"
+          className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 cursor-move select-none shrink-0"
         >
-          <div>
+          <div className="min-w-0">
             <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-300 bg-amber-400/20 px-2 py-0.5 rounded">
               Perencana Jadwal
             </span>
-            <h3 className="text-base sm:text-lg font-black text-white mt-0.5 leading-snug">
+            <h3 className="text-sm sm:text-base font-extrabold text-white mt-0.5 leading-snug font-display truncate">
               Alat Perencanaan &amp; Builder Jadwal
             </h3>
           </div>
@@ -141,63 +142,58 @@ export default function JadwalBuilderModal({
             icon={<X className="w-4 h-4" />}
             label="Tutup"
             variant="ghost"
-            tooltip={true}
             className="text-white hover:text-amber-300 hover:bg-white/10"
             size="sm"
           />
         </div>
 
         {/* Tab Selector */}
-        <div className="flex border-b border-slate-100 bg-slate-50/80 p-1.5 gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('add')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'add'
-                ? 'bg-white text-emerald-900 shadow-sm'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Slot</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('duplicate')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'duplicate'
-                ? 'bg-white text-emerald-900 shadow-sm'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <Copy className="w-3.5 h-3.5" />
-            <span>Duplikasi TA/Sem</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('swap')}
-            className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
-              activeTab === 'swap'
-                ? 'bg-white text-emerald-900 shadow-sm'
-                : 'text-slate-500 hover:text-slate-900'
-            }`}
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span>Tukar Jadwal (Swap)</span>
-          </button>
+        <div className="px-4 py-2.5 border-b border-slate-100 bg-slate-50/70 shrink-0">
+          <div role="tablist" className="ui-tabs w-full">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'add'}
+              onClick={() => setActiveTab('add')}
+              className={`ui-tab flex-1 ${activeTab === 'add' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Slot</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'duplicate'}
+              onClick={() => setActiveTab('duplicate')}
+              className={`ui-tab flex-1 ${activeTab === 'duplicate' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>Duplikasi</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'swap'}
+              onClick={() => setActiveTab('swap')}
+              className={`ui-tab flex-1 ${activeTab === 'swap' ? 'ui-tab-active' : 'ui-tab-inactive'}`}
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>Tukar (Swap)</span>
+            </button>
+          </div>
         </div>
 
         {/* Content Body */}
-        <div className="p-5 sm:p-6 overflow-y-auto flex-1">
+        <div className="ui-modal-body">
           {activeTab === 'add' && (
-            <form onSubmit={handleAddSubmit} className="space-y-4">
-              <div className="grid grid-cols-3 gap-3">
+            <form id="jadwal-builder-add" onSubmit={handleAddSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="ui-label">Hari</label>
                   <select
                     value={day}
                     onChange={e => setDay(e.target.value as DayOfWeek)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+                    className="ui-input font-semibold"
                   >
                     {KBM_DAYS.map(d => <option key={d} value={d}>{d}</option>)}
                   </select>
@@ -207,7 +203,7 @@ export default function JadwalBuilderModal({
                   <select
                     value={jamKe}
                     onChange={e => setJamKe(Number(e.target.value))}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+                    className="ui-input font-semibold"
                   >
                     {KBM_HOURS_DEF.map(h => (
                       <option key={h.jam_ke} value={h.jam_ke}>{h.label} ({h.waktu})</option>
@@ -219,9 +215,9 @@ export default function JadwalBuilderModal({
                   <select
                     value={kelas}
                     onChange={e => setKelas(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+                    className="ui-input font-semibold"
                   >
-                    {KBM_CLASSES.map(c => <option key={c} value={c}>{c}</option>)}
+                    {KBM_CLASSES.map(c => <option key={c} value={c}>Kelas {c}</option>)}
                   </select>
                 </div>
               </div>
@@ -231,7 +227,7 @@ export default function JadwalBuilderModal({
                 <select
                   value={selectedGuru}
                   onChange={e => handleTeacherChange(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+                  className="ui-input font-semibold"
                 >
                   {teachers.map(t => (
                     <option key={t.kode} value={t.kode}>
@@ -246,7 +242,7 @@ export default function JadwalBuilderModal({
                 <select
                   value={selectedMapelIdx}
                   onChange={e => setSelectedMapelIdx(Number(e.target.value))}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+                  className="ui-input font-semibold"
                 >
                   {availableMapels.length > 0 ? (
                     availableMapels.map(m => (
@@ -266,71 +262,63 @@ export default function JadwalBuilderModal({
                     type="checkbox"
                     checked={isKbmBersama}
                     onChange={e => setIsKbmBersama(e.target.checked)}
-                    className="w-4 h-4 text-emerald-600 rounded"
+                    className="w-4 h-4 accent-emerald-700 rounded"
                   />
                   <span className="text-xs font-bold text-slate-800">
                     KBM Bersama (Gabungan Paralel IX A &amp; IX B)
                   </span>
                 </label>
               </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <IconButton onClick={onClose} icon={<X className="w-4 h-4" />} label="Batal" variant="gray" tooltip={true} />
-                <IconButton type="submit" icon={<Check className="w-4 h-4" />} label="Pasang Slot Jadwal" variant="emerald" tooltip={true} />
-              </div>
             </form>
           )}
 
           {activeTab === 'duplicate' && (
-            <form onSubmit={handleDuplicateSubmit} className="space-y-4">
+            <form id="jadwal-builder-dup" onSubmit={handleDuplicateSubmit} className="space-y-4">
               <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-xs text-amber-900 leading-relaxed">
                 Fitur ini akan menyalin seluruh slot jadwal dari periode saat ini (<strong>{currentTahunAjaran} - {currentSemester}</strong>) ke periode target baru, sehingga Anda tidak perlu menyusun dari nol.
               </div>
 
-              <div>
-                <label className="ui-label">Target Tahun Ajaran Baru</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="cth: 2027/2028"
-                  value={targetTA}
-                  onChange={e => setTargetTA(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none"
-                />
-              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="ui-label">Target Tahun Ajaran Baru *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="cth: 2027/2028"
+                    value={targetTA}
+                    onChange={e => setTargetTA(e.target.value)}
+                    className="ui-input font-semibold tabular-nums"
+                  />
+                </div>
 
-              <div>
-                <label className="ui-label">Target Semester</label>
-                <select
-                  value={targetSem}
-                  onChange={e => setTargetSem(e.target.value as any)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold outline-none"
-                >
-                  <option value="Ganjil">Semester Ganjil</option>
-                  <option value="Genap">Semester Genap</option>
-                </select>
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <IconButton onClick={onClose} icon={<X className="w-4 h-4" />} label="Batal" variant="gray" tooltip={true} />
-                <IconButton type="submit" icon={<Copy className="w-4 h-4" />} label="Salin &amp; Duplikasi Jadwal" variant="amber" tooltip={true} />
+                <div>
+                  <label className="ui-label">Target Semester</label>
+                  <select
+                    value={targetSem}
+                    onChange={e => setTargetSem(e.target.value as any)}
+                    className="ui-input font-semibold"
+                  >
+                    <option value="Ganjil">Semester Ganjil</option>
+                    <option value="Genap">Semester Genap</option>
+                  </select>
+                </div>
               </div>
             </form>
           )}
 
           {activeTab === 'swap' && (
-            <form onSubmit={handleSwapSubmit} className="space-y-4">
+            <form id="jadwal-builder-swap" onSubmit={handleSwapSubmit} className="space-y-4">
               <div className="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-xs text-emerald-900 leading-relaxed">
                 Tukar posisi mengajar antara dua jadwal dengan cepat tanpa mengubah data lainnya.
               </div>
 
               <div>
-                <label className="ui-label">Pilih Slot Pertama (A)</label>
+                <label className="ui-label">Pilih Slot Pertama (A) *</label>
                 <select
                   value={swapSlotIdA}
                   onChange={e => setSwapSlotIdA(e.target.value)}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium"
+                  className="ui-input text-xs font-medium"
                 >
                   <option value="">-- Pilih Slot A --</option>
                   {allSlots.slice(0, 150).map(s => (
@@ -342,12 +330,12 @@ export default function JadwalBuilderModal({
               </div>
 
               <div>
-                <label className="ui-label">Pilih Slot Kedua (B)</label>
+                <label className="ui-label">Pilih Slot Kedua (B) *</label>
                 <select
                   value={swapSlotIdB}
                   onChange={e => setSwapSlotIdB(e.target.value)}
                   required
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium"
+                  className="ui-input text-xs font-medium"
                 >
                   <option value="">-- Pilih Slot B --</option>
                   {allSlots.slice(0, 150).map(s => (
@@ -357,12 +345,21 @@ export default function JadwalBuilderModal({
                   ))}
                 </select>
               </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <IconButton onClick={onClose} icon={<X className="w-4 h-4" />} label="Batal" variant="gray" tooltip={true} />
-                <IconButton type="submit" icon={<ArrowLeftRight className="w-4 h-4" />} label="Tukar Posisi Jadwal" variant="emerald" tooltip={true} />
-              </div>
             </form>
+          )}
+        </div>
+
+        {/* Sticky Footer */}
+        <div className="ui-modal-footer">
+          <IconButton type="button" onClick={onClose} icon={<X className="w-4 h-4" />} label="Batal" variant="gray" size="md" />
+          {activeTab === 'add' && (
+            <IconButton type="submit" form="jadwal-builder-add" icon={<Check className="w-4 h-4" />} label="Pasang Slot Jadwal" variant="emerald" size="md" />
+          )}
+          {activeTab === 'duplicate' && (
+            <IconButton type="submit" form="jadwal-builder-dup" icon={<Copy className="w-4 h-4" />} label="Salin & Duplikasi Jadwal" variant="amber" size="md" />
+          )}
+          {activeTab === 'swap' && (
+            <IconButton type="submit" form="jadwal-builder-swap" icon={<ArrowLeftRight className="w-4 h-4" />} label="Tukar Posisi Jadwal" variant="emerald" size="md" />
           )}
         </div>
       </div>

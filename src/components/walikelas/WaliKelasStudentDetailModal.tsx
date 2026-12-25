@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { formatSantriName } from '../../utils/nameFormat';
+import { formatRataRata } from '../../data/initialRaportData';
 import { saveCatatanWaliKelas } from '../../services/waliKelasService';
 import type { WaliKelasStudentSummary } from '../../types/walikelas';
 
@@ -56,13 +57,13 @@ export default function WaliKelasStudentDetailModal({
   };
 
   return (
-    <div className="ui-overlay">
-      <div className="ui-modal w-full max-w-4xl flex flex-col">
+    <div className="ui-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="ui-modal w-full max-w-4xl flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* HEADER MODAL: PROFIL SANTRI & RISK BADGE */}
-        <div className="p-4 sm:p-5 border-b border-slate-200/80 bg-gradient-to-r from-emerald-950 via-emerald-900 to-[#043325] text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-amber-500 shadow-md flex items-center justify-center text-emerald-950 font-black text-xl shrink-0 overflow-hidden ring-2 ring-white/20">
+        <div className="p-4 sm:p-5 border-b border-slate-200/80 bg-gradient-to-r from-emerald-950 via-emerald-900 to-[#043325] text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-amber-500 shadow-md flex items-center justify-center text-emerald-950 font-black text-xl shrink-0 overflow-hidden ring-2 ring-white/20">
               {santri.foto_url ? (
                 <img src={santri.foto_url} alt={santri.nama_lengkap} className="w-full h-full object-cover" />
               ) : (
@@ -70,12 +71,12 @@ export default function WaliKelasStudentDetailModal({
               )}
             </div>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-extrabold text-base sm:text-lg text-white leading-tight">
+                <h3 className="font-extrabold text-base sm:text-lg text-white leading-tight font-display truncate">
                   {formatSantriName(santri.nama_lengkap)}
                 </h3>
-                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black uppercase tracking-wider ${
+                <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black uppercase tracking-wider shrink-0 ${
                   perhatian.level === 'kritis' ? 'bg-rose-500 text-white animate-pulse' :
                   perhatian.level === 'perhatian' ? 'bg-amber-400 text-emerald-950 font-bold' :
                   perhatian.level === 'istimewa' ? 'bg-emerald-400 text-emerald-950 font-bold' :
@@ -84,12 +85,12 @@ export default function WaliKelasStudentDetailModal({
                   {perhatian.badge_label}
                 </span>
               </div>
-              <p className="text-xs text-emerald-200/90 mt-0.5 font-medium flex items-center gap-2 flex-wrap">
+              <p className="text-xs text-emerald-200/90 mt-0.5 font-medium flex items-center gap-1.5 flex-wrap tabular-nums">
                 <span>NIS: {santri.nis || '-'}</span>
                 <span>•</span>
-                <span>Kelas: {kelas}</span>
+                <span>{kelas}</span>
                 <span>•</span>
-                <span>Asrama: {santri.asrama || 'Pondok'}</span>
+                <span>Asrama {santri.asrama || 'Pondok'}</span>
                 {santri.jenis_kelamin && (
                   <>
                     <span>•</span>
@@ -100,39 +101,46 @@ export default function WaliKelasStudentDetailModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <IconButton
               onClick={() => onOpenWa(studentSummary)}
               icon={<MessageSquare className="w-4 h-4" />}
               label="Kirim Pesan WhatsApp ke Wali Santri"
               variant="whatsapp"
-              size="md"
+              size="sm"
             />
             <IconButton
               onClick={onClose}
               icon={<X className="w-4 h-4" />}
               label="Tutup Jendela"
-              variant="gray"
-              size="md"
+              variant="ghost"
+              size="sm"
+              className="text-white/85 hover:text-white hover:bg-white/15"
             />
           </div>
         </div>
 
         {/* TAB NAVIGASI INTERNAL MODAL */}
-        <div className="flex items-center gap-1.5 px-4 sm:px-6 pt-3 border-b border-slate-200 bg-slate-50/80 overflow-x-auto scrollbar-none shrink-0">
+        <div
+          role="tablist"
+          aria-label="Tab Profil Santri 360"
+          className="flex items-center gap-1.5 px-4 sm:px-5 pt-2.5 border-b border-slate-200 bg-slate-50/80 overflow-x-auto no-scrollbar shrink-0"
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'akademik'}
             onClick={() => setActiveTab('akademik')}
-            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'akademik'
                 ? 'border-emerald-700 text-emerald-900 bg-white shadow-2xs font-black'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             <GraduationCap className="w-3.5 h-3.5" />
-            <span>Akademik &amp; Nilai</span>
+            <span>Akademik</span>
             {akademik.mapel_dibawah_kkm > 0 && (
-              <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black">
+              <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black tabular-nums">
                 {akademik.mapel_dibawah_kkm}
               </span>
             )}
@@ -140,15 +148,17 @@ export default function WaliKelasStudentDetailModal({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'kehadiran'}
             onClick={() => setActiveTab('kehadiran')}
-            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer tabular-nums ${
               activeTab === 'kehadiran'
                 ? 'border-emerald-700 text-emerald-900 bg-white shadow-2xs font-black'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             <Clock className="w-3.5 h-3.5" />
-            <span>Kehadiran KBM ({kehadiran.persentase}%)</span>
+            <span>KBM ({kehadiran.persentase}%)</span>
             {kehadiran.alpha > 0 && (
               <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black">
                 {kehadiran.alpha}A
@@ -158,17 +168,19 @@ export default function WaliKelasStudentDetailModal({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'ketertiban'}
             onClick={() => setActiveTab('ketertiban')}
-            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'ketertiban'
                 ? 'border-emerald-700 text-emerald-900 bg-white shadow-2xs font-black'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             <ShieldAlert className="w-3.5 h-3.5" />
-            <span>Kedisiplinan &amp; Takziran</span>
+            <span>Takziran</span>
             {ketertiban.takzir_belum > 0 && (
-              <span className="bg-amber-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black">
+              <span className="bg-amber-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black tabular-nums">
                 {ketertiban.takzir_belum}
               </span>
             )}
@@ -176,15 +188,17 @@ export default function WaliKelasStudentDetailModal({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'keuangan'}
             onClick={() => setActiveTab('keuangan')}
-            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'keuangan'
                 ? 'border-emerald-700 text-emerald-900 bg-white shadow-2xs font-black'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             <Banknote className="w-3.5 h-3.5" />
-            <span>Status Pembayaran</span>
+            <span>Pembayaran</span>
             {keuangan.sisa_tunggakan > 0 && (
               <span className="bg-rose-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black">
                 !
@@ -194,20 +208,22 @@ export default function WaliKelasStudentDetailModal({
 
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'catatan'}
             onClick={() => setActiveTab('catatan')}
-            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap ${
+            className={`px-3 py-2 text-xs font-bold rounded-t-xl transition-all border-b-2 flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
               activeTab === 'catatan'
                 ? 'border-emerald-700 text-emerald-900 bg-white shadow-2xs font-black'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>Catatan Raport Wali Kelas</span>
+            <span>Catatan Wali Kelas</span>
           </button>
         </div>
 
         {/* BODY CONTENT MODAL */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-slate-50/50 space-y-4">
+        <div className="ui-modal-body bg-slate-50/50 space-y-4">
 
           {/* PERINGATAN / RADAR ALASAN JIKA SANTRI MEMERLUKAN PERHATIAN */}
           {perhatian.reasons.length > 0 && (
@@ -236,13 +252,13 @@ export default function WaliKelasStudentDetailModal({
           {activeTab === 'akademik' && (
             <div className="space-y-4">
               {/* Summary Bar */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Rata-rata Nilai</span>
-                  <span className="text-xl font-black text-emerald-950">{akademik.rata_rata || '-'}</span>
+                  <span className="text-xl font-black text-emerald-950">{akademik.rata_rata > 0 ? formatRataRata(akademik.rata_rata) : '-'}</span>
                 </div>
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Mata Pelajaran Terisi</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Mapel Terisi</span>
                   <span className="text-xl font-black text-emerald-900">{akademik.mapel_diisi} / {akademik.total_mapel}</span>
                 </div>
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
@@ -252,28 +268,66 @@ export default function WaliKelasStudentDetailModal({
                   </span>
                 </div>
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Predikat Akademik</span>
-                  <span className="text-xl font-black text-amber-700">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Predikat</span>
+                  <span className="text-base sm:text-lg font-black text-amber-700 leading-tight block mt-0.5">
                     {akademik.rata_rata >= 85 ? 'Istimewa (A)' : akademik.rata_rata >= 75 ? 'Baik (B)' : akademik.rata_rata >= 65 ? 'Cukup (C)' : 'Perlu Bimbingan'}
                   </span>
                 </div>
               </div>
 
-              {/* Tabel Transkrip Mapel */}
-              <div className="border border-slate-200 rounded-2xl overflow-hidden overflow-x-auto shadow-2xs bg-white">
-                <table className="w-full text-left text-xs min-w-[550px]">
-                  <thead className="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
+              {/* Mobile Card List Transkrip Mapel (< sm) */}
+              <div className="sm:hidden space-y-2">
+                {akademik.detail_nilai.length === 0 ? (
+                  <div className="ui-empty bg-white rounded-2xl border border-slate-200">
+                    <p className="text-xs text-slate-500">Belum ada nilai yang diinput oleh guru mapel untuk santri ini.</p>
+                  </div>
+                ) : (
+                  akademik.detail_nilai.map((m, i) => {
+                    const isRemedial = m.nilai < m.kkm;
+                    return (
+                      <div key={m.mapel_id} className={`p-3 rounded-2xl border tabular-nums ${isRemedial ? 'bg-rose-50/40 border-rose-200' : 'bg-white border-slate-200'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-900 truncate">
+                            <span className="text-slate-400 mr-1">{i + 1}.</span>{m.nama_mapel}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className={`px-2 py-0.5 rounded-lg font-black text-xs ${
+                              isRemedial ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-emerald-100 text-emerald-900'
+                            }`}>
+                              {m.nilai}
+                            </span>
+                            <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                              isRemedial ? 'bg-rose-600 text-white' : 'bg-emerald-600 text-white'
+                            }`}>
+                              {isRemedial ? 'Remedial' : 'Tuntas'}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 mt-1">
+                          <span>KKM {m.kkm} • Predikat <strong>{m.predikat}</strong></span>
+                          {m.catatan && <span className="italic truncate max-w-[160px]">{m.catatan}</span>}
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Tabel Desktop Transkrip Mapel (>= sm) */}
+              <div className="hidden sm:block ui-table-wrap">
+                <table className="ui-table min-w-[550px]">
+                  <thead>
                     <tr>
-                      <th className="py-2.5 px-3 w-10 text-center">No</th>
-                      <th className="py-2.5 px-3">Mata Pelajaran</th>
-                      <th className="py-2.5 px-3 w-20 text-center">KKM</th>
-                      <th className="py-2.5 px-3 w-24 text-center">Nilai Raport</th>
-                      <th className="py-2.5 px-3 w-20 text-center">Predikat</th>
-                      <th className="py-2.5 px-3 w-24 text-center">Status</th>
-                      <th className="py-2.5 px-3">Catatan Pengampu</th>
+                      <th className="w-10 text-center">No</th>
+                      <th>Mata Pelajaran</th>
+                      <th className="w-20 text-center">KKM</th>
+                      <th className="w-24 text-center">Nilai Raport</th>
+                      <th className="w-20 text-center">Predikat</th>
+                      <th className="w-24 text-center">Status</th>
+                      <th>Catatan Pengampu</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-slate-800">
+                  <tbody className="text-slate-800 tabular-nums">
                     {akademik.detail_nilai.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="p-8 text-center text-slate-400">
@@ -317,7 +371,7 @@ export default function WaliKelasStudentDetailModal({
           {/* TAB 2: KEHADIRAN KBM */}
           {activeTab === 'kehadiran' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 tabular-nums">
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Persentase Hadir</span>
                   <span className="text-2xl font-black text-emerald-950">{kehadiran.persentase}%</span>
@@ -354,7 +408,7 @@ export default function WaliKelasStudentDetailModal({
           {/* TAB 3: KEDISIPLINAN & TAKZIRAN */}
           {activeTab === 'ketertiban' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 tabular-nums">
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Catatan Pelanggaran</span>
                   <span className="text-xl font-black text-slate-900">{ketertiban.total_pelanggaran} Kali</span>
@@ -385,7 +439,7 @@ export default function WaliKelasStudentDetailModal({
           {/* TAB 4: KEUANGAN & PEMBAYARAN */}
           {activeTab === 'keuangan' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
                   <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Tagihan</span>
                   <span className="text-lg font-black text-slate-900">Rp {keuangan.total_tagihan.toLocaleString('id-ID')}</span>
@@ -424,7 +478,7 @@ export default function WaliKelasStudentDetailModal({
                 <IconButton
                   onClick={handleSaveCatatan}
                   disabled={savingCatatan}
-                  icon={catatanSaved ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Save className="w-4 h-4" />}
+                  icon={catatanSaved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
                   label={savingCatatan ? 'Menyimpan...' : catatanSaved ? 'Tersimpan!' : 'Simpan Catatan Wali Kelas'}
                   variant="emerald"
                   size="md"
@@ -436,7 +490,7 @@ export default function WaliKelasStudentDetailModal({
                 value={catatanText}
                 onChange={e => setCatatanText(e.target.value)}
                 placeholder="Tuliskan catatan perkembangan karakter, ketekunan belajar, dan nasihat pembinaan untuk santri..."
-                className="w-full text-xs p-3.5 border border-slate-200 rounded-2xl outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 bg-white"
+                className="ui-input !rounded-2xl !text-xs !p-3.5"
               />
 
               {catatanSaved && (
@@ -450,10 +504,10 @@ export default function WaliKelasStudentDetailModal({
         </div>
 
         {/* FOOTER MODAL */}
-        <div className="p-3.5 bg-slate-100/80 border-t border-slate-200 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Phone className="w-3.5 h-3.5 text-slate-400" />
-            <span>Wali: {santri.nama_wali || 'Orang Tua'} ({santri.no_hp_wali || 'Belum Ada No HP'})</span>
+        <div className="ui-modal-footer !justify-between">
+          <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0">
+            <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span className="truncate tabular-nums">Wali: {santri.nama_wali || 'Orang Tua'} ({santri.no_hp_wali || 'Belum Ada No HP'})</span>
           </div>
 
           <div className="flex items-center gap-2">

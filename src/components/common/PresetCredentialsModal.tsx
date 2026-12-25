@@ -6,6 +6,7 @@ import {
 import { supabase } from '../../lib/supabase';
 import { IconButton } from './IconButton';
 import { showToast } from './toastBus';
+import { sanitizeSpreadsheetCell } from '../../utils/security';
 
 interface UserRow {
   id: string;
@@ -257,10 +258,11 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
   const handleDownloadCsv = () => {
     const target = selectedItems.length > 0 ? selectedItems : items;
     const header = 'No,Nama Lengkap,Role,Email,Username Default,Password Default\n';
+    const safeCsv = (v: unknown) => sanitizeSpreadsheetCell(String(v ?? '')).replace(/"/g, '""');
     const body = target
       .map(
         (u, idx) =>
-          `${idx + 1},"${u.nama_lengkap.replace(/"/g, '""')}","${u.roleLabel.replace(/"/g, '""')}","${u.email}","${u.username}","${u.password}"`
+          `${idx + 1},"${safeCsv(u.nama_lengkap)}","${safeCsv(u.roleLabel)}","${safeCsv(u.email)}","${safeCsv(u.username)}","${safeCsv(u.password)}"`
       )
       .join('\n');
     const blob = new Blob(['\uFEFF' + header + body], { type: 'text/csv;charset=utf-8;' });
@@ -276,20 +278,20 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
   };
 
   return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div className="ui-overlay !z-[85]" onClick={onClose}>
+      <div className="ui-modal w-full max-w-4xl" onClick={e => e.stopPropagation()}>
         {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-amber-400/20 border border-amber-300/30 text-amber-300 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/30 text-amber-300 flex items-center justify-center shrink-0">
               <KeyRound className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-extrabold truncate">
+              <h3 className="text-sm sm:text-base font-extrabold truncate font-display">
                 Preset Username &amp; Password Default Pengguna
               </h3>
               <p className="text-[11px] text-emerald-100 truncate">
-                Username 5 angka mudah diingat (10xxx Admin, 20xxx Pimpinan/Wali, 30xxx Guru, 40xxx Bendahara, 50xxx Staff) • Password default: 12345.
+                Username 5 angka (10xxx Admin, 20xxx Pimpinan/Wali, 30xxx Guru, 40xxx Bendahara, 50xxx Staff) • Password default: 12345.
               </p>
             </div>
           </div>
@@ -304,16 +306,16 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
         </div>
 
         {/* Toolbar Preset Global */}
-        <div className="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="px-4 sm:px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative w-52">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative w-full sm:w-52">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Cari user / username..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                className="ui-input !pl-8 !py-1.5 text-xs font-semibold"
               />
             </div>
 
@@ -323,7 +325,7 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
                 type="text"
                 value={globalDefaultPassword}
                 onChange={e => setGlobalDefaultPassword(e.target.value)}
-                className="w-28 text-xs font-mono font-bold text-slate-900 outline-none bg-transparent"
+                className="w-24 text-xs font-mono font-bold text-slate-900 outline-none bg-transparent"
               />
               <IconButton
                 onClick={handleApplyGlobalPassword}
@@ -362,19 +364,19 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
         </div>
 
         {serverErrorNote && (
-          <div className="mx-5 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2">
+          <div className="mx-4 sm:mx-5 mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2 shrink-0">
             <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
             <span>{serverErrorNote}</span>
           </div>
         )}
 
         {/* Tabel Daftar User */}
-        <div className="p-4 overflow-y-auto flex-1">
-          <div className="border border-slate-200 rounded-2xl overflow-hidden">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-600 uppercase">
+        <div className="ui-modal-body">
+          <div className="ui-table-wrap">
+            <table className="ui-table min-w-[640px]">
+              <thead>
                 <tr>
-                  <th className="p-2.5 w-10 text-center">
+                  <th className="w-10 text-center">
                     <input
                       type="checkbox"
                       checked={filteredItems.length > 0 && filteredItems.every(i => i.selected)}
@@ -383,16 +385,16 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
                       aria-label="Pilih semua user"
                     />
                   </th>
-                  <th className="p-2.5">Nama &amp; Role</th>
-                  <th className="p-2.5 w-44">Username Default</th>
-                  <th className="p-2.5 w-36">Password Default</th>
-                  <th className="p-2.5 w-32 text-center">Status</th>
+                  <th>Nama &amp; Role</th>
+                  <th className="w-40">Username Default</th>
+                  <th className="w-36">Password Default</th>
+                  <th className="w-32 text-center">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {filteredItems.map(item => (
                   <tr key={item.id} className={item.selected ? 'bg-emerald-50/20' : 'bg-white'}>
-                    <td className="p-2.5 text-center">
+                    <td className="text-center">
                       <input
                         type="checkbox"
                         checked={item.selected}
@@ -404,13 +406,13 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
                         aria-label={`Pilih ${item.nama_lengkap}`}
                       />
                     </td>
-                    <td className="p-2.5">
+                    <td>
                       <div className="font-extrabold text-slate-900">{item.nama_lengkap}</div>
                       <div className="text-[10.5px] text-slate-500 truncate max-w-[240px]">
                         {item.roleLabel} &bull; {item.email}
                       </div>
                     </td>
-                    <td className="p-2">
+                    <td>
                       <input
                         type="text"
                         value={item.username}
@@ -418,10 +420,10 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
                           const v = e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, '');
                           setItems(prev => prev.map(x => (x.id === item.id ? { ...x, username: v } : x)));
                         }}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs font-bold text-emerald-950 outline-none focus:border-emerald-600"
+                        className="ui-input !py-1.5 !px-2.5 font-mono text-xs font-bold text-emerald-950 tabular-nums"
                       />
                     </td>
-                    <td className="p-2">
+                    <td>
                       <input
                         type="text"
                         value={item.password}
@@ -429,17 +431,17 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
                           const v = e.target.value;
                           setItems(prev => prev.map(x => (x.id === item.id ? { ...x, password: v } : x)));
                         }}
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs font-bold text-slate-800 outline-none focus:border-emerald-600"
+                        className="ui-input !py-1.5 !px-2.5 font-mono text-xs font-bold text-slate-800"
                       />
                     </td>
-                    <td className="p-2.5 text-center">
+                    <td className="text-center">
                       {item.status === 'ok' ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">
+                        <span className="ui-badge ui-badge-emerald !text-[10px]">
                           <CheckCircle2 className="w-3 h-3" /> {item.message || 'Aktif'}
                         </span>
                       ) : item.status === 'error' ? (
                         <span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold"
+                          className="ui-badge ui-badge-rose !text-[10px]"
                           title={item.message}
                         >
                           Gagal
@@ -458,9 +460,9 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-          <span className="inline-flex items-center gap-1.5 font-semibold">
-            <ShieldCheck className="w-4 h-4 text-emerald-700" />
+        <div className="ui-modal-footer !justify-between text-[11px] text-slate-600">
+          <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
             Terpilih: <strong>{selectedItems.length}</strong> dari {items.length} user. Setelah login, user bisa mengubah password serta menautkan Akun Google di Edit Profil.
           </span>
         </div>

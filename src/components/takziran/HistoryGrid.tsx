@@ -1,8 +1,9 @@
 import { useState, useMemo, useCallback, memo } from 'react';
-import { ChevronLeft, ChevronRight, FileSpreadsheet, Printer, Trash2, Calendar, AlertCircle } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileSpreadsheet, Printer, Trash2, Calendar, AlertCircle, X } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { exportAttendanceToExcel, exportAttendanceToPrint } from '../../utils/exportAttendance';
 import { formatSantriName } from '../../utils/nameFormat';
+import { formatDateLongID } from '../../utils/dateFormat';
 import { useModalA11y } from '../../hooks/useModalA11y';
 
 const INDO_DAY_NAMES = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -245,48 +246,40 @@ export const HistoryGrid = memo(function HistoryGrid({
 
       {/* MODAL DETAIL PELANGGARAN KETIKA SEL DIKLIK */}
       {activeCellModal && (
-        <div {...cellDialogProps} aria-label="Detail Pelanggaran" className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setActiveCellModal(null)}>
-          <div className="bg-white rounded-2xl shadow-xl border border-gray-100 max-w-sm w-full max-h-[90dvh] flex flex-col overflow-hidden animate-scale-in" onClick={e => e.stopPropagation()}>
-            <div className="flex items-start justify-between p-5 pb-3 border-b shrink-0">
-              <div>
-                <h4 className="font-extrabold text-base text-gray-900">Detail Pelanggaran</h4>
-                <p className="text-xs text-slate-600 font-medium">{nama}</p>
+        <div {...cellDialogProps} aria-label="Detail Pelanggaran" className="ui-overlay" onClick={() => setActiveCellModal(null)}>
+          <div className="ui-modal max-w-sm" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <div className="min-w-0">
+                <h4 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">Detail Pelanggaran</h4>
+                <p className="text-xs text-slate-500 font-medium truncate">{formatSantriName(nama)}</p>
               </div>
-              <button
+              <IconButton
                 type="button"
                 onClick={() => setActiveCellModal(null)}
-                title="Tutup detail pelanggaran"
-                aria-label="Tutup detail pelanggaran"
-                className="text-slate-500 hover:text-slate-800 font-bold p-2 rounded-lg hover:bg-slate-100"
-              >
-                ✕
-              </button>
+                icon={<X className="w-4 h-4" />}
+                label="Tutup detail pelanggaran"
+                variant="ghost"
+                size="sm"
+              />
             </div>
 
-            <div className="p-5 pt-4 overflow-y-auto flex-1 space-y-2.5 text-xs">
-              <div className="flex justify-between items-center py-1 border-b border-gray-100">
-                <span className="text-gray-500 font-medium">Kegiatan:</span>
-                <span className="font-bold text-gray-800">{activeCellModal.master_jenis?.nama || 'Umum'}</span>
+            <div className="ui-modal-body space-y-2.5 text-xs">
+              <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Kegiatan:</span>
+                <span className="font-bold text-slate-800">{activeCellModal.master_jenis?.nama || 'Umum'}</span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-gray-100">
-                <span className="text-gray-500 font-medium">Tanggal:</span>
-                <span className="font-bold text-gray-800 flex items-center gap-1">
+              <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Tanggal:</span>
+                <span className="font-bold text-slate-800 flex items-center gap-1 tabular-nums">
                   <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                  {new Date(activeCellModal.tgl_melanggar).toLocaleDateString('id-ID', {
-                    weekday: 'long',
-                    day: 'numeric',
-                    month: 'long',
-                    year: 'numeric'
-                  })}
+                  {formatDateLongID(activeCellModal.tgl_melanggar, { withWeekday: true })}
                 </span>
               </div>
-              <div className="flex justify-between items-center py-1 border-b border-gray-100">
-                <span className="text-gray-500 font-medium">Status Takziran:</span>
+              <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                <span className="text-slate-500 font-medium">Status Takziran:</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                    activeCellModal.status_tazir === 'Sudah'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-red-100 text-red-800 border border-red-200'
+                  className={`ui-badge ${
+                    activeCellModal.status_tazir === 'Sudah' ? 'ui-badge-amber' : 'ui-badge-rose'
                   }`}
                 >
                   {activeCellModal.status_tazir === 'Sudah'
@@ -295,24 +288,25 @@ export const HistoryGrid = memo(function HistoryGrid({
                 </span>
               </div>
               {activeCellModal.input_by && (
-                <div className="flex justify-between items-center py-1 border-b border-gray-100">
-                  <span className="text-gray-500 font-medium">Petugas Input:</span>
-                  <span className="font-semibold text-gray-700">{activeCellModal.input_by}</span>
+                <div className="flex justify-between items-center py-1 border-b border-slate-100">
+                  <span className="text-slate-500 font-medium">Petugas Input:</span>
+                  <span className="font-semibold text-slate-700">{activeCellModal.input_by}</span>
                 </div>
               )}
               {activeCellModal.keterangan && (
                 <div className="pt-1">
-                  <span className="text-gray-500 font-medium block mb-1">Catatan Pelanggaran:</span>
-                  <div className="p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-gray-700 italic">
+                  <span className="text-slate-500 font-medium block mb-1">Catatan Pelanggaran:</span>
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 italic">
                     "{activeCellModal.keterangan}"
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="pt-2 flex justify-end gap-2">
+            <div className="ui-modal-footer">
               <IconButton
                 onClick={() => setActiveCellModal(null)}
+                icon={<X className="w-4 h-4" />}
                 label="Tutup"
                 variant="gray"
                 size="md"
@@ -325,7 +319,7 @@ export const HistoryGrid = memo(function HistoryGrid({
                       setActiveCellModal(null);
                     }
                   }}
-                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                  icon={<Trash2 className="w-4 h-4" />}
                   label="Hapus Log"
                   variant="rose"
                   size="md"

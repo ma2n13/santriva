@@ -129,15 +129,15 @@ export function parseUserRoles(u: any, availableRoles: any[] = []): string[] {
     }
   }
 
-  // 4. Dari master_role
+  // 4. Dari master_role (dukung pemisah koma maupun bullet ' • ')
   if (u.master_role?.nama_role) {
     const mrName = String(u.master_role.nama_role).trim();
-    if (mrName.includes(',')) {
-      mrName.split(',').forEach(part => {
+    if (mrName.includes(',') || mrName.includes('•')) {
+      mrName.split(/[•,]/).forEach(part => {
         const s = part.trim();
         if (s) roleSet.add(s);
       });
-    } else {
+    } else if (mrName) {
       roleSet.add(mrName);
     }
   }

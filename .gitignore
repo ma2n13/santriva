@@ -38,3 +38,6 @@ database/backups/
 
 # Cache PowerShell Windows
 Microsoft/
+
+.vercel
+.env*

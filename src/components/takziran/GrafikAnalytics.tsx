@@ -1,6 +1,7 @@
 import { useState, useMemo, memo } from 'react';
 import { Calendar, BarChart3, Users, ListFilter, Crown, ChevronDown } from 'lucide-react';
 import { formatSantriName } from '../../utils/nameFormat';
+import { formatDateShortID } from '../../utils/dateFormat';
 import { IndoDateInput } from '../common/IndoDateInput';
 
 interface GrafikAnalyticsProps {
@@ -130,19 +131,21 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="text-xs font-bold text-gray-500 block mb-1">Dari Tanggal</label>
+            <label className="ui-label">Dari Tanggal (DD/MM/YYYY)</label>
             <IndoDateInput
+              showCalendarIcon
               value={startDate}
               onChange={e => setStartDate(e.target.value)}
-              className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-semibold outline-none focus:border-emerald-600 focus:bg-white transition-all"
+              className="ui-input"
             />
           </div>
           <div>
-            <label className="text-xs font-bold text-gray-500 block mb-1">Sampai Tanggal</label>
+            <label className="ui-label">Sampai Tanggal (DD/MM/YYYY)</label>
             <IndoDateInput
+              showCalendarIcon
               value={endDate}
               onChange={e => setEndDate(e.target.value)}
-              className="w-full p-2.5 rounded-xl bg-gray-50 border border-gray-200 text-sm font-semibold outline-none focus:border-emerald-600 focus:bg-white transition-all"
+              className="ui-input"
             />
           </div>
         </div>
@@ -182,8 +185,8 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
                     </span>
                     <span className="font-bold text-gray-800 truncate">{s.nama}</span>
                     {s.santri?.kelas && (
-                      <span className="text-[10px] bg-blue-50 text-blue-700 px-1.5 py-0.2 rounded border border-blue-200 font-semibold">
-                        Kls {s.santri.kelas}
+                      <span className="ui-badge ui-badge-sky !text-[10px] !py-0">
+                        {/^kelas\s+/i.test(String(s.santri.kelas)) ? s.santri.kelas : `Kelas ${s.santri.kelas}`}
                       </span>
                     )}
                   </div>
@@ -306,8 +309,8 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
                       <div className="flex items-center gap-2">
                         <span className="font-bold text-gray-900 text-sm">{s.nama}</span>
                         {s.santri?.kelas && (
-                          <span className="text-[10px] bg-gray-200 text-gray-700 px-1.5 py-0.5 rounded font-semibold">
-                            Kls {s.santri.kelas}
+                          <span className="ui-badge ui-badge-slate !text-[10px] !py-0">
+                            {/^kelas\s+/i.test(String(s.santri.kelas)) ? s.santri.kelas : `Kelas ${s.santri.kelas}`}
                           </span>
                         )}
                       </div>
@@ -332,14 +335,10 @@ export const GrafikAnalytics = memo(function GrafikAnalytics({
                             <div className="space-y-0.5 pt-1">
                               {items.map((item, i) => (
                                 <div key={i} className="text-[11px] text-gray-600 flex items-center justify-between">
-                                  <span>
-                                    • {new Date(item.tgl_melanggar).toLocaleDateString('id-ID', {
-                                      weekday: 'short',
-                                      day: 'numeric',
-                                      month: 'short'
-                                    })}
+                                  <span className="tabular-nums">
+                                    • {formatDateShortID(item.tgl_melanggar)}
                                     {item.keterangan && (
-                                      <span className="italic text-gray-800"> - "{item.keterangan}"</span>
+                                      <span className="italic text-slate-800"> - "{item.keterangan}"</span>
                                     )}
                                   </span>
                                   <span

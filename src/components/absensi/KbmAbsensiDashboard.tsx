@@ -1,31 +1,26 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Calendar, Clock, Check, X, Download, Plus, 
-  Edit, Trash2, Users, CheckSquare, Info, Settings, Layers, CalendarX, 
+import React, { useState, useEffect, useMemo, useDeferredValue, lazy, Suspense } from 'react';
+import {
+  Calendar, Clock, Users, CheckSquare, Info, Settings, Layers, CalendarX,
   CalendarCheck, Search, FileSpreadsheet,
-  GraduationCap, RefreshCw, CheckCircle2, BookOpen, Phone, Camera,
-  Save, Printer, ChevronLeft, ChevronRight, UserCheck, ArrowUpDown, AlertTriangle
+  GraduationCap, RefreshCw, CheckCircle2, BookOpen, Camera,
+  Save, Printer, ChevronLeft, ChevronRight, UserCheck, AlertTriangle
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { supabase } from '../../lib/supabase';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { formatSantriName } from '../../utils/nameFormat';
-import { formatWhatsAppUrl } from '../../utils/phoneFormat';
-import { formatDateLongID, formatDateTimeShortID } from '../../utils/dateFormat';
 import { hasAnyRole } from '../../utils/roleUtils';
-import { printKbmDailyPdf, printKbmMonthlyRecapPdf } from '../../utils/printKbmPdf';
-import { useDraggableModal } from '../../hooks/useDraggableModal';
+import { printKbmDailyPdf } from '../../utils/printKbmPdf';
 import { sanitizeSpreadsheetCell } from '../../utils/security';
 import { IndoDateInput } from '../common/IndoDateInput';
 import { useActiveLabels, isLabelActive, sortLabels } from '../../services/labelService';
 import type { Santri, Pengguna } from '../../types';
-import { 
-  KBM_HOURS, 
+import {
+  KBM_HOURS,
   KBM_STATUS_LIST,
-  STATUS_META, 
-  type KbmStatus, 
-  type KbmRecord, 
-  type KbmDayAgenda, 
+  STATUS_META,
+  type KbmStatus,
+  type KbmRecord,
+  type KbmDayAgenda,
   type KbmStudentSplit,
   type KbmMonthlyStudentRecap,
   type KbmDailyTrendPoint,
@@ -47,8 +42,34 @@ import {
 } from '../../services/kbmAbsensiService';
 import { IconButton } from '../common/IconButton';
 import { getLocalJadwalSlots } from '../../services/jadwalPelajaranService';
-import { KbmOcrModal } from './KbmOcrModal';
-import KbmMonthlyTrendChart from './KbmMonthlyTrendChart';
+const KbmOcrModal = lazy(() =>
+  import('./KbmOcrModal').then(m => ({ default: m.KbmOcrModal }))
+);
+const KbmRekapBulananTab = lazy(() => import('./KbmRekapBulananTab'));
+const KbmSplitTab = lazy(() =>
+  import('./KbmSplitAgendaTabs').then(m => ({ default: m.KbmSplitTab }))
+);
+const KbmAgendaTab = lazy(() =>
+  import('./KbmSplitAgendaTabs').then(m => ({ default: m.KbmAgendaTab }))
+);
+const KbmAgendaModal = lazy(() =>
+  import('./KbmAbsensiModals').then(m => ({ default: m.KbmAgendaModal }))
+);
+const KbmSplitModal = lazy(() =>
+  import('./KbmAbsensiModals').then(m => ({ default: m.KbmSplitModal }))
+);
+const KbmStudentDetailModal = lazy(() =>
+  import('./KbmAbsensiModals').then(m => ({ default: m.KbmStudentDetailModal }))
+);
+const KbmSaveScopeModal = lazy(() =>
+  import('./KbmAbsensiModals').then(m => ({ default: m.KbmSaveScopeModal }))
+);
+const KbmInputterInfoModal = lazy(() =>
+  import('./KbmAbsensiModals').then(m => ({ default: m.KbmInputterInfoModal }))
+);
+const KbmStatusDetailModal = lazy(() =>
+  import('./KbmAbsensiModals').then(m => ({ default: m.KbmStatusDetailModal }))
+);
 
 interface Props {
   currentUser?: Pengguna | null;
@@ -102,6 +123,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
   });
   const [loadingRecap, setLoadingRecap] = useState(false);
   const [searchRecap, setSearchRecap] = useState('');
+  const deferredSearchRecap = useDeferredValue(searchRecap);
   const [rekapSortBy, setRekapSortBy] = useState<'kelas_nama' | 'nama_asc' | 'nama_desc' | 'pct_desc' | 'pct_asc'>('kelas_nama');
   const [rekapPage, setRekapPage] = useState<number>(1);
   const [statusDetailModal, setStatusDetailModal] = useState<{
@@ -136,11 +158,6 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
   const [agendaFormHours, setAgendaFormHours] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
   const [agendaFormDesc, setAgendaFormDesc] = useState('');
   const [agendasMonthMap, setAgendasMonthMap] = useState<Record<string, KbmDayAgenda>>({});
-
-  // Draggable modals hooks untuk seluruh jendela pop-up KBM
-  const { handleProps: detailDragHandle, modalStyle: detailModalStyle } = useDraggableModal(Boolean(selectedStudentForDetail), () => setSelectedStudentForDetail(null));
-  const { handleProps: agendaDragHandle, modalStyle: agendaModalStyle } = useDraggableModal(isAgendaModalOpen, () => setIsAgendaModalOpen(false));
-  const { handleProps: splitDragHandle, modalStyle: splitModalStyle } = useDraggableModal(isSplitModalOpen, () => setIsSplitModalOpen(false));
 
   // Helper untuk menentukan apakah santri berstatus aktif (bukan alumni/keluar)
   const isSantriActive = (s: Santri) => {
@@ -219,7 +236,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
         let hasMore = true;
 
         // Ambil data santri lokal dan data tag santri secara paralel
-        const [_, bayarTagsRes] = await Promise.allSettled([
+        const [, bayarTagsRes] = await Promise.allSettled([
           (async () => {
             while (hasMore) {
               const { data, error } = await supabase
@@ -447,7 +464,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
 
   // Data Rekap Bulanan terfilter, terurut & terpaginasi (Items #16, #17, #20)
   const sortedFilteredRecaps = useMemo(() => {
-    const q = searchRecap.trim().toLowerCase();
+    const q = deferredSearchRecap.trim().toLowerCase();
     const list = monthlyRecap.studentRecaps.filter(s => {
       if (!q) return true;
       return (
@@ -465,7 +482,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
       if (rankDiff !== 0) return rankDiff;
       return a.nama_lengkap.localeCompare(b.nama_lengkap, 'id');
     });
-  }, [monthlyRecap.studentRecaps, searchRecap, rekapSortBy]);
+  }, [monthlyRecap.studentRecaps, deferredSearchRecap, rekapSortBy]);
 
   const totalRekapPages = Math.max(1, Math.ceil(sortedFilteredRecaps.length / PAGE_SIZE));
   const paginatedRecaps = useMemo(() => {
@@ -750,7 +767,8 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
   }, [activeTab, rekapYear, rekapMonth]);
 
   // Export Rekap ke Excel
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx');
     const monthNames = [
       'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
       'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
@@ -1476,1297 +1494,206 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
         </div>
       )}
 
-      {/* ========================================== */}
-      {/* TAB 2: REKAP BULANAN & PERSENTASE KEHADIRAN */}
-      {/* ========================================== */}
+      {/* TAB 2: REKAP BULANAN & PERSENTASE KEHADIRAN (Lazy-Loaded) */}
       {activeTab === 'rekap' && (
-        <div className="space-y-6 animate-in fade-in duration-150">
-          
-          {/* FILTER BAR BULAN, KELAS & TOGGLE S/I (POIN G) */}
-          <div className="bg-gray-50/90 p-5 rounded-2xl border border-gray-200 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-            
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Bulan */}
-              <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-gray-200 shadow-xs">
-                <Calendar className="w-4 h-4 text-emerald-800" />
-                <span className="text-xs font-bold text-gray-500">Bulan:</span>
-                <select
-                  value={rekapMonth}
-                  onChange={e => setRekapMonth(Number(e.target.value))}
-                  className="text-xs sm:text-sm font-bold text-gray-800 outline-none cursor-pointer bg-transparent"
-                >
-                  {[
-                    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-                    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-                  ].map((m, idx) => (
-                    <option key={m} value={idx + 1}>{m}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Tahun */}
-              <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-gray-200 shadow-xs">
-                <span className="text-xs font-bold text-gray-500">Tahun:</span>
-                <select
-                  value={rekapYear}
-                  onChange={e => setRekapYear(Number(e.target.value))}
-                  className="text-xs sm:text-sm font-bold text-gray-800 outline-none cursor-pointer bg-transparent"
-                >
-                  {[2025, 2026, 2027, 2028].map(y => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Kelas */}
-              <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-gray-200 shadow-xs">
-                <Users className="w-4 h-4 text-emerald-800" />
-                <span className="text-xs font-bold text-gray-500">Kelas:</span>
-                <select
-                  value={rekapKelas}
-                  onChange={e => setRekapKelas(e.target.value)}
-                  className="text-xs sm:text-sm font-bold text-gray-800 outline-none cursor-pointer bg-transparent"
-                >
-                  <option value="all">Semua Kelas</option>
-                  {classList.map(k => (
-                    <option key={k} value={k}>Kelas {k}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* OPSI / TOGGLE POIN G: HITUNG SAKIT & IZIN SEBAGAI TIDAK HADIR */}
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2.5 bg-white px-3.5 py-2.5 rounded-xl border border-gray-200 shadow-xs cursor-pointer select-none">
-                <input 
-                  type="checkbox"
-                  checked={includeSickAndPermitAsAbsent}
-                  onChange={e => setIncludeSickAndPermitAsAbsent(e.target.checked)}
-                  className="w-4 h-4 text-emerald-800 rounded focus:ring-emerald-500 cursor-pointer"
-                />
-                <div className="text-left">
-                  <p className="text-xs font-bold text-gray-800 leading-tight">
-                    Hitung Sakit &amp; Izin sebagai Tidak Hadir
-                  </p>
-                  <p className="text-[10px] text-gray-400 font-medium">
-                    {includeSickAndPermitAsAbsent ? 'S & I ikut mengurangi % kehadiran' : 'Hanya Alpha (A) yang mengurangi % kehadiran'}
-                  </p>
-                </div>
-              </label>
-
-              <IconButton 
-                onClick={() => {
-                  const monthNames = [
-                    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-                    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-                  ];
-                  printKbmMonthlyRecapPdf({
-                    monthName: monthNames[rekapMonth - 1],
-                    year: rekapYear,
-                    selectedKelas: rekapKelas,
-                    recaps: sortedFilteredRecaps,
-                    totalActiveDays: monthlyRecap.totalActiveDays,
-                    totalEffectiveHours: monthlyRecap.totalEffectiveHours,
-                    holidaysCount: monthlyRecap.holidaysCount,
-                    includeSickAndPermitAsAbsent
-                  });
-                }}
-                icon={<Printer className="w-4 h-4" />}
-                label="Cetak Rekap Bulanan PDF (Modern & Elegan)"
-                variant="sky"
-                size="md"
-              />
-
-              <IconButton 
-                onClick={handleExportExcel}
-                icon={<Download className="w-4 h-4" />}
-                label="Export Excel (.xlsx)"
-                title="Download laporan rekap bulanan format Excel (.xlsx)"
-                variant="emerald"
-                tooltip={true}
-              />
-            </div>
-          </div>
-
-          {/* GRAFIK TREND KEHADIRAN BULANAN (ITEM #23) */}
-          <KbmMonthlyTrendChart
-            dailyTrends={monthlyRecap.dailyTrends || []}
-            monthLabel={`${['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'][rekapMonth - 1]} ${rekapYear}`}
+        <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Memuat rekap bulanan...</div>}>
+          <KbmRekapBulananTab
+            rekapMonth={rekapMonth}
+            setRekapMonth={setRekapMonth}
+            rekapYear={rekapYear}
+            setRekapYear={setRekapYear}
+            rekapKelas={rekapKelas}
+            setRekapKelas={setRekapKelas}
+            classList={classList}
+            includeSickAndPermitAsAbsent={includeSickAndPermitAsAbsent}
+            setIncludeSickAndPermitAsAbsent={setIncludeSickAndPermitAsAbsent}
+            monthlyRecap={monthlyRecap}
+            loadingRecap={loadingRecap}
+            searchRecap={searchRecap}
+            setSearchRecap={setSearchRecap}
+            rekapSortBy={rekapSortBy}
+            setRekapSortBy={setRekapSortBy}
+            sortedFilteredRecaps={sortedFilteredRecaps}
+            paginatedRecaps={paginatedRecaps}
+            rekapPage={rekapPage}
+            setRekapPage={setRekapPage}
+            totalRekapPages={totalRekapPages}
+            pageSize={PAGE_SIZE}
+            handleExportExcel={handleExportExcel}
+            onOpenStatusDetail={setStatusDetailModal}
           />
-
-          {/* STATS KARTU REKAP BULANAN */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            <div className="bg-emerald-50/60 border border-emerald-200/80 p-4 rounded-2xl">
-              <span className="text-[11px] font-bold text-emerald-800 uppercase">Hari KBM Efektif</span>
-              <p className="text-2xl font-black text-emerald-950 mt-1">
-                {monthlyRecap.totalActiveDays} <span className="text-xs font-bold text-emerald-700">Hari</span>
-              </p>
-              <p className="text-[10px] text-emerald-600 mt-0.5">Sabtu s.d. Kamis aktif</p>
-            </div>
-
-            <div className="bg-teal-50/60 border border-teal-200/80 p-4 rounded-2xl">
-              <span className="text-[11px] font-bold text-teal-800 uppercase">Total Jam Wajib KBM</span>
-              <p className="text-2xl font-black text-teal-950 mt-1">
-                {monthlyRecap.totalEffectiveHours} <span className="text-xs font-bold text-teal-700">Jam</span>
-              </p>
-              <p className="text-[10px] text-teal-600 mt-0.5">Jam efektif santri bulan ini</p>
-            </div>
-
-            <div className="bg-amber-50/60 border border-amber-200/80 p-4 rounded-2xl">
-              <span className="text-[11px] font-bold text-amber-800 uppercase">Hari Libur / Off</span>
-              <p className="text-2xl font-black text-amber-950 mt-1">
-                {monthlyRecap.holidaysCount} <span className="text-xs font-bold text-amber-700">Hari</span>
-              </p>
-              <p className="text-[10px] text-amber-600 mt-0.5">Jumat rutin &amp; libur agenda</p>
-            </div>
-
-            <div className="bg-gray-50 border border-gray-200 p-4 rounded-2xl">
-              <span className="text-[11px] font-bold text-gray-600 uppercase">Total Santri Direkap</span>
-              <p className="text-2xl font-black text-gray-900 mt-1">
-                {monthlyRecap.studentRecaps.length} <span className="text-xs font-bold text-gray-500">Siswa</span>
-              </p>
-              <p className="text-[10px] text-gray-500 mt-0.5">Kelas: {rekapKelas === 'all' ? 'Semua' : rekapKelas}</p>
-            </div>
-          </div>
-
-          {/* SEARCH & SORT BAR REKAP (ITEMS #17 & #20) */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5 flex-1">
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-2.5" />
-                <input 
-                  type="text"
-                  placeholder="Cari nama santri / NIS..."
-                  value={searchRecap}
-                  onChange={e => setSearchRecap(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-emerald-500 outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 bg-white px-3 py-2 rounded-xl border border-gray-200 text-xs">
-                <ArrowUpDown className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                <span className="font-bold text-slate-500">Urutkan:</span>
-                <select
-                  value={rekapSortBy}
-                  onChange={e => setRekapSortBy(e.target.value as any)}
-                  aria-label="Urutkan Rekap Bulanan"
-                  className="font-extrabold text-slate-800 bg-transparent outline-none cursor-pointer"
-                >
-                  <option value="kelas_nama">Kelas lalu Abjad</option>
-                  <option value="nama_asc">Nama (A – Z)</option>
-                  <option value="nama_desc">Nama (Z – A)</option>
-                  <option value="pct_desc">Persentase Tertinggi</option>
-                  <option value="pct_asc">Persentase Terendah</option>
-                </select>
-              </div>
-            </div>
-            <div className="text-[11px] text-gray-500 font-semibold">
-              Tip: Klik angka <strong>H / T / S / I / A</strong> untuk melihat rincian tanggal &amp; jam.
-            </div>
-          </div>
-
-          {/* TABEL REKAP BULANAN (5 STATUS KLIKABLE + PAGINASI 100 - ITEMS #15, #16, #19) */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-700 font-bold border-b border-gray-200">
-                    <th className="py-3.5 px-3 w-12 text-center">No</th>
-                    <th className="py-3.5 px-4 min-w-[200px]">Nama Santri</th>
-                    <th className="py-3.5 px-3">Kelas</th>
-                    <th className="py-3.5 px-2.5 text-center text-emerald-800" title="Hadir Tepat Waktu">H</th>
-                    <th className="py-3.5 px-2.5 text-center text-violet-800" title="Terlambat">T</th>
-                    <th className="py-3.5 px-2.5 text-center text-amber-800" title="Sakit">S</th>
-                    <th className="py-3.5 px-2.5 text-center text-sky-800" title="Izin">I</th>
-                    <th className="py-3.5 px-2.5 text-center text-rose-800" title="Alpha">A</th>
-                    <th className="py-3.5 px-4 text-center min-w-[140px]">Persentase Kehadiran</th>
-                    <th className="py-3.5 px-3 text-center">Evaluasi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {loadingRecap ? (
-                    <tr>
-                      <td colSpan={10} className="py-12 text-center text-gray-500">
-                        <div className="flex items-center justify-center gap-2">
-                          <RefreshCw className="w-4 h-4 animate-spin text-emerald-700" />
-                          <span>Menghitung rekap bulanan...</span>
-                        </div>
-                      </td>
-                    </tr>
-                  ) : paginatedRecaps.length === 0 ? (
-                    <tr>
-                      <td colSpan={10} className="py-12 text-center text-gray-400">
-                        Tidak ada data rekap untuk bulan terpilih.
-                      </td>
-                    </tr>
-                  ) : (
-                    paginatedRecaps.map((item, idx) => {
-                      const pct = item.persentase_kehadiran;
-                      const barColor = pct >= 85 ? 'bg-emerald-500' : pct >= 75 ? 'bg-amber-500' : 'bg-rose-500';
-                      const badgeColor = pct >= 85 ? 'bg-emerald-100 text-emerald-800' : pct >= 75 ? 'bg-amber-100 text-amber-800' : 'bg-rose-100 text-rose-800';
-                      const rowNum = (rekapPage - 1) * PAGE_SIZE + idx + 1;
-
-                      const openDetail = (st: KbmStatus) => {
-                        setStatusDetailModal({
-                          studentName: formatSantriName(item.nama_lengkap),
-                          kelas: item.kelas_utama,
-                          status: st,
-                          items: item.details_by_status?.[st] || []
-                        });
-                      };
-
-                      return (
-                        <tr key={item.santri_id} className="hover:bg-emerald-50/20 transition-colors">
-                          <td className="py-3 px-3 text-center text-gray-400 font-semibold">{rowNum}</td>
-                          <td className="py-3 px-4 font-bold text-gray-900">
-                            <span className="text-xs sm:text-sm font-extrabold text-gray-900 block">
-                              {formatSantriName(item.nama_lengkap)}
-                            </span>
-                            {item.nis && <span className="text-[10px] text-gray-400 font-semibold">NIS: {item.nis}</span>}
-                          </td>
-                          <td className="py-3 px-3 text-gray-700 font-bold">{item.kelas_utama}</td>
-                          <td className="py-2.5 px-2 text-center bg-emerald-50/30">
-                            <button
-                              type="button"
-                              onClick={() => openDetail('H')}
-                              title="Klik untuk melihat kapan saja Hadir Tepat Waktu (H)"
-                              className="px-2 py-1 rounded-lg font-black text-emerald-700 hover:bg-emerald-100 underline decoration-dotted cursor-pointer transition"
-                            >
-                              {item.hadir}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-2 text-center bg-violet-50/20">
-                            <button
-                              type="button"
-                              onClick={() => openDetail('T')}
-                              title="Klik untuk melihat kapan saja Terlambat (T)"
-                              className="px-2 py-1 rounded-lg font-black text-violet-700 hover:bg-violet-100 underline decoration-dotted cursor-pointer transition"
-                            >
-                              {item.terlambat || 0}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => openDetail('S')}
-                              title="Klik untuk melihat kapan saja Sakit (S)"
-                              className="px-2 py-1 rounded-lg font-black text-amber-700 hover:bg-amber-100 underline decoration-dotted cursor-pointer transition"
-                            >
-                              {item.sakit}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => openDetail('I')}
-                              title="Klik untuk melihat kapan saja Izin (I)"
-                              className="px-2 py-1 rounded-lg font-black text-sky-700 hover:bg-sky-100 underline decoration-dotted cursor-pointer transition"
-                            >
-                              {item.izin}
-                            </button>
-                          </td>
-                          <td className="py-2.5 px-2 text-center bg-rose-50/30">
-                            <button
-                              type="button"
-                              onClick={() => openDetail('A')}
-                              title="Klik untuk melihat kapan saja Alpha (A)"
-                              className="px-2 py-1 rounded-lg font-black text-rose-600 hover:bg-rose-100 underline decoration-dotted cursor-pointer transition"
-                            >
-                              {item.alpha}
-                            </button>
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="text-xs font-black text-gray-900">{pct}%</span>
-                              <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden">
-                                <div className={`${barColor} h-full rounded-full transition-all`} style={{ width: `${pct}%` }} />
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${badgeColor}`}>
-                              {item.status_evaluasi}
-                            </span>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Paginasi Rekap Bulanan 100/halaman */}
-            {sortedFilteredRecaps.length > 0 && (
-              <div className="bg-gray-50/80 px-4 py-3 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-600 font-semibold">
-                  Menampilkan {(rekapPage - 1) * PAGE_SIZE + 1}–{Math.min(rekapPage * PAGE_SIZE, sortedFilteredRecaps.length)} dari {sortedFilteredRecaps.length} santri (Hal {rekapPage}/{totalRekapPages})
-                </span>
-                {totalRekapPages > 1 && (
-                  <div className="flex items-center gap-1">
-                    <IconButton
-                      onClick={() => setRekapPage(p => Math.max(1, p - 1))}
-                      disabled={rekapPage <= 1}
-                      icon={<ChevronLeft className="w-3.5 h-3.5" />}
-                      label="Halaman Sebelumnya"
-                      variant="gray"
-                      size="sm"
-                    />
-                    <IconButton
-                      onClick={() => setRekapPage(p => Math.min(totalRekapPages, p + 1))}
-                      disabled={rekapPage >= totalRekapPages}
-                      icon={<ChevronRight className="w-3.5 h-3.5" />}
-                      label="Halaman Berikutnya"
-                      variant="gray"
-                      size="sm"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
+        </Suspense>
       )}
 
-      {/* ========================================== */}
-      {/* TAB 3: PEMBAGIAN KELAS SISWA (POIN D)      */}
-      {/* (Jam 1-4 vs Jam 5-7)                       */}
-      {/* ========================================== */}
+      {/* TAB 3: PEMBAGIAN KELAS SISWA (Jam 1-4 vs Jam 5-7, Lazy-Loaded) */}
       {activeTab === 'split' && (
-        <div className="space-y-5 animate-in fade-in duration-150">
-          
-          <div className="bg-gradient-to-r from-amber-50/80 via-amber-50/40 to-white p-5 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-amber-950 flex items-center gap-2">
-                <Layers className="w-4 h-4 text-amber-600" />
-                Atur Santri dengan Kelas Berbeda (Jam 1-4 vs Jam 5-7)
-              </h2>
-              <p className="text-xs text-amber-800/80 mt-1 max-w-2xl leading-relaxed">
-                Diperuntukkan bagi santri yang pada jam 1-4 mengikuti suatu kelas (misal Kelas 10), namun pada jam 5-7 mengikuti kelas lain (misal Takhasus / Kelas 12). Santri tanpa pengaturan ini otomatis masuk ke kelas defaultnya pada seluruh jam 1 s.d 7.
-              </p>
-            </div>
-
-            <IconButton 
-              onClick={() => {
-                setEditingSplit(null);
-                setSplitSantriId('');
-                setSplitKelas14('');
-                setSplitKelas57('');
-                setSplitSearchText('');
-                setIsSplitModalOpen(true);
-              }}
-              icon={<Plus className="w-4 h-4" />}
-              label="Tambah Santri Lintas Jam"
-              title="Atur pembagian jam kelas untuk santri baru"
-              variant="emerald"
-
-            />
-          </div>
-
-          {/* Search bar */}
-          <div className="w-full sm:w-72 relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
-            <input 
-              type="text" 
-              placeholder="Cari santri..." 
-              value={searchSplit}
-              onChange={e => setSearchSplit(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 border border-gray-200 rounded-xl text-xs sm:text-sm font-medium focus:ring-2 focus:ring-emerald-500 outline-none"
-            />
-          </div>
-
-          {/* TABEL LIST SISWA SPLIT */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-700 font-bold border-b border-gray-200">
-                    <th className="py-3.5 px-3 w-12 text-center">No</th>
-                    <th className="py-3.5 px-4 min-w-[200px]">Nama Santri</th>
-                    <th className="py-3.5 px-3">Kelas Asal</th>
-                    <th className="py-3.5 px-4 text-emerald-800 font-extrabold bg-emerald-50/50">
-                      Kelas Jam 1 - 4
-                    </th>
-                    <th className="py-3.5 px-4 text-amber-800 font-extrabold bg-amber-50/50">
-                      Kelas Jam 5 - 7
-                    </th>
-                    <th className="py-3.5 px-3 text-center w-24">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {Object.keys(studentSplits).length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-12 text-center text-gray-400">
-                        Belum ada santri dengan konfigurasi kelas berbeda (Jam 1-4 vs Jam 5-7).
-                      </td>
-                    </tr>
-                  ) : (
-                    Object.values(studentSplits)
-                      .filter(sp => sp.nama_santri.toLowerCase().includes(searchSplit.toLowerCase()))
-                      .map((split, idx) => (
-                        <tr key={split.santri_id} className="hover:bg-gray-50/50 transition-colors">
-                          <td className="py-3 px-3 text-center text-gray-400 font-semibold">{idx + 1}</td>
-                          <td className="py-3 px-4 font-bold text-gray-900">
-                            {formatSantriName(split.nama_santri)}
-                          </td>
-                          <td className="py-3 px-3 text-gray-600 font-bold">{split.kelas_default}</td>
-                          <td className="py-3 px-4 font-black text-emerald-800 bg-emerald-50/30">
-                            {split.kelas_jam_1_4}
-                          </td>
-                          <td className="py-3 px-4 font-black text-amber-800 bg-amber-50/30">
-                            {split.kelas_jam_5_7}
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <IconButton 
-                                onClick={() => handleOpenEditSplit(split)}
-                                icon={<Edit className="w-3.5 h-3.5" />}
-                                label="Edit"
-                                title="Edit konfigurasi jam kelas santri"
-                                variant="amber"
-                                size="sm"
-                                tooltip={true}
-                              />
-                              <IconButton 
-                                onClick={() => handleDeleteSplit(split.santri_id)}
-                                icon={<Trash2 className="w-3.5 h-3.5" />}
-                                label="Hapus"
-                                title="Hapus konfigurasi jam khusus (kembali ke kelas asal)"
-                                variant="rose"
-                                size="sm"
-                                tooltip={true}
-                              />
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Memuat jadwal lintas jam...</div>}>
+          <KbmSplitTab
+            studentSplits={studentSplits}
+            searchSplit={searchSplit}
+            setSearchSplit={setSearchSplit}
+            onAddSplit={() => {
+              setEditingSplit(null);
+              setSplitSantriId('');
+              setSplitKelas14('');
+              setSplitKelas57('');
+              setSplitSearchText('');
+              setIsSplitModalOpen(true);
+            }}
+            onEditSplit={handleOpenEditSplit}
+            onDeleteSplit={handleDeleteSplit}
+          />
+        </Suspense>
       )}
 
-      {/* ========================================== */}
-      {/* TAB 4: AGENDA & KALENDER LIBUR KBM (POIN E)*/}
-      {/* ========================================== */}
+      {/* TAB 4: AGENDA & KALENDER LIBUR KBM (Lazy-Loaded) */}
       {activeTab === 'agenda' && (
-        <div className="space-y-5 animate-in fade-in duration-150">
-          
-          <div className="bg-gradient-to-r from-emerald-50/80 via-teal-50/30 to-white p-5 rounded-2xl border border-emerald-100 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-sm sm:text-base font-extrabold text-emerald-950 flex items-center gap-2">
-                <CalendarX className="w-4 h-4 text-emerald-700" />
-                Agenda Hari Libur &amp; Jam Khusus KBM
-              </h2>
-              <p className="text-xs text-gray-600 mt-1 max-w-2xl leading-relaxed">
-                Antisipasi hari libur (nasional/pondok) atau KBM yang masuk sebagian jam saja (misal: jam 1-3 aktif karena ada rapat asatidz jam 4-7, bersih-bersih, dll). Jam yang libur otomatis dikecualikan dari jam wajib santri sehingga tidak merugikan persentase kehadiran.
-              </p>
-            </div>
-
-            <IconButton 
-              onClick={() => {
-                setAgendaFormDate(selectedDate);
-                setAgendaFormStatus('libur');
-                setAgendaFormHours([]);
-                setAgendaFormDesc('');
-                setIsAgendaModalOpen(true);
-              }}
-              icon={<Plus className="w-4 h-4" />}
-              label="Tambah Agenda / Libur"
-              title="Atur hari libur atau jam khusus"
-              variant="emerald"
-
-            />
-          </div>
-
-          {/* LIST AGENDA BULAN INI */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-            <div className="p-4 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
-              <span className="text-xs font-bold text-gray-700 uppercase">
-                Daftar Hari &amp; Status KBM Bulan {rekapMonth} / {rekapYear}
-              </span>
-              <span className="text-xs text-gray-500 font-semibold">
-                Sabtu s.d. Kamis Aktif • Jumat Libur Rutin
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-gray-50/50 text-gray-700 font-bold border-b border-gray-200">
-                    <th className="py-3 px-4">Tanggal &amp; Hari</th>
-                    <th className="py-3 px-4">Status KBM</th>
-                    <th className="py-3 px-4">Jam Pelajaran Aktif</th>
-                    <th className="py-3 px-4">Keterangan / Agenda</th>
-                    <th className="py-3 px-3 text-center w-24">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {Object.values(agendasMonthMap)
-                    .sort((a, b) => a.tgl.localeCompare(b.tgl))
-                    .map(ag => {
-                      const d = new Date(ag.tgl + 'T00:00:00');
-                      const dayName = getIndonesianDayName(d);
-                      const isFri = d.getDay() === 5;
-
-                      return (
-                        <tr key={ag.tgl} className={`hover:bg-gray-50/50 transition-colors ${isFri ? 'bg-rose-50/20' : ''}`}>
-                          <td className="py-3 px-4 font-bold text-gray-900">
-                            {dayName}, {ag.tgl}
-                            {isFri && <span className="ml-2 text-[10px] bg-rose-100 text-rose-800 px-1.5 py-0.2 rounded font-black">Jumat</span>}
-                          </td>
-                          <td className="py-3 px-4">
-                            {ag.status === 'libur' ? (
-                              <span className="bg-rose-100 text-rose-800 font-bold px-2 py-0.5 rounded-md text-[11px]">
-                                Libur (0 Jam)
-                              </span>
-                            ) : ag.status === 'khusus' ? (
-                              <span className="bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-md text-[11px]">
-                                Jam Khusus ({ag.jam_aktif?.length || 0} Jam)
-                              </span>
-                            ) : (
-                              <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-md text-[11px]">
-                                Normal (7 Jam Penuh)
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 font-bold text-gray-700">
-                            {ag.jam_aktif && ag.jam_aktif.length > 0 ? (
-                              <div className="flex gap-1">
-                                {ag.jam_aktif.map(j => (
-                                  <span key={j} className="w-5 h-5 bg-emerald-800 text-white rounded text-[10px] font-black flex items-center justify-center">
-                                    {j}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-gray-400 italic">Tidak ada jam aktif</span>
-                            )}
-                          </td>
-                          <td className="py-3 px-4 text-gray-600 font-medium">
-                            {ag.keterangan || '-'}
-                          </td>
-                          <td className="py-3 px-3 text-center">
-                            <IconButton 
-                              onClick={() => {
-                                setAgendaFormDate(ag.tgl);
-                                setAgendaFormStatus(ag.status);
-                                setAgendaFormHours(ag.jam_aktif || []);
-                                setAgendaFormDesc(ag.keterangan);
-                                setIsAgendaModalOpen(true);
-                              }}
-                              icon={<Edit className="w-3.5 h-3.5" />}
-                              label="Edit"
-                              title="Edit status jam / agenda hari ini"
-                              variant="gray"
-                              size="sm"
-                              tooltip={true}
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Memuat agenda &amp; kalender libur...</div>}>
+          <KbmAgendaTab
+            rekapMonth={rekapMonth}
+            rekapYear={rekapYear}
+            agendasMonthMap={agendasMonthMap}
+            onAddAgenda={() => {
+              setAgendaFormDate(selectedDate);
+              setAgendaFormStatus('libur');
+              setAgendaFormHours([]);
+              setAgendaFormDesc('');
+              setIsAgendaModalOpen(true);
+            }}
+            onEditAgenda={ag => {
+              setAgendaFormDate(ag.tgl);
+              setAgendaFormStatus(ag.status);
+              setAgendaFormHours(ag.jam_aktif || []);
+              setAgendaFormDesc(ag.keterangan);
+              setIsAgendaModalOpen(true);
+            }}
+          />
+        </Suspense>
       )}
 
-      {/* ========================================== */}
-      {/* MODAL 1: ATUR AGENDA HARI / JAM KHUSUS     */}
-      {/* ========================================== */}
+      {/* MODALS KBM (Lazy-Loaded) */}
       {isAgendaModalOpen && (
-        <div role="dialog" aria-modal="true" aria-label="Atur Status Jam KBM" className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div 
-            style={agendaModalStyle}
-            className="bg-white rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95"
-          >
-            <div 
-              {...agendaDragHandle}
-              className="flex items-center justify-between p-6 pb-4 border-b border-gray-100 cursor-move select-none shrink-0"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold">
-                  <Clock className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-gray-900">Atur Status Jam KBM</h3>
-                  <p className="text-[11px] text-gray-500">Antisipasi hari libur atau rapat guru</p>
-                </div>
-              </div>
-              <button type="button" onClick={() => setIsAgendaModalOpen(false)} title="Tutup" aria-label="Tutup modal status jam KBM" className="text-slate-500 hover:text-slate-800 p-2 rounded-xl hover:bg-slate-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveAgendaModal} className="p-6 pt-4 space-y-4 overflow-y-auto flex-1">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Tanggal</label>
-                <IndoDateInput
-                  required
-                  value={agendaFormDate}
-                  onChange={e => setAgendaFormDate(e.target.value)}
-                  className="w-full border border-gray-200 p-2.5 rounded-xl font-bold text-sm bg-gray-50 outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Status Hari KBM</label>
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAgendaFormStatus('normal');
-                      setAgendaFormHours([1, 2, 3, 4, 5, 6, 7]);
-                    }}
-                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
-                      agendaFormStatus === 'normal' 
-                        ? 'bg-emerald-800 text-white border-emerald-800 shadow-xs' 
-                        : 'bg-gray-50 text-gray-700 border-gray-200'
-                    }`}
-                  >
-                    Normal (7 Jam)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAgendaFormStatus('khusus');
-                      if (agendaFormHours.length === 0) setAgendaFormHours([1, 2, 3, 4]);
-                    }}
-                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
-                      agendaFormStatus === 'khusus' 
-                        ? 'bg-amber-500 text-white border-amber-500 shadow-xs' 
-                        : 'bg-gray-50 text-gray-700 border-gray-200'
-                    }`}
-                  >
-                    Jam Khusus
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAgendaFormStatus('libur');
-                      setAgendaFormHours([]);
-                    }}
-                    className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${
-                      agendaFormStatus === 'libur' 
-                        ? 'bg-rose-600 text-white border-rose-600 shadow-xs' 
-                        : 'bg-gray-50 text-gray-700 border-gray-200'
-                    }`}
-                  >
-                    Libur Penuh
-                  </button>
-                </div>
-              </div>
-
-              {agendaFormStatus === 'khusus' && (
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 uppercase mb-1.5">
-                    Pilih Jam yang Masuk / Aktif
-                  </label>
-                  <div className="flex gap-2">
-                    {KBM_HOURS.map(jam => {
-                      const isActive = agendaFormHours.includes(jam);
-                      return (
-                        <button
-                          key={jam}
-                          type="button"
-                          onClick={() => {
-                            if (isActive) {
-                              setAgendaFormHours(agendaFormHours.filter(j => j !== jam));
-                            } else {
-                              setAgendaFormHours([...agendaFormHours, jam].sort());
-                            }
-                          }}
-                          className={`flex-1 py-2 text-xs font-black rounded-xl border transition-all ${
-                            isActive 
-                              ? 'bg-emerald-800 text-white border-emerald-800' 
-                              : 'bg-gray-100 text-gray-400 border-gray-200'
-                          }`}
-                        >
-                          {jam}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-[10px] text-gray-400 mt-1">Klik nomor jam untuk mengaktifkan / menonaktifkan.</p>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                  Keterangan / Agenda
-                </label>
-                <input 
-                  type="text"
-                  placeholder="Misal: Rapat Asatidz jam 5-7, Libur Tasya'ur, dll."
-                  value={agendaFormDesc}
-                  onChange={e => setAgendaFormDesc(e.target.value)}
-                  className="w-full border border-gray-200 p-2.5 rounded-xl font-medium text-xs sm:text-sm bg-gray-50 outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                <IconButton 
-                  type="button"
-                  onClick={() => setIsAgendaModalOpen(false)}
-                  label="Batal"
-                  variant="gray"
-
-                />
-                <IconButton 
-                  type="submit"
-                  icon={<Check className="w-4 h-4" />}
-                  label="Simpan Pengaturan"
-                  variant="emerald"
-
-                />
-              </div>
-            </form>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <KbmAgendaModal
+            isOpen={isAgendaModalOpen}
+            onClose={() => setIsAgendaModalOpen(false)}
+            agendaFormDate={agendaFormDate}
+            setAgendaFormDate={setAgendaFormDate}
+            agendaFormStatus={agendaFormStatus}
+            setAgendaFormStatus={setAgendaFormStatus}
+            agendaFormHours={agendaFormHours}
+            setAgendaFormHours={setAgendaFormHours}
+            agendaFormDesc={agendaFormDesc}
+            setAgendaFormDesc={setAgendaFormDesc}
+            onSubmit={handleSaveAgendaModal}
+          />
+        </Suspense>
       )}
 
-      {/* ========================================== */}
-      {/* MODAL 2: ATUR KELAS KHUSUS (JAM 1-4 vs 5-7)*/}
-      {/* ========================================== */}
       {isSplitModalOpen && (
-        <div role="dialog" aria-modal="true" aria-label="Atur Santri Lintas Jam" className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div 
-            style={splitModalStyle}
-            className="bg-white rounded-3xl max-w-md w-full max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95"
-          >
-            <div 
-              {...splitDragHandle}
-              className="flex items-center justify-between p-6 pb-4 border-b border-gray-100 cursor-move select-none shrink-0"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
-                  <Layers className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-gray-900">
-                    {editingSplit ? 'Edit Pembagian Jam Siswa' : 'Atur Santri Lintas Jam'}
-                  </h3>
-                  <p className="text-[11px] text-gray-500">Kelas jam 1-4 berbeda dengan jam 5-7</p>
-                </div>
-              </div>
-              <button type="button" onClick={() => setIsSplitModalOpen(false)} title="Tutup" aria-label="Tutup modal santri lintas jam" className="text-slate-500 hover:text-slate-800 p-2 rounded-xl hover:bg-slate-100">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveSplitModal} className="p-6 pt-4 space-y-4 overflow-y-auto flex-1">
-              {/* Poin 4: Pilih Santri dengan Search Field & Auto-Suggest Langsung */}
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                  Pilih Santri (Status Aktif)
-                </label>
-                
-                {editingSplit ? (
-                  <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs font-bold text-emerald-950 flex items-center justify-between">
-                    <span>{formatSantriName(santriList.find(s => s.id === splitSantriId)?.nama_lengkap || '')}</span>
-                    <span className="text-[10px] bg-emerald-200/60 px-2 py-0.5 rounded text-emerald-800 font-bold">Terkunci</span>
-                  </div>
-                ) : (
-                  <div className="relative">
-                    <div className="relative">
-                      <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3 pointer-events-none" />
-                      <input 
-                        type="text"
-                        placeholder="Ketik nama atau kelas santri aktif..."
-                        value={splitSearchText}
-                        onChange={e => {
-                          setSplitSearchText(e.target.value);
-                          if (splitSantriId) setSplitSantriId('');
-                        }}
-                        className="w-full pl-9 pr-8 py-2.5 border border-gray-200 rounded-xl text-xs sm:text-sm font-semibold focus:ring-2 focus:ring-emerald-500 outline-none bg-gray-50/60 focus:bg-white transition-all"
-                      />
-                      {splitSearchText && (
-                        <button
-                          type="button"
-                          onClick={() => { setSplitSearchText(''); setSplitSantriId(''); }}
-                          className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-700 text-xs font-bold"
-                          title="Hapus pencarian"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Santri yang sudah dipilih */}
-                    {splitSantriId && (
-                      <div className="mt-2 p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between animate-in fade-in">
-                        <div className="flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <div>
-                            <p className="text-xs font-extrabold text-emerald-950">
-                              {formatSantriName(santriList.find(s => s.id === splitSantriId)?.nama_lengkap || '')}
-                            </p>
-                            <p className="text-[10px] text-emerald-700">
-                              Kelas asal: {santriList.find(s => s.id === splitSantriId)?.kelas || 'Tanpa Kelas'}
-                            </p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => { setSplitSantriId(''); setSplitSearchText(''); }}
-                          className="text-[11px] font-bold text-rose-600 hover:underline"
-                        >
-                          Ganti Santri
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Auto-suggest dropdown instan */}
-                    {!splitSantriId && splitSearchText.trim().length > 0 && (
-                      <div className="absolute top-full left-0 right-0 mt-1 max-h-56 overflow-y-auto bg-white border border-emerald-300 rounded-2xl shadow-xl z-30 divide-y divide-gray-100 animate-in fade-in">
-                        {searchedActiveSantri.length === 0 ? (
-                          <div className="p-4 text-xs text-gray-400 text-center font-bold">
-                            Tidak ada santri aktif dengan kata kunci "{splitSearchText}"
-                          </div>
-                        ) : (
-                          searchedActiveSantri.slice(0, 30).map(s => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => {
-                                setSplitSantriId(s.id);
-                                setSplitSearchText(formatSantriName(s.nama_lengkap));
-                                setSplitKelas14(s.kelas || '');
-                                setSplitKelas57(s.kelas || '');
-                              }}
-                              className="w-full text-left p-2.5 hover:bg-emerald-50/80 transition-colors flex items-center justify-between group"
-                            >
-                              <div className="min-w-0 pr-2">
-                                <span className="font-bold text-xs text-gray-900 group-hover:text-emerald-900 block truncate">
-                                  {formatSantriName(s.nama_lengkap)}
-                                </span>
-                                <span className="text-[10px] text-gray-500">
-                                  Kelas: <b className="text-gray-700">{s.kelas || '-'}</b> {s.nis ? `• NIS: ${s.nis}` : ''}
-                                </span>
-                              </div>
-                              <span className="shrink-0 text-[10px] font-extrabold text-emerald-700 bg-emerald-100/70 px-2.5 py-1 rounded-xl group-hover:bg-emerald-700 group-hover:text-white transition-all">
-                                Pilih
-                              </span>
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-emerald-800 uppercase mb-1">
-                    Kelas Jam 1 - 4
-                  </label>
-                  <input 
-                    type="text"
-                    required
-                    placeholder="Contoh: 10 IPA"
-                    value={splitKelas14}
-                    onChange={e => setSplitKelas14(e.target.value)}
-                    list="kbm-class-suggestions-split"
-                    className="w-full border border-emerald-300 p-2.5 rounded-xl font-bold text-xs sm:text-sm bg-emerald-50/30 outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500 shadow-xs"
-                  />
-                  <p className="text-[10px] text-gray-400 mt-0.5">Pagi / Sesi awal</p>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-amber-800 uppercase mb-1">
-                    Kelas Jam 5 - 7
-                  </label>
-                  <input 
-                    type="text"
-                    required
-                    placeholder="Contoh: 12 Takhasus"
-                    value={splitKelas57}
-                    onChange={e => setSplitKelas57(e.target.value)}
-                    list="kbm-class-suggestions-split"
-                    className="w-full border border-amber-300 p-2.5 rounded-xl font-bold text-xs sm:text-sm bg-amber-50/30 outline-none focus:bg-white focus:ring-2 focus:ring-amber-500 shadow-xs"
-                  />
-                  <p className="text-[10px] text-gray-400 mt-0.5">Siang / Sesi akhir</p>
-                </div>
-              </div>
-
-              <datalist id="kbm-class-suggestions-split">
-                {classList.map(k => (
-                  <option key={k} value={k} />
-                ))}
-              </datalist>
-
-              {/* Poin 4: Field catatan/alasan sudah dihilangkan */}
-
-              <div className="pt-3 border-t border-gray-100 flex items-center justify-end gap-2">
-                <IconButton 
-                  type="button"
-                  onClick={() => setIsSplitModalOpen(false)}
-                  label="Batal"
-                  variant="gray"
-
-                />
-                <IconButton 
-                  type="submit"
-                  icon={<Check className="w-4 h-4" />}
-                  label="Simpan Pengaturan"
-                  variant="emerald"
-
-                />
-              </div>
-            </form>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <KbmSplitModal
+            isOpen={isSplitModalOpen}
+            onClose={() => setIsSplitModalOpen(false)}
+            editingSplit={editingSplit}
+            santriList={santriList}
+            searchedActiveSantri={searchedActiveSantri}
+            splitSantriId={splitSantriId}
+            setSplitSantriId={setSplitSantriId}
+            splitSearchText={splitSearchText}
+            setSplitSearchText={setSplitSearchText}
+            splitKelas14={splitKelas14}
+            setSplitKelas14={setSplitKelas14}
+            splitKelas57={splitKelas57}
+            setSplitKelas57={setSplitKelas57}
+            classList={classList}
+            onSubmit={handleSaveSplitModal}
+          />
+        </Suspense>
       )}
 
-      {/* ========================================== */}
-      {/* MODAL 0: DETAIL DATA & KELAS SANTRI (POIN 3) */}
-      {/* ========================================== */}
       {selectedStudentForDetail && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div 
-            style={detailModalStyle}
-            className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-7 shadow-2xl border border-gray-200 animate-in fade-in zoom-in-95 max-h-[90vh] overflow-y-auto"
-          >
-            <div 
-              {...detailDragHandle}
-              className="flex items-center justify-between pb-4 border-b border-gray-100 cursor-move select-none"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-800 to-teal-600 text-white flex items-center justify-center font-black text-base shadow-md">
-                  {selectedStudentForDetail.nama_lengkap.charAt(0).toUpperCase()}
-                </div>
-                <div>
-                  <h3 className="text-base sm:text-lg font-black text-gray-900 leading-tight">
-                    {formatSantriName(selectedStudentForDetail.nama_lengkap)}
-                  </h3>
-                  <p className="text-xs text-gray-500 font-medium mt-0.5">
-                    Data Buku Induk Santri &amp; Pengaturan Kelas KBM
-                  </p>
-                </div>
-              </div>
-              <button 
-                type="button"
-                onClick={() => setSelectedStudentForDetail(null)} 
-                title="Tutup detail santri"
-                aria-label="Tutup detail santri"
-                className="text-slate-500 hover:text-slate-800 p-2 rounded-xl hover:bg-gray-100 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* DATA RINGKAS SANTRI */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 my-4">
-              <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">NIS</span>
-                <span className="text-xs font-black text-gray-800">{selectedStudentForDetail.nis || '-'}</span>
-              </div>
-              <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">NISN</span>
-                <span className="text-xs font-black text-gray-800">{selectedStudentForDetail.nisn || '-'}</span>
-              </div>
-              <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Kelas Induk</span>
-                <span className="text-xs font-black text-emerald-800">{selectedStudentForDetail.kelas || 'Belum diatur'}</span>
-              </div>
-              <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Asrama</span>
-                <span className="text-xs font-bold text-gray-700">{selectedStudentForDetail.asrama || '-'}</span>
-              </div>
-              <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Wali Santri</span>
-                <span className="text-xs font-bold text-gray-800 truncate block">{selectedStudentForDetail.nama_wali || '-'}</span>
-              </div>
-              <div className="bg-gray-50 p-3 rounded-2xl border border-gray-100">
-                <span className="text-[10px] font-bold text-gray-400 uppercase block">Status Santri</span>
-                <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800">
-                  {selectedStudentForDetail.status || 'Aktif'}
-                </span>
-              </div>
-              {((selectedStudentForDetail as any).no_hp || (selectedStudentForDetail as any).no_wa || selectedStudentForDetail.no_hp_wali || selectedStudentForDetail.no_hp_santri) && (
-                <div className="bg-emerald-50/60 p-3 rounded-2xl border border-emerald-100 col-span-2 sm:col-span-3 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-bold text-emerald-800 uppercase block">Kontak / WhatsApp Wali</span>
-                    <span className="text-xs font-black text-emerald-950 font-mono">
-                      {(selectedStudentForDetail as any).no_hp || (selectedStudentForDetail as any).no_wa || selectedStudentForDetail.no_hp_wali || selectedStudentForDetail.no_hp_santri}
-                    </span>
-                  </div>
-                  <a
-                    href={formatWhatsAppUrl(
-                      (selectedStudentForDetail as any).no_hp || (selectedStudentForDetail as any).no_wa || selectedStudentForDetail.no_hp_wali || selectedStudentForDetail.no_hp_santri || '',
-                      `Assalamu'alaikum, terkait santri ananda ${formatSantriName(selectedStudentForDetail.nama_lengkap)} di MTs-MA Daruttauhid.`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 text-white font-bold text-xs hover:bg-emerald-800 transition-colors shadow-xs"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    Hubungi WA
-                  </a>
-                </div>
-              )}
-            </div>
-
-            {/* FORM PENGATURAN KELAS KBM (LINTAS JAM) */}
-            <form onSubmit={handleSaveStudentDetailClass} className="space-y-4 pt-3 border-t border-gray-100">
-              <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-100">
-                <label className="flex items-start gap-3 cursor-pointer select-none">
-                  <input 
-                    type="checkbox"
-                    checked={detailIsSplit}
-                    onChange={e => setDetailIsSplit(e.target.checked)}
-                    className="w-4 h-4 text-emerald-800 rounded focus:ring-emerald-500 mt-0.5 cursor-pointer"
-                  />
-                  <div>
-                    <span className="text-xs font-black text-emerald-950 block">
-                      Ikuti Kelas Berbeda di Jam 1-4 dan Jam 5-7 (Lintas Jam)
-                    </span>
-                    <span className="text-[11px] text-emerald-800/80 leading-relaxed block mt-0.5">
-                      Centang jika santri ini pada jam 1-4 masuk kelas tertentu dan pada jam 5-7 berpindah ke kelas lain.
-                    </span>
-                  </div>
-                </label>
-
-                {detailIsSplit && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4 pt-3 border-t border-emerald-200/60 animate-in fade-in">
-                    <div>
-                      <label className="block text-xs font-bold text-emerald-900 uppercase mb-1">
-                        Kelas Jam 1 - 4
-                      </label>
-                      <input 
-                        type="text"
-                        required={detailIsSplit}
-                        placeholder="Contoh: 10 IPA"
-                        value={detailKelas14}
-                        onChange={e => setDetailKelas14(e.target.value)}
-                        list="kbm-class-suggestions-detail"
-                        className="w-full border border-emerald-300 p-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-emerald-500 shadow-xs"
-                      />
-                      <p className="text-[10px] text-gray-500 mt-0.5">Sesi pagi</p>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-amber-900 uppercase mb-1">
-                        Kelas Jam 5 - 7
-                      </label>
-                      <input 
-                        type="text"
-                        required={detailIsSplit}
-                        placeholder="Contoh: 12 Takhasus"
-                        value={detailKelas57}
-                        onChange={e => setDetailKelas57(e.target.value)}
-                        list="kbm-class-suggestions-detail"
-                        className="w-full border border-amber-300 p-2.5 rounded-xl font-bold text-xs sm:text-sm bg-white outline-none focus:ring-2 focus:ring-amber-500 shadow-xs"
-                      />
-                      <p className="text-[10px] text-gray-500 mt-0.5">Sesi siang / sore</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <datalist id="kbm-class-suggestions-detail">
-                {classList.map(k => (
-                  <option key={k} value={k} />
-                ))}
-              </datalist>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <IconButton 
-                  type="button"
-                  onClick={() => setSelectedStudentForDetail(null)}
-                  label="Batal"
-                  variant="gray"
-
-                />
-                <IconButton 
-                  type="submit"
-                  disabled={savingDetailSplit}
-                  icon={savingDetailSplit ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                  label={savingDetailSplit ? 'Menyimpan...' : 'Simpan Pengaturan Kelas'}
-                  variant="emerald"
-
-                />
-              </div>
-            </form>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <KbmStudentDetailModal
+            student={selectedStudentForDetail}
+            onClose={() => setSelectedStudentForDetail(null)}
+            detailIsSplit={detailIsSplit}
+            setDetailIsSplit={setDetailIsSplit}
+            detailKelas14={detailKelas14}
+            setDetailKelas14={setDetailKelas14}
+            detailKelas57={detailKelas57}
+            setDetailKelas57={setDetailKelas57}
+            savingDetailSplit={savingDetailSplit}
+            classList={classList}
+            onSubmit={handleSaveStudentDetailClass}
+          />
+        </Suspense>
       )}
 
-      {/* MODAL OPSI SCOPE SIMPAN: HANYA JAM DIINPUT VS 1 HARI PENUH (ITEM #24) */}
       {isSaveScopeModalOpen && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
-            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Save className="w-5 h-5 text-amber-300" />
-                <h3 className="text-sm font-extrabold">Pilih Cakupan Simpan Presensi</h3>
-              </div>
-              <IconButton
-                onClick={() => setIsSaveScopeModalOpen(false)}
-                icon={<X className="w-4 h-4" />}
-                label="Tutup"
-                variant="ghost"
-                size="sm"
-                className="text-white hover:bg-white/15 hover:text-white"
-              />
-            </div>
-            <div className="p-5 space-y-3 text-xs">
-              <p className="text-slate-600 leading-relaxed">
-                Tanggal <strong>{formatDateLongID(selectedDate, { withWeekday: true })}</strong> • Kelas <strong>{selectedKelas === 'all' ? 'Semua Kelas' : selectedKelas}</strong> ({displayedStudents.length} santri).
-              </p>
-              <button
-                type="button"
-                onClick={() => executeSaveAttendance('hours_only')}
-                className="w-full p-3.5 rounded-2xl border-2 border-sky-200 bg-sky-50/70 hover:bg-sky-100/80 text-left transition space-y-0.5"
-              >
-                <span className="font-extrabold text-sky-950 block text-xs sm:text-sm">
-                  1. Simpan Hanya Jam Pelajaran yang Diinput
-                </span>
-                <span className="text-[11px] text-sky-800 block">
-                  Jam target: <strong>Jam ke-{(modifiedHours.length > 0 ? modifiedHours : teacherHoursForSelectedClass.length > 0 ? teacherHoursForSelectedClass : (dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7])).join(', ')}</strong> (tidak menimpa jam guru lain).
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => executeSaveAttendance('full_day')}
-                className="w-full p-3.5 rounded-2xl border-2 border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/80 text-left transition space-y-0.5"
-              >
-                <span className="font-extrabold text-emerald-950 block text-xs sm:text-sm">
-                  2. Simpan Semua Jam Pelajaran (1 Hari Penuh)
-                </span>
-                <span className="text-[11px] text-emerald-800 block">
-                  Menyimpan seluruh jam aktif hari ini ({(dayAgenda?.jam_aktif || [1, 2, 3, 4, 5, 6, 7]).join(', ')}) sekaligus.
-                </span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <KbmSaveScopeModal
+            isOpen={isSaveScopeModalOpen}
+            onClose={() => setIsSaveScopeModalOpen(false)}
+            selectedDate={selectedDate}
+            selectedKelas={selectedKelas}
+            displayedStudentsCount={displayedStudents.length}
+            modifiedHours={modifiedHours}
+            teacherHoursForSelectedClass={teacherHoursForSelectedClass}
+            dayAgenda={dayAgenda}
+            onExecuteSave={executeSaveAttendance}
+          />
+        </Suspense>
       )}
 
-      {/* MODAL INFO PENGINPUT ABSENSI PER JAM (ITEM #26) */}
       {isInputterInfoOpen && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
-            <div className="px-5 py-4 bg-sky-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <UserCheck className="w-5 h-5 text-sky-300" />
-                <h3 className="text-sm font-extrabold">Info Penginput Presensi ({formatDateLongID(selectedDate)})</h3>
-              </div>
-              <IconButton
-                onClick={() => setIsInputterInfoOpen(false)}
-                icon={<X className="w-4 h-4" />}
-                label="Tutup"
-                variant="ghost"
-                size="sm"
-                className="text-white hover:bg-white/15 hover:text-white"
-              />
-            </div>
-            <div className="p-4 space-y-2 max-h-[65vh] overflow-y-auto text-xs">
-              {KBM_HOURS.map(jam => {
-                const info = todayInputtersByHour[jam];
-                const names = info ? Array.from(info.by) : [];
-                return (
-                  <div key={jam} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
-                    <div>
-                      <span className="font-extrabold text-slate-900">Jam Pelajaran ke-{jam}</span>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        {names.length > 0 ? `Diinput oleh: ${names.join(', ')}` : 'Belum ada data tersimpan'}
-                      </p>
-                    </div>
-                    <div className="text-right text-[10px] text-slate-500 font-semibold shrink-0">
-                      {info?.count ? `${info.count} santri` : '-'}
-                      {info?.lastAt && <div className="font-mono">{formatDateTimeShortID(info.lastAt)}</div>}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <KbmInputterInfoModal
+            isOpen={isInputterInfoOpen}
+            onClose={() => setIsInputterInfoOpen(false)}
+            selectedDate={selectedDate}
+            todayInputtersByHour={todayInputtersByHour}
+          />
+        </Suspense>
       )}
 
-      {/* MODAL RINCIAN TANGGAL & JAM STATUS H/T/S/I/A REKAP BULANAN (ITEM #19) */}
       {statusDetailModal && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden">
-            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sm font-extrabold truncate">
-                  Riwayat {STATUS_META[statusDetailModal.status].label} ({statusDetailModal.status})
-                </h3>
-                <p className="text-[11px] text-emerald-100 truncate">
-                  {statusDetailModal.studentName} • {statusDetailModal.kelas} • Total {statusDetailModal.items.length} jam pelajaran
-                </p>
-              </div>
-              <IconButton
-                onClick={() => setStatusDetailModal(null)}
-                icon={<X className="w-4 h-4" />}
-                label="Tutup Rincian Status"
-                variant="ghost"
-                size="sm"
-                className="text-white hover:bg-white/15 hover:text-white"
-              />
-            </div>
-            <div className="p-4 max-h-[60vh] overflow-y-auto">
-              {statusDetailModal.items.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
-                  Tidak ada catatan {STATUS_META[statusDetailModal.status].label} pada bulan ini.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden text-xs">
-                  {statusDetailModal.items.map((row, idx) => (
-                    <div key={`${row.tgl}_${row.jam_ke}_${idx}`} className="px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50">
-                      <div>
-                        <span className="font-extrabold text-slate-900 block">
-                          {formatDateLongID(row.tgl, { withWeekday: true })}
-                        </span>
-                        <span className="text-[11px] text-slate-500">
-                          Jam ke-{row.jam_ke}{row.kelas ? ` • ${row.kelas}` : ''}{row.recorded_by ? ` • Penginput: ${row.recorded_by}` : ''}
-                        </span>
-                      </div>
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black border ${STATUS_META[statusDetailModal.status].badge}`}>
-                        {statusDetailModal.status}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <KbmStatusDetailModal
+            modalData={statusDetailModal}
+            onClose={() => setStatusDetailModal(null)}
+          />
+        </Suspense>
       )}
 
-      {/* Modal OCR Foto Absensi KBM */}
-      <KbmOcrModal
-        isOpen={isOcrModalOpen}
-        onClose={() => setIsOcrModalOpen(false)}
-        selectedDate={selectedDate}
-        selectedKelas={selectedKelas}
-        studentsInView={displayedStudents}
-        allActiveStudents={activeSantriList}
-        studentSplits={studentSplits}
-        currentUser={currentUser}
-        onApplied={async (appliedDates, appliedCount) => {
-          const targetDate = appliedDates.includes(selectedDate) ? selectedDate : (appliedDates[0] || selectedDate);
-          if (targetDate !== selectedDate) {
-            setSelectedDate(targetDate);
-          } else {
-            const refreshed = await fetchDayAttendance(targetDate);
-            setAttendanceRecords(refreshed);
-            setIsSavedInDb(true);
-            setHasUnsavedChanges(false);
-          }
-          setSaveSuccessMsg(`OCR berhasil menerapkan ${appliedCount} data jam presensi (${appliedDates.join(', ')})!`);
-          setTimeout(() => setSaveSuccessMsg(null), 5000);
-        }}
-      />
+      {/* Modal OCR Foto Absensi KBM (Lazy-Loaded) */}
+      {isOcrModalOpen && (
+        <Suspense fallback={null}>
+          <KbmOcrModal
+            isOpen={isOcrModalOpen}
+            onClose={() => setIsOcrModalOpen(false)}
+            selectedDate={selectedDate}
+            selectedKelas={selectedKelas}
+            studentsInView={displayedStudents}
+            allActiveStudents={activeSantriList}
+            studentSplits={studentSplits}
+            currentUser={currentUser}
+            onApplied={async (appliedDates, appliedCount) => {
+              const targetDate = appliedDates.includes(selectedDate) ? selectedDate : (appliedDates[0] || selectedDate);
+              if (targetDate !== selectedDate) {
+                setSelectedDate(targetDate);
+              } else {
+                const refreshed = await fetchDayAttendance(targetDate);
+                setAttendanceRecords(refreshed);
+                setIsSavedInDb(true);
+                setHasUnsavedChanges(false);
+              }
+              setSaveSuccessMsg(`OCR berhasil menerapkan ${appliedCount} data jam presensi (${appliedDates.join(', ')})!`);
+              setTimeout(() => setSaveSuccessMsg(null), 5000);
+            }}
+          />
+        </Suspense>
+      )}
 
     </div>
   );

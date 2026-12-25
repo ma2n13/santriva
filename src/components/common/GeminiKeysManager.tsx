@@ -21,6 +21,7 @@ export default function GeminiKeysManager() {
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [testingId, setTestingId] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [nowTs, setNowTs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     setSyncing(true);
@@ -28,7 +29,12 @@ export default function GeminiKeysManager() {
       .then(loaded => {
         if (loaded.length > 0) setKeys(loaded);
       })
-      .finally(() => setSyncing(false));
+      .finally(() => {
+        setSyncing(false);
+        setNowTs(Date.now());
+      });
+    const timer = window.setInterval(() => setNowTs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
   }, []);
 
   const persist = async (next: GeminiApiKeyEntry[]) => {
@@ -71,6 +77,7 @@ export default function GeminiKeysManager() {
     resetGeminiKeyCooldown(id);
     const updated = getGeminiApiKeys();
     setKeys(updated);
+    setNowTs(Date.now());
     showToast('Status cooldown kuota berhasil direset.', 'success');
   };
 
@@ -95,10 +102,8 @@ export default function GeminiKeysManager() {
     return `${k.slice(0, 6)}••••••••${k.slice(-4)}`;
   };
 
-  const now = Date.now();
-
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-card p-4 sm:p-5 space-y-4">
+    <div className="ui-card p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
@@ -123,7 +128,7 @@ export default function GeminiKeysManager() {
           value={newLabel}
           onChange={e => setNewLabel(e.target.value)}
           placeholder="Label (cth: Akun Google #1)"
-          className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs font-semibold"
+          className="ui-input text-xs font-semibold"
         />
         <input
           type="password"
@@ -131,7 +136,7 @@ export default function GeminiKeysManager() {
           value={newKey}
           onChange={e => setNewKey(e.target.value)}
           placeholder="Tempel Gemini API Key (AIza...)"
-          className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs font-mono"
+          className="ui-input text-xs font-mono"
         />
         <IconButton
           type="submit"
@@ -150,7 +155,7 @@ export default function GeminiKeysManager() {
       ) : (
         <div className="space-y-2">
           {keys.map((entry, idx) => {
-            const isCooldown = Boolean(entry.quotaExhaustedUntil && entry.quotaExhaustedUntil > now);
+            const isCooldown = Boolean(entry.quotaExhaustedUntil && entry.quotaExhaustedUntil > nowTs);
             const isRevealed = Boolean(revealedIds[entry.id]);
             return (
               <div

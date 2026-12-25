@@ -1,5 +1,3 @@
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { supabase } from '../lib/supabase';
 import { formatSantriName } from '../utils/nameFormat';
 import { getPredikatRaport, scoreToArabicWords, DEFAULT_MAPEL_RAPORT } from '../data/initialRaportData';
@@ -7,6 +5,10 @@ import {
   fetchMasterGuru,
   fetchMasterMapel
 } from './jadwalPelajaranService';
+import {
+  syncTeacherUserLinksFromSupabase,
+  getTeacherLinkForUser
+} from './teacherAccountSyncService';
 import {
   getLocalRaportRecords,
   createRaportRecordForSantri,
@@ -111,7 +113,10 @@ export async function getTeacherProfileFromUser(userProfile: any): Promise<{
   isAdmin: boolean;
   allTeachers: MasterGuru[];
 }> {
-  const teachers = await fetchMasterGuru();
+  const [teachers, linksMap] = await Promise.all([
+    fetchMasterGuru(),
+    syncTeacherUserLinksFromSupabase()
+  ]);
   if (!userProfile) {
     return { teacher: null, isAdmin: true, allTeachers: teachers };
   }
@@ -119,11 +124,26 @@ export async function getTeacherProfileFromUser(userProfile: any): Promise<{
   const roleName = (userProfile.master_role?.nama_role || userProfile.usulan_role || '').toLowerCase();
   const isAdmin = roleName.includes('admin') || roleName.includes('super admin');
 
+  // 1. Prioritaskan tautan eksplisit User <-> Guru di Jadwal
+  const explicitLink = getTeacherLinkForUser(userProfile, linksMap);
+  if (explicitLink) {
+    const linkedTeacher = teachers.find(
+      t => t.kode.toUpperCase() === explicitLink.kode_guru.toUpperCase()
+    );
+    if (linkedTeacher) {
+      return {
+        teacher: linkedTeacher,
+        isAdmin,
+        allTeachers: teachers
+      };
+    }
+  }
+
   const userPhone = String(userProfile.phone || '').replace(/[^0-9]/g, '');
   const userNameNorm = normalizeName(userProfile.nama_lengkap || '');
 
   // Coba cari kecocokan guru berdasarkan No HP atau Nama
-  let matchedTeacher = teachers.find(t => {
+  const matchedTeacher = teachers.find(t => {
     if (userPhone && t.kontak_wa) {
       const teacherPhone = String(t.kontak_wa).replace(/[^0-9]/g, '');
       if (userPhone.endsWith(teacherPhone.slice(-8)) || teacherPhone.endsWith(userPhone.slice(-8))) {
@@ -161,7 +181,7 @@ export async function getTeacherAssignments(
   try {
     const raw = localStorage.getItem('santriva_jadwal_slots');
     if (raw) rawSlots = JSON.parse(raw);
-  } catch {}
+  } catch { /* ignore */ }
 
   const standardClasses = [...ALL_SANTRIVA_CLASSES];
   const assignments: TeacherMapelAssignment[] = [];
@@ -304,7 +324,7 @@ export async function fetchClassGrades({
           santriList = JSON.parse(stored);
           classSantriCache.set(kelas, santriList);
         }
-      } catch {}
+      } catch { /* ignore */ }
     }
   }
 
@@ -324,7 +344,7 @@ export async function fetchClassGrades({
         classSantriCache.set(kelas, santriList);
         try {
           sessionStorage.setItem(cacheKey, JSON.stringify(santriList));
-        } catch {}
+        } catch { /* ignore */ }
       }
     } catch (err) {
       console.warn('Gagal memuat santri untuk input nilai:', err);
@@ -375,7 +395,7 @@ export async function fetchClassGrades({
     const raportId = `raport_${s.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
     const raport = localRaports[raportId];
     let initialScore = 75; // Baseline awal standar
-    let initialCatatan = '';
+    const initialCatatan = '';
 
     if (raport?.nilai_items) {
       const foundInRaport = raport.nilai_items.find(
@@ -569,6 +589,10 @@ export async function downloadNilaiExcelTemplate({
   semester: 'Ganjil' | 'Genap';
   grades: NilaiSiswaItem[];
 }): Promise<void> {
+  const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+    import('exceljs'),
+    import('file-saver')
+  ]);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Santriva - Daruttauhid Jepara';
   workbook.created = new Date();
@@ -747,6 +771,7 @@ export async function parseNilaiExcelFile({
   existingGrades: NilaiSiswaItem[];
   bobot?: BobotNilaiConfig;
 }): Promise<NilaiUploadResult> {
+  const { default: ExcelJS } = await import('exceljs');
   const buffer = await file.arrayBuffer();
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer);

@@ -589,7 +589,7 @@ export async function calculateMonthlyRecap(
 
     persentase = Math.min(100, Math.max(0, persentase));
 
-    let status_evaluasi: KbmMonthlyStudentRecap['status_evaluasi'] = 'Sangat Baik';
+    let status_evaluasi: KbmMonthlyStudentRecap['status_evaluasi'];
     if (persentase >= 95) status_evaluasi = 'Sangat Baik';
     else if (persentase >= 85) status_evaluasi = 'Baik';
     else if (persentase >= 75) status_evaluasi = 'Cukup';

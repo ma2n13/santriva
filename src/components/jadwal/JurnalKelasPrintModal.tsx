@@ -37,14 +37,14 @@ export default function JurnalKelasPrintModal({ isOpen, onClose, slots, tahunAja
   };
 
   return (
-    <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-      <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
-        <div className="px-5 py-4 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
+    <div className="ui-overlay !z-[85]">
+      <div className="ui-modal max-w-md">
+        <div className="sticky top-0 z-20 px-4 py-3.5 bg-gradient-to-r from-emerald-900 to-emerald-800 text-white flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <BookOpen className="w-5 h-5 text-amber-300 shrink-0" />
-            <div>
-              <h3 className="text-sm font-extrabold">Cetak Jurnal Kelas (Kertas F4)</h3>
-              <p className="text-[11px] text-emerald-100">Sesuai jadwal pelajaran • 2 hari tiap halaman F4</p>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold truncate">Cetak Jurnal Kelas (Kertas F4)</h3>
+              <p className="text-[11px] text-emerald-100 truncate">Sesuai jadwal pelajaran • 2 hari tiap halaman F4</p>
             </div>
           </div>
           <IconButton
@@ -57,32 +57,32 @@ export default function JurnalKelasPrintModal({ isOpen, onClose, slots, tahunAja
           />
         </div>
 
-        <div className="p-5 space-y-4 text-xs">
+        <div className="ui-modal-body space-y-3.5 text-xs">
           {/* Pilih Kelas */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-extrabold text-slate-600 uppercase text-[11px] mb-1">
+              <label className="ui-label uppercase">
                 Kelas Target
               </label>
               <select
                 value={selectedClass}
                 onChange={e => setSelectedClass(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-800 outline-none focus:border-emerald-600"
+                className="ui-input font-bold"
               >
                 <option value="ALL">Semua Kelas ({KBM_CLASSES.length} Kelas)</option>
                 {KBM_CLASSES.map(k => (
-                  <option key={k} value={k}>Kelas {k}</option>
+                  <option key={k} value={k}>{/^kelas\s+/i.test(k) ? k : `Kelas ${k}`}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block font-extrabold text-slate-600 uppercase text-[11px] mb-1">
+              <label className="ui-label uppercase">
                 Semester
               </label>
               <select
                 value={semester}
                 onChange={e => setSemester(e.target.value as 'Ganjil' | 'Genap')}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-800 outline-none focus:border-emerald-600"
+                className="ui-input font-bold"
               >
                 <option value="Ganjil">Semester Ganjil</option>
                 <option value="Genap">Semester Genap</option>
@@ -92,7 +92,7 @@ export default function JurnalKelasPrintModal({ isOpen, onClose, slots, tahunAja
 
           {/* Mode Tanggal */}
           <div>
-            <label className="block font-extrabold text-slate-600 uppercase text-[11px] mb-1.5">
+            <label className="ui-label uppercase">
               Format Tanggal di Jurnal
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -128,27 +128,28 @@ export default function JurnalKelasPrintModal({ isOpen, onClose, slots, tahunAja
           </div>
 
           {/* Tanggal Mulai & Jumlah Minggu */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {modeTanggal === 'dated' && (
               <div>
-                <label className="block font-extrabold text-slate-600 uppercase text-[11px] mb-1 flex items-center gap-1">
+                <label className="ui-label uppercase flex items-center gap-1">
                   <Calendar className="w-3.5 h-3.5 text-emerald-700" /> Mulai Tanggal
                 </label>
                 <IndoDateInput
+                  showCalendarIcon
                   value={startDateIso}
                   onChange={e => setStartDateIso(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-800 outline-none focus:border-emerald-600"
+                  className="ui-input font-bold"
                 />
               </div>
             )}
-            <div className={modeTanggal === 'template' ? 'col-span-2' : ''}>
-              <label className="block font-extrabold text-slate-600 uppercase text-[11px] mb-1">
+            <div className={modeTanggal === 'template' ? 'sm:col-span-2' : ''}>
+              <label className="ui-label uppercase">
                 Jumlah Pekan (6 Hari/Pekan)
               </label>
               <select
                 value={jumlahMinggu}
                 onChange={e => setJumlahMinggu(Number(e.target.value))}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 font-bold text-slate-800 outline-none focus:border-emerald-600"
+                className="ui-input font-bold"
               >
                 <option value={1}>1 Pekan (6 Hari = 3 Hal F4 / Kelas)</option>
                 <option value={2}>2 Pekan (12 Hari = 6 Hal F4 / Kelas)</option>
@@ -159,11 +160,11 @@ export default function JurnalKelasPrintModal({ isOpen, onClose, slots, tahunAja
 
           {/* Ringkasan */}
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed">
-            <strong>Ringkasan Cetak:</strong> Ukuran kertas <strong>F4 / Folio (215 × 330 mm)</strong> Portrait, <strong>2 hari per halaman</strong> (Sabtu–Ahad, Senin–Selasa, Rabu–Kamis). Estimasi total: <strong>{totalPages} halaman F4</strong>.
+            <strong>Ringkasan Cetak:</strong> Ukuran kertas <strong>F4 / Folio (215 × 330 mm)</strong> Portrait, <strong>2 hari per halaman</strong> (Sabtu–Ahad, Senin–Selasa, Rabu–Kamis). Estimasi total: <strong className="tabular-nums">{totalPages} halaman F4</strong>.
           </div>
         </div>
 
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+        <div className="ui-modal-footer">
           <IconButton
             onClick={onClose}
             icon={<X className="w-4 h-4" />}

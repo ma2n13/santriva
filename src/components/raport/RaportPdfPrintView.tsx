@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { IconButton } from '../common/IconButton';
 import { supabase } from '../../lib/supabase';
 import type { RaportSemesterRecord } from '../../types/raport';
-import { MADRASAH_INFO, toArabicDigits, scoreToArabicWords } from '../../data/initialRaportData';
+import { MADRASAH_INFO, toArabicDigits, scoreToArabicWords, getPredikatRaport, formatRataRata } from '../../data/initialRaportData';
 import { formatSantriName } from '../../utils/nameFormat';
 import { formatDateLongID } from '../../utils/dateFormat';
 import {
@@ -286,6 +286,7 @@ function renderSingleRaportSheet(
                   const namaArab = getArabicSubjectName(item.nama_id, item.nama_ar);
                   const mapelKkm = getActiveKkm(item.nama_id, raport.tahun_ajaran, raport.semester);
                   const isBelowKkm = item.nilai_angka < mapelKkm;
+                  const livePred = getPredikatRaport(item.nilai_angka, mapelKkm);
                   return (
                     <tr key={item.mapel_id} className={idx % 2 === 0 ? 'bg-white' : 'bg-emerald-50/20'}>
                       <td className="py-1.5 px-2 text-center font-serif font-bold text-slate-700 border-r border-slate-300">
@@ -307,14 +308,17 @@ function renderSingleRaportSheet(
                         {toArabicDigits(item.nilai_angka)}
                       </td>
                       <td className="py-1.5 px-2 text-center border-r border-slate-300" dir="rtl">
-                        <span className={`inline-block font-serif font-bold text-[12px] px-2 py-0.5 rounded ${
-                          isBelowKkm ? 'bg-red-100 text-red-700 font-black' :
-                          item.nilai_angka >= 90 ? 'bg-emerald-100 text-emerald-900 font-black' :
-                          item.nilai_angka >= 80 ? 'bg-teal-50 text-teal-900 font-black' :
-                          item.nilai_angka >= 70 ? 'bg-blue-50 text-blue-900 font-bold' :
-                          'bg-amber-50 text-amber-900 font-bold'
-                        }`}>
-                          {item.predikat_ar}
+                        <span
+                          className={`inline-block font-serif font-bold text-[12px] px-2 py-0.5 rounded ${
+                            isBelowKkm ? 'bg-red-100 text-red-700 font-black' :
+                            item.nilai_angka >= 90 ? 'bg-emerald-100 text-emerald-900 font-black' :
+                            item.nilai_angka >= 80 ? 'bg-teal-50 text-teal-900 font-black' :
+                            item.nilai_angka >= 70 ? 'bg-blue-50 text-blue-900 font-bold' :
+                            'bg-amber-50 text-amber-900 font-bold'
+                          }`}
+                          style={isBelowKkm ? { color: '#b91c1c' } : undefined}
+                        >
+                          {livePred.ar}
                         </span>
                       </td>
                       <td className="py-1.5 px-2.5 text-right font-serif text-[12.5px] text-emerald-950" dir="rtl">
@@ -350,10 +354,25 @@ function renderSingleRaportSheet(
                     style={raport.rata_rata < defaultKkm ? { color: '#dc2626' } : undefined}
                     dir="rtl"
                   >
-                    {toArabicDigits(raport.rata_rata)}
+                    {toArabicDigits(formatRataRata(raport.rata_rata))}
                   </td>
-                  <td colSpan={2} className="py-2 px-3 text-emerald-900 font-serif font-bold text-right text-[13.5px]" dir="rtl">
-                    {raport.rata_rata >= 90 ? 'مُمْتَازٌ' : raport.rata_rata >= 80 ? 'جَيِّدٌ جِدًّا' : raport.rata_rata >= 70 ? 'جَيِّدٌ' : 'مَقْبُوْلٌ'}
+                  <td
+                    colSpan={2}
+                    className={`py-2 px-3 font-serif font-bold text-right text-[13.5px] ${
+                      raport.rata_rata < defaultKkm ? 'text-red-700' : 'text-emerald-900'
+                    }`}
+                    style={raport.rata_rata < defaultKkm ? { color: '#b91c1c' } : undefined}
+                    dir="rtl"
+                  >
+                    {raport.rata_rata < defaultKkm
+                      ? 'رَاسِبٌ'
+                      : raport.rata_rata >= 90
+                      ? 'مُمْتَازٌ'
+                      : raport.rata_rata >= 80
+                      ? 'جَيِّدٌ جِدًّا'
+                      : raport.rata_rata >= 70
+                      ? 'جَيِّدٌ'
+                      : 'مَقْبُوْلٌ'}
                   </td>
                 </tr>
 
@@ -573,13 +592,7 @@ function renderSingleRaportSheet(
                   <p className="font-serif font-bold text-slate-800 text-[14px]" dir="rtl">مُدِيْرُ المَعْهَدِ</p>
                   <p className="text-[11.5px] text-slate-600">Pengasuh Pondok Pesantren</p>
                 </div>
-                <div className="h-16 relative w-full flex items-center justify-center">
-                  <div className="w-16 h-16 opacity-20 pointer-events-none rounded-full border-2 border-dashed border-emerald-800 flex items-center justify-center">
-                    <span className="text-[7px] font-bold text-emerald-900 uppercase transform -rotate-12 text-center leading-tight">
-                      PP. Daruttauhid
-                    </span>
-                  </div>
-                </div>
+                <div className="h-16" />
                 <p className="w-full max-w-[210px] font-bold text-emerald-950 border-b border-slate-400 pb-1 text-[12.5px]">
                   {raport.kepala_madrasah_nama || MADRASAH_INFO.kepala_madrasah || 'KH. Mundziri Jauhari'}
                 </p>
@@ -600,7 +613,7 @@ function renderSingleRaportSheet(
                 {raport.wali_kelas_nama || 'Ustadz Ahmad Sirojudin Abbas, S.E., M.Pd.'}
               </p>
               <p className="text-[10.5px] text-slate-500 mt-0.5">
-                {raport.wali_kelas_nip ? `NIP: ${raport.wali_kelas_nip}` : '\u00A0'}
+                {'\u00A0'}
               </p>
             </div>
           </div>
@@ -919,24 +932,25 @@ export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: P
   }
 
   return (
-    <div className="min-h-screen bg-slate-100 py-5 px-2 sm:px-4 print:p-0 print:bg-white text-slate-900 font-sans">
+    <div className="min-h-screen bg-slate-100 py-4 px-2 sm:px-4 print:p-0 print:bg-white text-slate-900 font-sans">
       {/* FLOATING ACTION TOOLBAR (TIDAK IKUT TERCETAK) */}
-      <div className="max-w-5xl mx-auto mb-5 bg-white/95 backdrop-blur-md p-3.5 sm:p-4 rounded-2xl shadow-lg border border-emerald-100 flex flex-wrap items-center justify-between gap-3 print:hidden sticky top-3 z-40">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="max-w-5xl mx-auto mb-4 bg-white/95 backdrop-blur-md p-3 sm:p-3.5 rounded-2xl shadow-md border border-emerald-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 print:hidden sticky top-2.5 z-40">
+        <div className="flex items-center gap-2.5 min-w-0">
           <IconButton
-            icon={<ArrowLeft className="w-5 h-5" />}
+            icon={<ArrowLeft className="w-4 h-4" />}
             label="Kembali ke Daftar Raport"
             variant="gray"
+            size="md"
             onClick={onBack}
           />
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-extrabold text-emerald-950 flex items-center gap-2 truncate">
+            <h2 className="text-sm sm:text-base font-extrabold text-emerald-950 flex items-center gap-1.5 truncate font-display">
               <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span className="truncate">
-                {isBulk ? `Eksport PDF Massal (${list.length} Santri dalam 1 File)` : 'Pratinjau Cetak & Eksport PDF Raport'}
+              <span className="truncate tabular-nums">
+                {isBulk ? `Eksport PDF Massal (${list.length} Santri)` : 'Pratinjau Cetak & Eksport PDF'}
               </span>
             </h2>
-            <p className="text-xs text-slate-500 truncate">
+            <p className="text-[11px] sm:text-xs text-slate-500 truncate tabular-nums">
               {isBulk
                 ? `${firstRaport.kelas} • Semester ${firstRaport.semester} (${firstRaport.tahun_ajaran})`
                 : `${formatSantriName(firstRaport.nama_lengkap)} • ${firstRaport.kelas} • Semester ${firstRaport.semester}`}
@@ -944,41 +958,43 @@ export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: P
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs">
-            <span className="font-bold text-slate-600">Kertas:</span>
+        <div className="flex items-center justify-between sm:justify-end gap-2">
+          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1 text-xs min-w-0">
+            <span className="font-bold text-slate-600 hidden sm:inline">Kertas:</span>
             <select
               value={paperSize}
               onChange={(e) => setPaperSize(e.target.value as PaperSizeOption)}
               aria-label="Pilih ukuran kertas cetak PDF"
-              className="bg-white border border-emerald-300 rounded-lg px-2 py-1 font-extrabold text-emerald-950 outline-none cursor-pointer text-xs"
+              className="bg-white border border-emerald-300 rounded-lg px-2 py-1 font-extrabold text-emerald-950 outline-none cursor-pointer text-xs max-w-[175px] sm:max-w-none"
             >
               <option value="A4">A4 (210 × 297 mm)</option>
               <option value="F4">F4 / Folio (215 × 330 mm)</option>
             </select>
           </div>
 
-          {!isBulk && onEditAnalisa && (
-            <IconButton
-              icon={<Edit3 className="w-4 h-4" />}
-              label="Edit Analisa Edukatif & Saran Pembinaan"
-              variant="amber"
-              size="md"
-              onClick={() => onEditAnalisa(firstRaport)}
-            />
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {!isBulk && onEditAnalisa && (
+              <IconButton
+                icon={<Edit3 className="w-4 h-4" />}
+                label="Edit Analisa Edukatif & Saran Pembinaan"
+                variant="amber"
+                size="md"
+                onClick={() => onEditAnalisa(firstRaport)}
+              />
+            )}
 
-          <IconButton
-            icon={<Printer className="w-5 h-5" />}
-            label={
-              isBulk
-                ? `Eksport ${list.length} Raport ke 1 File PDF (${paperSize})`
-                : `Eksport / Cetak Raport PDF (${paperSize})`
-            }
-            variant="emerald"
-            size="lg"
-            onClick={handlePrintCleanPdf}
-          />
+            <IconButton
+              icon={<Printer className="w-4 h-4" />}
+              label={
+                isBulk
+                  ? `Eksport ${list.length} Raport ke 1 File PDF (${paperSize})`
+                  : `Eksport / Cetak Raport PDF (${paperSize})`
+              }
+              variant="emerald"
+              size="md"
+              onClick={handlePrintCleanPdf}
+            />
+          </div>
         </div>
       </div>
 

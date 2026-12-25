@@ -5,11 +5,8 @@ import {
   Tags,
   Search,
   RefreshCw,
-  Check,
   X,
   Plus,
-  Minus,
-  Replace,
   Undo2,
   CheckSquare,
   Square,
@@ -21,16 +18,12 @@ import {
   Eraser,
   ShieldAlert,
   Users,
-  ArrowLeftRight,
-  Tag,
-  Edit3,
   UserCheck,
   UserX,
-  SlidersHorizontal
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
 import { showToast } from './common/toastBus';
-import { formatSantriName, normalizeName, levenshtein } from '../utils/nameFormat';
+import { formatSantriName, normalizeName } from '../utils/nameFormat';
 import { parseTagToKelasAndAsrama } from '../services/santriSyncService';
 import {
   CUSTOM_CLASS_ORDER,
@@ -38,367 +31,28 @@ import {
   getStoredCustomLabels,
   saveStoredCustomLabels,
   sortLabels,
-  dispatchLabelsUpdated
+  dispatchLabelsUpdated,
 } from '../services/labelService';
+import {
+  formatSingleTag,
+  parseRawTagList,
+  normalizeKelasToTag,
+  getSantriActiveTags,
+  parseBulkInputLines,
+  matchSingleQuery,
+  type SantriRecord,
+  type BayarSantriRecord,
+  type BulkActionMode,
+  type ResultFilter,
+  type BulkMatchRow,
+  type UndoEntry,
+  type UndoBatch,
+} from '../utils/bulkTaggingHelpers';
+import { BulkTaggingSantriCard } from './tagging/BulkTaggingSantriCard';
+import { BulkTaggingTagPanel } from './tagging/BulkTaggingTagPanel';
 
 interface BulkTaggingPageProps {
   isSuperAdmin: boolean;
-}
-
-interface SantriRecord {
-  id: string;
-  kode_unik: string | null;
-  nama_lengkap: string;
-  nis: string | null;
-  nisn: string | null;
-  jenis_kelamin: string | null;
-  kelas: string | null;
-  asrama: string | null;
-  status: string | null;
-  no_hp_wali: string | null;
-  no_hp_santri: string | null;
-}
-
-interface BayarSantriRecord {
-  id: string;
-  name: string;
-  tag: string | null;
-  phone: string | null;
-  kode_unik: string | null;
-}
-
-type MatchKind = 'exact' | 'partial' | 'fuzzy' | 'unmatched';
-type BulkActionMode = 'add' | 'remove' | 'replace';
-type ResultFilter = 'all' | 'matched' | 'fuzzy' | 'unmatched';
-
-interface CandidateScore {
-  santri: SantriRecord;
-  score: number;
-  kind: Exclude<MatchKind, 'unmatched'>;
-}
-
-interface BulkMatchRow {
-  lineIndex: number;
-  query: string;
-  matchKind: MatchKind;
-  score: number;
-  santri: SantriRecord | null;
-  alternatives: CandidateScore[];
-  isManualOverride?: boolean;
-}
-
-interface UndoEntry {
-  santriId: string;
-  nama: string;
-  prevAsrama: string;
-  prevKelas: string | null;
-  prevBayarId: string | null;
-  prevBayarTag: string | null;
-}
-
-interface UndoBatch {
-  label: string;
-  timestamp: string;
-  entries: UndoEntry[];
-}
-
-// =========================================================================
-// UTILITAS NORMALISASI & PARSING TAG (SELARAS DENGAN MANAJEMEN LABEL)
-// =========================================================================
-
-function formatSingleTag(raw: string): string {
-  const s = raw.trim();
-  if (!s) return '';
-  if (s.toLowerCase().startsWith('kelas')) {
-    const rest = s.substring(5).trim();
-    if (!rest) return 'Kelas';
-    return 'Kelas ' + rest.toUpperCase();
-  }
-  const formatted = s.replace(/(?:^|[\s\-/()[\]])(['`’]?[a-z])/gi, match => match.toUpperCase());
-  return formatted.replace(/\(banat pusat\)/gi, '(Banat Pusat)');
-}
-
-function parseRawTagList(tagStr?: string | null): string[] {
-  if (!tagStr) return [];
-  const seen = new Set<string>();
-  const result: string[] = [];
-  tagStr.split(',').forEach(part => {
-    const formatted = formatSingleTag(part);
-    if (!formatted || formatted.toLowerCase() === 'tanpa label') return;
-    if (!isLabelActive(formatted)) return;
-    const key = formatted.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      result.push(formatted);
-    }
-  });
-  return result;
-}
-
-function normalizeKelasToTag(kelas?: string | null): string | null {
-  if (!kelas || !kelas.trim()) return null;
-  const trimmed = kelas.trim();
-  if (trimmed.toLowerCase().startsWith('kelas')) {
-    return formatSingleTag(trimmed);
-  }
-  if (/^\d+/.test(trimmed)) {
-    return formatSingleTag(`Kelas ${trimmed}`);
-  }
-  return formatSingleTag(trimmed);
-}
-
-/**
- * Mengambil seluruh tag aktif milik satu santri (gabungan kolom asrama + kelas yang terdeduplikasi).
- */
-function getSantriActiveTags(santri: SantriRecord): string[] {
-  const tags = parseRawTagList(santri.asrama);
-  const kelasTag = normalizeKelasToTag(santri.kelas);
-  if (kelasTag && isLabelActive(kelasTag)) {
-    const hasExact = tags.some(t => t.toLowerCase() === kelasTag.toLowerCase());
-    if (!hasExact) {
-      tags.push(kelasTag);
-    }
-  }
-  return sortLabels(tags);
-}
-
-// =========================================================================
-// UTILITAS PENCARIAN MASSAL CERDAS (EXACT + PARTIAL + PHONETIC FUZZY)
-// =========================================================================
-
-function parseBulkInputLines(rawText: string): string[] {
-  const seen = new Set<string>();
-  const lines: string[] = [];
-
-  rawText.split(/\r?\n/).forEach(line => {
-    // Hapus penomoran atau bullet di awal baris (misal: "1. ", "2) ", "- ", "• ")
-    const cleaned = line
-      .replace(/^\s*(?:(?:\d+[.)]\s*)|(?:[-*•–—]\s+))+/, '')
-      .replace(/\t+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-
-    if (!cleaned) return;
-    const key = cleaned.toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      lines.push(cleaned);
-    }
-  });
-
-  return lines;
-}
-
-/**
- * Kunci fonetik untuk mencocokkan variasi ejaan nama Indonesia/Arab:
- * cth: Achmad <-> Ahmad, Muhamad/Mohammad/Mochammad <-> Muhammad,
- * Perbiansah <-> Febriansyah, Danauarta <-> Danuarta, Syifa Uddin <-> Syifa'uddin.
- */
-function phoneticNormalize(str: string): string {
-  let s = normalizeName(str);
-  if (!s) return '';
-
-  // Standarisasi variasi nama depan sangat umum
-  const tokens = s.split(' ').map((tok, idx) => {
-    if (
-      tok === 'mohammad' ||
-      tok === 'mohamad' ||
-      tok === 'mochammad' ||
-      tok === 'mochamad' ||
-      tok === 'muhamad' ||
-      tok === 'muhammad' ||
-      tok === 'muh' ||
-      tok === 'moh' ||
-      tok === 'moch' ||
-      (idx === 0 && tok === 'm')
-    ) {
-      return 'muhammad';
-    }
-    if (tok === 'achmad' || tok === 'akhmad' || tok === 'ahmad' || (idx === 0 && tok === 'a')) {
-      return 'ahmad';
-    }
-    return tok;
-  });
-
-  s = tokens.join(' ');
-  s = s
-    .replace(/sy/g, 's')
-    .replace(/sh/g, 's')
-    .replace(/ts/g, 's')
-    .replace(/th/g, 't')
-    .replace(/dh/g, 'd')
-    .replace(/dz/g, 'z')
-    .replace(/kh/g, 'h')
-    .replace(/ch/g, 'h')
-    .replace(/gh/g, 'g')
-    .replace(/dj/g, 'j')
-    .replace(/tj/g, 'c')
-    .replace(/oe/g, 'u')
-    .replace(/[fv]/g, 'p')
-    .replace(/y/g, 'i')
-    .replace(/(.)\1+/g, '$1');
-
-  return s.trim();
-}
-
-function scoreSantriCandidate(query: string, santri: SantriRecord): CandidateScore | null {
-  const qRaw = query.trim().toLowerCase();
-  const qNorm = normalizeName(query);
-  if (!qNorm) return null;
-
-  const sNorm = normalizeName(santri.nama_lengkap);
-  if (!sNorm) return null;
-
-  // 1. Cocok persis pada nama, NIS, NISN, atau kode_unik
-  if (
-    sNorm === qNorm ||
-    (santri.nis && santri.nis.toLowerCase() === qRaw) ||
-    (santri.nisn && santri.nisn.toLowerCase() === qRaw) ||
-    (santri.kode_unik && santri.kode_unik.toLowerCase() === qRaw)
-  ) {
-    return { santri, score: 100, kind: 'exact' };
-  }
-
-  // 2. Cocok persis tanpa spasi (cth: "Syifa Uddin" == "Syifa'uddin")
-  const qCompact = qNorm.replace(/\s+/g, '');
-  const sCompact = sNorm.replace(/\s+/g, '');
-  if (qCompact === sCompact) {
-    return { santri, score: 98, kind: 'exact' };
-  }
-
-  // 3. Cocok fonetik persis (dengan atau tanpa spasi)
-  const qPhon = phoneticNormalize(query);
-  const sPhon = phoneticNormalize(santri.nama_lengkap);
-  const qPhonCompact = qPhon.replace(/\s+/g, '');
-  const sPhonCompact = sPhon.replace(/\s+/g, '');
-
-  if (qPhon === sPhon || qPhonCompact === sPhonCompact) {
-    return { santri, score: 96, kind: 'exact' };
-  }
-
-  // 4. Substring penuh
-  if (sNorm.includes(qNorm) || (qNorm.length >= 5 && qNorm.includes(sNorm))) {
-    const ratio = Math.min(qNorm.length, sNorm.length) / Math.max(qNorm.length, sNorm.length);
-    return { santri, score: Math.round(86 + ratio * 10), kind: 'partial' };
-  }
-  if (sPhonCompact.includes(qPhonCompact) && qPhonCompact.length >= 5) {
-    const ratio = qPhonCompact.length / Math.max(sPhonCompact.length, 1);
-    return { santri, score: Math.round(82 + ratio * 10), kind: 'partial' };
-  }
-
-  // 5. Penilaian per-kata (token) + kemiripan keseluruhan string fonetik
-  const qTokens = qPhon.split(' ').filter(Boolean);
-  const sTokens = sPhon.split(' ').filter(Boolean);
-
-  if (qTokens.length === 0 || sTokens.length === 0) return null;
-
-  let tokenScoreSum = 0;
-  let strongTokenMatches = 0;
-
-  for (const qt of qTokens) {
-    let bestTokSim = 0;
-    for (const st of sTokens) {
-      if (qt === st) {
-        bestTokSim = 1;
-        break;
-      }
-      if (qt.length >= 3 && st.length >= 3) {
-        if (st.startsWith(qt) || qt.startsWith(st)) {
-          bestTokSim = Math.max(bestTokSim, 0.85);
-        } else {
-          const dist = levenshtein(qt, st);
-          const maxLen = Math.max(qt.length, st.length);
-          const sim = 1 - dist / maxLen;
-          if (sim > bestTokSim) bestTokSim = sim;
-        }
-      }
-    }
-    if (bestTokSim >= 0.72) strongTokenMatches++;
-    tokenScoreSum += bestTokSim;
-  }
-
-  const avgTokenSim = tokenScoreSum / qTokens.length;
-  const compactDist = levenshtein(qPhonCompact, sPhonCompact);
-  const compactMax = Math.max(qPhonCompact.length, sPhonCompact.length, 1);
-  const compactSim = 1 - compactDist / compactMax;
-
-  // Penalti kecil jika jumlah kata sangat berbeda
-  const lengthRatio = Math.min(qTokens.length, sTokens.length) / Math.max(qTokens.length, sTokens.length);
-  const combined = Math.max(
-    compactSim * 100,
-    (avgTokenSim * 0.72 + compactSim * 0.18 + lengthRatio * 0.1) * 100
-  );
-
-  const finalScore = Math.round(combined);
-
-  // Syarat minimal agar kandidat layak dimunculkan (hindari false-positive hanya karena kata "Muhammad"/"Ahmad")
-  const genericWords = new Set(['muhamad', 'muhammad', 'ahmad', 'al', 'as', 'an', 'bin', 'binti', 'nur']);
-  const qNonGeneric = qTokens.filter(t => !genericWords.has(t));
-  let matchedNonGeneric = 0;
-  for (const qt of qNonGeneric) {
-    const ok = sTokens.some(st => {
-      if (qt === st) return true;
-      const dist = levenshtein(qt, st);
-      return 1 - dist / Math.max(qt.length, st.length) >= 0.65;
-    });
-    if (ok) matchedNonGeneric++;
-  }
-
-  if (qNonGeneric.length > 0 && matchedNonGeneric === 0 && compactSim < 0.75) {
-    return null;
-  }
-
-  if (finalScore >= 72 && (strongTokenMatches >= Math.min(2, qTokens.length) || compactSim >= 0.75)) {
-    return {
-      santri,
-      score: Math.min(94, finalScore),
-      kind: finalScore >= 86 ? 'partial' : 'fuzzy'
-    };
-  }
-
-  if (finalScore >= 58 && matchedNonGeneric >= 1) {
-    return {
-      santri,
-      score: finalScore,
-      kind: 'fuzzy'
-    };
-  }
-
-  return null;
-}
-
-function matchSingleQuery(query: string, allSantri: SantriRecord[], lineIndex: number): BulkMatchRow {
-  const scored: CandidateScore[] = [];
-
-  for (const s of allSantri) {
-    const res = scoreSantriCandidate(query, s);
-    if (res) scored.push(res);
-  }
-
-  scored.sort((a, b) => b.score - a.score);
-  const top = scored.slice(0, 5);
-  const best = top[0];
-
-  // Terima otomatis jika skor >= 68
-  if (best && best.score >= 68) {
-    return {
-      lineIndex,
-      query,
-      matchKind: best.kind,
-      score: best.score,
-      santri: best.santri,
-      alternatives: top
-    };
-  }
-
-  return {
-    lineIndex,
-    query,
-    matchKind: 'unmatched',
-    score: best ? best.score : 0,
-    santri: null,
-    alternatives: top
-  };
 }
 
 // =========================================================================
@@ -783,10 +437,10 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
       );
       setSelectedSantriIds(ids);
     } else {
-      const ids = browseSantriList.slice(0, 300).map(s => s.id);
+      const ids = browseSantriList.slice(0, 120).map(s => s.id);
       setSelectedSantriIds(ids);
-      if (browseSantriList.length > 300) {
-        showToast('Memilih 300 santri pertama yang tampil agar tetap ringan.', 'info');
+      if (browseSantriList.length > 120) {
+        showToast('Memilih 120 santri pertama yang sedang tampil di daftar.', 'info');
       }
     }
   };
@@ -1208,314 +862,32 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
     opts?: {
       rowMeta?: BulkMatchRow;
     }
-  ) => {
-    const isChecked = selectedSantriIds.includes(santri.id);
-    const currentTags = getSantriActiveTags(santri);
-    const isEditing = editingSantriId === santri.id;
-    const isSavingThis = savingIndividualId === santri.id;
-    const meta = opts?.rowMeta;
-
-    const filteredDraftTags = individualTagSearch.trim()
-      ? availableTags.filter(t => t.toLowerCase().includes(individualTagSearch.trim().toLowerCase()))
-      : availableTags;
-
-    return (
-      <div
-        key={meta ? `row-${meta.lineIndex}-${santri.id}` : santri.id}
-        className={`rounded-2xl border transition-all p-3 sm:p-3.5 ${
-          isChecked
-            ? 'bg-emerald-50/60 border-emerald-300 shadow-xs'
-            : 'bg-white border-slate-200/90 hover:border-emerald-200'
-        }`}
-      >
-        <div className="flex items-start gap-3">
-          {/* Checkbox Seleksi Massal */}
-          <label className="pt-0.5 shrink-0 cursor-pointer flex items-center" title={`Pilih ${santri.nama_lengkap} untuk tagging massal`}>
-            <input
-              type="checkbox"
-              checked={isChecked}
-              onChange={() => handleToggleSelectSantri(santri.id)}
-              className="w-4 h-4 rounded border-slate-300 cursor-pointer"
-              aria-label={`Pilih ${santri.nama_lengkap}`}
-            />
-          </label>
-
-          {/* Info Santri & Tag Terpasang */}
-          <div className="min-w-0 flex-1 space-y-2">
-            {/* Baris Meta Pencarian Massal (jika dari pencarian massal) */}
-            {meta && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="font-mono font-bold text-slate-400">#{meta.lineIndex + 1}</span>
-                <span className="text-slate-500">
-                  Dicari: <strong className="text-slate-700">{meta.query}</strong>
-                </span>
-                {meta.isManualOverride ? (
-                  <span className="ui-badge ui-badge-sky">Dipilih Manual</span>
-                ) : meta.matchKind === 'exact' ? (
-                  <span className="ui-badge ui-badge-emerald">Cocok Persis</span>
-                ) : meta.matchKind === 'partial' ? (
-                  <span className="ui-badge ui-badge-sky">Cocok Sebagian ({meta.score}%)</span>
-                ) : (
-                  <span className="ui-badge ui-badge-amber">Mirip {meta.score}%</span>
-                )}
-              </div>
-            )}
-
-            {/* Identitas Santri */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h4 className="text-sm font-extrabold text-slate-900 leading-snug">
-                    {santri.nama_lengkap}
-                  </h4>
-                  {santri.jenis_kelamin && (
-                    <span
-                      className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-md border ${
-                        santri.jenis_kelamin === 'Perempuan'
-                          ? 'bg-pink-50 text-pink-700 border-pink-200'
-                          : 'bg-sky-50 text-sky-700 border-sky-200'
-                      }`}
-                    >
-                      {santri.jenis_kelamin === 'Perempuan' ? 'P' : 'L'}
-                    </span>
-                  )}
-                  {santri.status && santri.status !== 'Aktif' && (
-                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 border border-slate-200">
-                      {santri.status}
-                    </span>
-                  )}
-                </div>
-                <p className="text-[11px] text-slate-500 font-medium mt-0.5">
-                  {santri.nis ? `NIS: ${santri.nis}` : santri.kode_unik ? `Kode: ${santri.kode_unik}` : 'Santri Buku Induk'}
-                  {santri.kelas ? ` · Kelas: ${santri.kelas}` : ''}
-                </p>
-              </div>
-
-              {/* Aksi Individual & Tukar Kandidat (Pure Icon-Only) */}
-              <div className="flex items-center gap-1.5 shrink-0">
-                {meta && (
-                  <IconButton
-                    type="button"
-                    onClick={() => {
-                      setResolvingLineIndex(resolvingLineIndex === meta.lineIndex ? null : meta.lineIndex);
-                      setManualPickQuery('');
-                    }}
-                    icon={<ArrowLeftRight className="w-3.5 h-3.5" />}
-                    label="Ganti / Pilih Kandidat Santri Lain untuk Baris Ini"
-                    variant={resolvingLineIndex === meta.lineIndex ? 'amber' : 'gray'}
-                    size="sm"
-                  />
-                )}
-                <IconButton
-                  type="button"
-                  onClick={() => handleOpenIndividualEditor(santri)}
-                  disabled={isSavingThis}
-                  icon={
-                    isSavingThis ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : isEditing ? (
-                      <X className="w-3.5 h-3.5" />
-                    ) : (
-                      <Edit3 className="w-3.5 h-3.5" />
-                    )
-                  }
-                  label={isEditing ? 'Tutup Editor Tag Individual' : `Edit Tag ${santri.nama_lengkap} Secara Individual`}
-                  variant={isEditing ? 'dark' : 'emerald'}
-                  size="sm"
-                />
-              </div>
-            </div>
-
-            {/* Daftar Tag Saat Ini (Bisa langsung dicopot 1-klik) */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {currentTags.length === 0 ? (
-                <span className="text-[11px] italic text-slate-400 bg-slate-50 border border-dashed border-slate-200 px-2.5 py-0.5 rounded-lg">
-                  Belum memiliki tag
-                </span>
-              ) : (
-                currentTags.map(tag => {
-                  const isClassTag = /\d+/.test(tag);
-                  return (
-                    <span
-                      key={tag}
-                      className={`inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-lg text-[11px] font-bold border ${
-                        isClassTag
-                          ? 'bg-emerald-800 text-white border-emerald-900'
-                          : 'bg-teal-50 text-teal-900 border-teal-200'
-                      }`}
-                    >
-                      <span>{tag}</span>
-                      <button
-                        type="button"
-                        disabled={isSavingThis}
-                        onClick={() => handleQuickRemoveTagFromSantri(santri, tag)}
-                        title={`Copot tag "${tag}" dari ${santri.nama_lengkap}`}
-                        aria-label={`Copot tag ${tag} dari ${santri.nama_lengkap}`}
-                        className={`p-0.5 rounded-md transition-colors ${
-                          isClassTag
-                            ? 'text-emerald-200 hover:bg-white/15 hover:text-white'
-                            : 'text-teal-600 hover:bg-teal-200/70 hover:text-teal-950'
-                        }`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Panel Tukar Kandidat (Jika dibuka pada baris hasil pencarian) */}
-            {meta && resolvingLineIndex === meta.lineIndex && (
-              <div className="mt-2 p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5 animate-in fade-in duration-150">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] font-extrabold text-amber-950 uppercase tracking-wide">
-                    Ganti Santri untuk "{meta.query}"
-                  </p>
-                  <IconButton
-                    type="button"
-                    onClick={() => setResolvingLineIndex(null)}
-                    icon={<X className="w-3.5 h-3.5" />}
-                    label="Tutup Pilihan Kandidat"
-                    variant="ghost"
-                    size="sm"
-                  />
-                </div>
-
-                {meta.alternatives.length > 1 && (
-                  <div className="space-y-1">
-                    <p className="text-[11px] font-bold text-amber-800">Kandidat Mirip:</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {meta.alternatives.map(alt => (
-                        <label
-                          key={alt.santri.id}
-                          onClick={() => handleAssignSantriToRow(meta.lineIndex, alt.santri)}
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
-                            alt.santri.id === santri.id
-                              ? 'bg-amber-500 text-amber-950 border-amber-600'
-                              : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'
-                          }`}
-                        >
-                          <span>{alt.santri.nama_lengkap}</span>
-                          <span className="text-[10px] opacity-75">
-                            ({alt.santri.kelas || 'Tanpa Kelas'} · {alt.score}%)
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={manualPickQuery}
-                      onChange={e => setManualPickQuery(e.target.value)}
-                      placeholder="Atau ketik nama/NIS santri dari seluruh database..."
-                      className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-amber-300 rounded-xl outline-none focus:border-emerald-500 font-medium"
-                    />
-                  </div>
-                  {manualPickQuery.trim() && (
-                    <div className="max-h-36 overflow-y-auto divide-y divide-amber-100 bg-white rounded-xl border border-amber-200">
-                      {manualPickCandidates.length === 0 ? (
-                        <p className="p-2.5 text-xs text-slate-400 text-center">Tidak ada santri yang cocok.</p>
-                      ) : (
-                        manualPickCandidates.map(cand => (
-                          <div
-                            key={cand.id}
-                            onClick={() => handleAssignSantriToRow(meta.lineIndex, cand)}
-                            className="px-3 py-1.5 hover:bg-emerald-50 cursor-pointer flex items-center justify-between gap-2 text-xs"
-                          >
-                            <span className="font-bold text-slate-800 truncate">{cand.nama_lengkap}</span>
-                            <span className="text-[11px] text-slate-500 shrink-0">
-                              {cand.kelas || 'Tanpa Kelas'}
-                            </span>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Panel Inline Tagging Individual */}
-            {isEditing && (
-              <div className="mt-2 p-3 rounded-xl bg-slate-50 border border-emerald-200 space-y-2.5 animate-in fade-in duration-150">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
-                    <Tag className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Atur Tag Individual: {santri.nama_lengkap}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <IconButton
-                      type="button"
-                      onClick={() => setEditingSantriId(null)}
-                      icon={<X className="w-3.5 h-3.5" />}
-                      label="Batal Edit Tag Individual"
-                      variant="gray"
-                      size="sm"
-                    />
-                    <IconButton
-                      type="button"
-                      disabled={isSavingThis}
-                      onClick={() => handleSaveIndividualTags(santri)}
-                      icon={isSavingThis ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                      label="Simpan Perubahan Tag Santri Ini"
-                      variant="emerald"
-                      size="sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={individualTagSearch}
-                    onChange={e => setIndividualTagSearch(e.target.value)}
-                    placeholder="Filter tag manajemen label..."
-                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-xl outline-none focus:border-emerald-500 font-medium"
-                  />
-                </div>
-
-                <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto p-1 scrollbar-thin">
-                  {filteredDraftTags.map(tag => {
-                    const active = individualTagsDraft.some(t => t.toLowerCase() === tag.toLowerCase());
-                    return (
-                      <label
-                        key={tag}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-bold border cursor-pointer select-none transition-all ${
-                          active
-                            ? 'bg-emerald-800 text-white border-emerald-900 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="sr-only"
-                          checked={active}
-                          onChange={() => handleToggleIndividualDraftTag(tag)}
-                        />
-                        {active ? (
-                          <Check className="w-3 h-3 text-emerald-300 shrink-0" />
-                        ) : (
-                          <Plus className="w-3 h-3 text-slate-400 shrink-0" />
-                        )}
-                        <span>{tag}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
+  ) => (
+    <BulkTaggingSantriCard
+      key={opts?.rowMeta ? `row-${opts.rowMeta.lineIndex}-${santri.id}` : santri.id}
+      santri={santri}
+      rowMeta={opts?.rowMeta}
+      isChecked={selectedSantriIds.includes(santri.id)}
+      onToggleSelect={handleToggleSelectSantri}
+      availableTags={availableTags}
+      isEditing={editingSantriId === santri.id}
+      isSavingThis={savingIndividualId === santri.id}
+      onOpenIndividualEditor={handleOpenIndividualEditor}
+      onCloseIndividualEditor={() => setEditingSantriId(null)}
+      individualTagSearch={individualTagSearch}
+      setIndividualTagSearch={setIndividualTagSearch}
+      individualTagsDraft={individualTagsDraft}
+      onToggleIndividualDraftTag={handleToggleIndividualDraftTag}
+      onSaveIndividualTags={handleSaveIndividualTags}
+      onQuickRemoveTag={handleQuickRemoveTagFromSantri}
+      resolvingLineIndex={resolvingLineIndex}
+      setResolvingLineIndex={setResolvingLineIndex}
+      manualPickQuery={manualPickQuery}
+      setManualPickQuery={setManualPickQuery}
+      manualPickCandidates={manualPickCandidates}
+      onAssignSantriToRow={handleAssignSantriToRow}
+    />
+  );
 
   return (
     <div className="ui-page pb-4">
@@ -1993,348 +1365,31 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
           )}
         </div>
 
-        {/* =============================================================== */}
-        {/* KOLOM KANAN (5 KOLOM): SEMUA TAG MANAJEMEN LABEL & AKSI MASSAL   */}
-        {/* =============================================================== */}
-        <div className="lg:col-span-5 lg:sticky lg:top-4 space-y-4">
-          <div className="ui-card p-4 space-y-4">
-            {/* Header Panel Tag */}
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <div>
-                <h2 className="text-sm font-extrabold text-emerald-950 flex items-center gap-1.5">
-                  <Tags className="w-4 h-4 text-emerald-700" />
-                  Semua Tag Manajemen Label ({availableTags.length})
-                </h2>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Klik satu atau beberapa tag untuk diterapkan secara massal ke santri tercentang.
-                </p>
-              </div>
-
-              {selectedBulkTags.length > 0 && (
-                <IconButton
-                  type="button"
-                  onClick={() => setSelectedBulkTags([])}
-                  icon={<X className="w-3.5 h-3.5" />}
-                  label="Kosongkan Tag Terpilih"
-                  badge={selectedBulkTags.length}
-                  badgeColor="bg-emerald-700"
-                  variant="gray"
-                  size="sm"
-                />
-              )}
-            </div>
-
-            {/* Pencarian Tag */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={tagSearch}
-                onChange={e => setTagSearch(e.target.value)}
-                placeholder="Cari tag di Manajemen Label..."
-                className="ui-input pl-9 pr-8 py-2 text-xs"
-              />
-              {tagSearch && (
-                <button
-                  type="button"
-                  onClick={() => setTagSearch('')}
-                  title="Hapus kata kunci tag"
-                  aria-label="Hapus kata kunci tag"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Daftar Semua Tag (Terkelompok: Kelas & Asrama/Lainnya) */}
-            {loading ? (
-              <div className="py-8 flex items-center justify-center gap-2 text-xs font-bold text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                Memuat daftar tag...
-              </div>
-            ) : (
-              <div className="space-y-3.5 max-h-[38vh] overflow-y-auto pr-1 scrollbar-thin">
-                {/* Grup 1: Tag Kelas / Tingkat */}
-                {classTags.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-emerald-900">
-                      Tag Kelas &amp; Tingkat ({classTags.length})
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {classTags.map(tag => {
-                        const isSelected = selectedBulkTags.includes(tag);
-                        const totalCount = tagCounts.get(tag) || 0;
-                        const coveredCount = selectedTagCoverage.get(tag) || 0;
-                        return (
-                          <label
-                            key={tag}
-                            title={`${tag} · Total ${totalCount} santri${
-                              selectedSantriIds.length > 0
-                                ? ` (${coveredCount}/${selectedSantriIds.length} santri terpilih sudah memiliki tag ini)`
-                                : ''
-                            }`}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer select-none transition-all ${
-                              isSelected
-                                ? 'bg-emerald-800 text-white border-emerald-900 shadow-xs ring-2 ring-emerald-500/25'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              className="sr-only"
-                              checked={isSelected}
-                              onChange={() => handleToggleBulkTag(tag)}
-                            />
-                            {isSelected ? (
-                              <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                            ) : (
-                              <Tag className="w-3 h-3 text-emerald-600/70 shrink-0" />
-                            )}
-                            <span>{tag}</span>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded-md font-extrabold ${
-                                isSelected ? 'bg-white/15 text-emerald-100' : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              {totalCount}
-                            </span>
-                            {coveredCount > 0 && (
-                              <span
-                                className={`text-[10px] px-1 py-0.2 rounded-md font-black ${
-                                  isSelected ? 'bg-amber-400 text-emerald-950' : 'bg-emerald-100 text-emerald-800'
-                                }`}
-                              >
-                                ✓{coveredCount}
-                              </span>
-                            )}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Grup 2: Tag Asrama / Program / Lainnya */}
-                {otherTags.length > 0 && (
-                  <div className="space-y-1.5">
-                    <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-teal-900">
-                      Tag Asrama, Program &amp; Lainnya ({otherTags.length})
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {otherTags.map(tag => {
-                        const isSelected = selectedBulkTags.includes(tag);
-                        const totalCount = tagCounts.get(tag) || 0;
-                        const coveredCount = selectedTagCoverage.get(tag) || 0;
-                        return (
-                          <label
-                            key={tag}
-                            title={`${tag} · Total ${totalCount} santri${
-                              selectedSantriIds.length > 0
-                                ? ` (${coveredCount}/${selectedSantriIds.length} santri terpilih sudah memiliki tag ini)`
-                                : ''
-                            }`}
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border cursor-pointer select-none transition-all ${
-                              isSelected
-                                ? 'bg-teal-800 text-white border-teal-900 shadow-xs ring-2 ring-teal-500/25'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-teal-50 hover:border-teal-300'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              className="sr-only"
-                              checked={isSelected}
-                              onChange={() => handleToggleBulkTag(tag)}
-                            />
-                            {isSelected ? (
-                              <Check className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                            ) : (
-                              <Tag className="w-3 h-3 text-teal-600/70 shrink-0" />
-                            )}
-                            <span>{tag}</span>
-                            <span
-                              className={`text-[10px] px-1.5 py-0.2 rounded-md font-extrabold ${
-                                isSelected ? 'bg-white/15 text-teal-100' : 'bg-slate-100 text-slate-500'
-                              }`}
-                            >
-                              {totalCount}
-                            </span>
-                            {coveredCount > 0 && (
-                              <span
-                                className={`text-[10px] px-1 py-0.2 rounded-md font-black ${
-                                  isSelected ? 'bg-amber-400 text-teal-950' : 'bg-teal-100 text-teal-800'
-                                }`}
-                              >
-                                ✓{coveredCount}
-                              </span>
-                            )}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {filteredAvailableTags.length === 0 && (
-                  <p className="text-center text-xs text-slate-400 py-4 font-semibold">
-                    Tidak ada tag yang cocok dengan "{tagSearch}".
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Form Buat Label Baru Langsung ke Manajemen Label */}
-            <form onSubmit={handleCreateNewLabel} className="pt-3 border-t border-slate-100 flex items-center gap-2">
-              <input
-                type="text"
-                value={newLabelInput}
-                onChange={e => setNewLabelInput(e.target.value)}
-                placeholder="+ Buat tag baru ke Manajemen Label..."
-                className="ui-input py-2 text-xs flex-1"
-              />
-              <IconButton
-                type="submit"
-                disabled={!newLabelInput.trim()}
-                icon={<Plus className="w-4 h-4" />}
-                label="Tambahkan Label Baru ke Manajemen Label"
-                variant="emerald"
-                size="sm"
-              />
-            </form>
-
-            {/* Pengaturan Mode Aksi Massal */}
-            <div className="pt-3 border-t border-slate-100 space-y-3">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-700" />
-                Mode Aksi Tagging Massal
-              </p>
-
-              <div className="grid grid-cols-3 gap-2">
-                <label
-                  className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-center cursor-pointer transition-all select-none ${
-                    bulkActionMode === 'add'
-                      ? 'bg-emerald-50 border-emerald-500 text-emerald-950 ring-2 ring-emerald-500/20'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="bulkActionMode"
-                    className="sr-only"
-                    checked={bulkActionMode === 'add'}
-                    onChange={() => setBulkActionMode('add')}
-                  />
-                  <Plus className={`w-4 h-4 ${bulkActionMode === 'add' ? 'text-emerald-700' : 'text-slate-400'}`} />
-                  <span className="text-[11px] font-extrabold">Tambah</span>
-                </label>
-
-                <label
-                  className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-center cursor-pointer transition-all select-none ${
-                    bulkActionMode === 'remove'
-                      ? 'bg-rose-50 border-rose-500 text-rose-950 ring-2 ring-rose-500/20'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="bulkActionMode"
-                    className="sr-only"
-                    checked={bulkActionMode === 'remove'}
-                    onChange={() => setBulkActionMode('remove')}
-                  />
-                  <Minus className={`w-4 h-4 ${bulkActionMode === 'remove' ? 'text-rose-600' : 'text-slate-400'}`} />
-                  <span className="text-[11px] font-extrabold">Copot</span>
-                </label>
-
-                <label
-                  className={`flex flex-col items-center justify-center gap-1 p-2.5 rounded-xl border text-center cursor-pointer transition-all select-none ${
-                    bulkActionMode === 'replace'
-                      ? 'bg-amber-50 border-amber-500 text-amber-950 ring-2 ring-amber-500/20'
-                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="bulkActionMode"
-                    className="sr-only"
-                    checked={bulkActionMode === 'replace'}
-                    onChange={() => setBulkActionMode('replace')}
-                  />
-                  <Replace className={`w-4 h-4 ${bulkActionMode === 'replace' ? 'text-amber-700' : 'text-slate-400'}`} />
-                  <span className="text-[11px] font-extrabold">Ganti Total</span>
-                </label>
-              </div>
-
-              {/* Opsi Pintar Tag Kelas */}
-              {bulkActionMode === 'add' && (
-                <label className="flex items-start gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 cursor-pointer text-[11px] text-slate-600 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={autoReplaceGradeTag}
-                    onChange={e => setAutoReplaceGradeTag(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300"
-                  />
-                  <span>
-                    Otomatis gantikan tag kelas lama jika menambah tag kelas baru (menjaga 1 santri tetap 1 tingkat kelas).
-                  </span>
-                </label>
-              )}
-
-              {/* Ringkasan Eksekusi + Tombol Terapkan */}
-              <div className="p-3 rounded-2xl bg-slate-900 text-white flex items-center justify-between gap-3">
-                <div className="min-w-0 space-y-0.5">
-                  <p className="text-[11px] font-extrabold text-amber-300 uppercase tracking-wide">
-                    {bulkActionMode === 'add'
-                      ? 'Tambahkan Tag Massal'
-                      : bulkActionMode === 'remove'
-                        ? 'Copot Tag Massal'
-                        : 'Ganti Seluruh Tag Massal'}
-                  </p>
-                  <p className="text-xs text-slate-200 leading-snug">
-                    {selectedSantriIds.length === 0 || selectedBulkTags.length === 0 ? (
-                      <span className="text-slate-400">
-                        Pilih santri ({selectedSantriIds.length}) &amp; pilih tag ({selectedBulkTags.length})
-                      </span>
-                    ) : (
-                      <>
-                        <strong>{selectedBulkTags.join(', ')}</strong> →{' '}
-                        <strong className="text-emerald-300">{selectedSantriIds.length} santri</strong>
-                      </>
-                    )}
-                  </p>
-                </div>
-
-                <IconButton
-                  type="button"
-                  onClick={handleApplyBulkTagging}
-                  disabled={isApplyingBulk || selectedSantriIds.length === 0 || selectedBulkTags.length === 0}
-                  icon={
-                    isApplyingBulk ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : bulkActionMode === 'remove' ? (
-                      <Minus className="w-5 h-5" />
-                    ) : bulkActionMode === 'replace' ? (
-                      <Replace className="w-5 h-5" />
-                    ) : (
-                      <Check className="w-5 h-5" />
-                    )
-                  }
-                  label={
-                    bulkActionMode === 'add'
-                      ? `Terapkan: Tambah ${selectedBulkTags.length} Tag ke ${selectedSantriIds.length} Santri`
-                      : bulkActionMode === 'remove'
-                        ? `Terapkan: Copot ${selectedBulkTags.length} Tag dari ${selectedSantriIds.length} Santri`
-                        : `Terapkan: Ganti Seluruh Tag pada ${selectedSantriIds.length} Santri`
-                  }
-                  badge={selectedSantriIds.length > 0 && selectedBulkTags.length > 0 ? selectedSantriIds.length : null}
-                  badgeColor={bulkActionMode === 'remove' ? 'bg-rose-600' : 'bg-amber-500'}
-                  variant={bulkActionMode === 'remove' ? 'rose' : bulkActionMode === 'replace' ? 'amber' : 'emerald'}
-                  size="lg"
-                />
-              </div>
-            </div>
-          </div>
-        </div>
+        {/* KOLOM KANAN (5 KOLOM): SEMUA TAG MANAJEMEN LABEL & AKSI MASSAL */}
+        <BulkTaggingTagPanel
+          availableTags={availableTags}
+          filteredAvailableTags={filteredAvailableTags}
+          classTags={classTags}
+          otherTags={otherTags}
+          tagCounts={tagCounts}
+          selectedTagCoverage={selectedTagCoverage}
+          selectedSantriCount={selectedSantriIds.length}
+          selectedBulkTags={selectedBulkTags}
+          setSelectedBulkTags={setSelectedBulkTags}
+          onToggleBulkTag={handleToggleBulkTag}
+          tagSearch={tagSearch}
+          setTagSearch={setTagSearch}
+          loading={loading}
+          newLabelInput={newLabelInput}
+          setNewLabelInput={setNewLabelInput}
+          onCreateNewLabel={handleCreateNewLabel}
+          bulkActionMode={bulkActionMode}
+          setBulkActionMode={setBulkActionMode}
+          autoReplaceGradeTag={autoReplaceGradeTag}
+          setAutoReplaceGradeTag={setAutoReplaceGradeTag}
+          isApplyingBulk={isApplyingBulk}
+          onApplyBulkTagging={handleApplyBulkTagging}
+        />
       </div>
     </div>
   );

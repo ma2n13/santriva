@@ -1,14 +1,12 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { useLocation } from 'react-router-dom';
 import { bayarSupabase } from '../../lib/bayarSupabase';
 import { supabase } from '../../lib/supabase';
 import { 
   Plus, Trash2, Search, X, CheckCircle, Wallet, CalendarDays, 
-  AlertTriangle, Filter, ChevronDown, Loader2, Send, Download, Copy,
+  AlertTriangle, Filter, ChevronDown, ChevronLeft, ChevronRight, Loader2, Send, Download, Copy,
   ArrowUpDown
 } from 'lucide-react';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { IconButton } from '../common/IconButton';
 import {
   parseActiveTags,
@@ -81,6 +79,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
   const [loading, setLoading] = useState(true);
   
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]); 
   const [expandedNames, setExpandedNames] = useState<Record<string, boolean>>({});
   const [sortBy, setSortBy] = useState<'name_asc' | 'name_desc' | 'arrears_desc' | 'arrears_asc'>('arrears_desc');
@@ -518,6 +517,10 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
     if (filteredBills.length === 0) return alert('Tidak ada data tagihan yang ditampilkan untuk diekspor.');
 
     try {
+      const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+        import('exceljs'),
+        import('file-saver')
+      ]);
       const workbook = new ExcelJS.Workbook();
       const worksheet = workbook.addWorksheet('Data Tagihan');
 
@@ -593,9 +596,9 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
   }, [uniqueLabels]);
 
   const filteredBills = useMemo(() => {
+    const searchLower = deferredSearchQuery.toLowerCase();
     return eligibleBills.filter(b => {
       const sTags = parseTags(b.santri?.tag);
-      const searchLower = searchQuery.toLowerCase();
 
       const matchSearch = (b.santri?.name || '').toLowerCase().includes(searchLower) || 
                           b.title.toLowerCase().includes(searchLower) ||
@@ -604,7 +607,7 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
       const matchLabel = selectedLabels.length === 0 || selectedLabels.every(l => sTags.includes(l));
       return matchSearch && matchLabel;
     });
-  }, [eligibleBills, searchQuery, selectedLabels]);
+  }, [eligibleBills, deferredSearchQuery, selectedLabels]);
 
   const groupedData = useMemo(() => {
     const grouped: Record<string, any[]> = {};
@@ -1187,9 +1190,11 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                                       setBlastProgress({ current: 1, total: 1, status: 'Mengirim...' });
                                       setIsBlasting(true);
                                       stopBlastRef.current = false;
-                                      sendWhatsApp(bill.santri?.phone, specificMsg).then(() => {
+                                      sendWhatsApp(bill.santri?.phone, specificMsg).then((sent) => {
                                         setIsBlasting(false);
-                                        alert('Pesan WA berhasil terkirim!');
+                                        if (sent) {
+                                          alert('Pesan WA berhasil terkirim!');
+                                        }
                                       });
                                     }
                                   }}
@@ -1252,25 +1257,23 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
 
       {/* Modal Bayar Sebagian (Cicil) */}
       {partialPayModal.isOpen && (
-        <div {...partialPayDialogProps} aria-labelledby="partial-pay-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm max-h-[90dvh] flex flex-col overflow-hidden border-t-8 border-sky-500">
-            <div className="flex justify-between items-center p-6 pb-4 shrink-0 border-b border-slate-100">
-              <h3 id="partial-pay-title" className="font-black text-lg text-slate-800">Bayar Sebagian (Cicil)</h3>
+        <div {...partialPayDialogProps} aria-labelledby="partial-pay-title" className="ui-overlay" onClick={() => !isSavingPartialPay && setPartialPayModal({ ...partialPayModal, isOpen: false })}>
+          <div className="ui-modal w-full max-w-sm border-t-4 border-sky-600" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 id="partial-pay-title" className="font-extrabold text-base sm:text-lg text-slate-900 font-display">Bayar Sebagian (Cicil)</h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 variant="ghost" 
+                size="sm"
                 disabled={isSavingPartialPay}
                 onClick={() => setPartialPayModal({ ...partialPayModal, isOpen: false })} 
               />
             </div>
 
-            <div className="p-6 pt-4 overflow-y-auto flex-1">
-              <div className="mb-4 text-xs sm:text-sm text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
-                Sisa Tunggakan: <span className="font-black text-slate-900">Rp {Math.max(0, partialPayModal.amount - partialPayModal.currentPaid).toLocaleString('id-ID')}</span>
-              </div>
-
-              <form onSubmit={async (e) => {
+            <form
+              className="flex flex-col flex-1 min-h-0"
+              onSubmit={async (e) => {
                 e.preventDefault();
                 if (isSavingPartialPay) return;
                 const sisa = Math.max(0, partialPayModal.amount - partialPayModal.currentPaid);
@@ -1302,108 +1305,122 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                 } finally {
                   setIsSavingPartialPay(false);
                 }
-              }}>
-                <label htmlFor="partial-pay-input" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">
-                  Nominal Cicilan Dibayar (Rp)
-                </label>
-                <input 
-                  id="partial-pay-input"
-                  required 
-                  type="text" 
-                  inputMode="numeric" 
-                  autoFocus 
-                  disabled={isSavingPartialPay}
-                  value={partialPayModal.input} 
-                  onChange={e => setPartialPayModal({ ...partialPayModal, input: formatNumber(e.target.value) })} 
-                  className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-sky-500/20 font-black text-slate-800 text-lg transition mb-5" 
-                  placeholder="Misal: 100.000"
-                />
-                
-                <div className="flex justify-end gap-2">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-                    variant="gray"
-                    size="md"
+              }}
+            >
+              <div className="ui-modal-body space-y-4">
+                <div className="text-xs sm:text-sm text-slate-700 bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                  <span>Sisa Tunggakan</span>
+                  <span className="font-black text-slate-900 tabular-nums">Rp {Math.max(0, partialPayModal.amount - partialPayModal.currentPaid).toLocaleString('id-ID')}</span>
+                </div>
+
+                <div>
+                  <label htmlFor="partial-pay-input" className="ui-label">
+                    Nominal Cicilan Dibayar (Rp) *
+                  </label>
+                  <input 
+                    id="partial-pay-input"
+                    required 
+                    type="text" 
+                    inputMode="numeric" 
+                    autoFocus 
                     disabled={isSavingPartialPay}
-                    onClick={() => setPartialPayModal({ ...partialPayModal, isOpen: false })}
-                  />
-                  <IconButton
-                    type="submit"
-                    label={isSavingPartialPay ? 'Menyimpan...' : 'Simpan Pembayaran'}
-                    variant="sky"
-                    size="md"
-                    disabled={isSavingPartialPay}
-                    icon={isSavingPartialPay ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
+                    value={partialPayModal.input} 
+                    onChange={e => setPartialPayModal({ ...partialPayModal, input: formatNumber(e.target.value) })} 
+                    className="ui-input font-black text-slate-800 text-base tabular-nums" 
+                    placeholder="Misal: 100.000"
                   />
                 </div>
-              </form>
-            </div>
+              </div>
+              
+              <div className="ui-modal-footer">
+                <IconButton
+                  type="button"
+                  label="Batal"
+                  icon={<X size={16} />}
+                  variant="gray"
+                  size="md"
+                  disabled={isSavingPartialPay}
+                  onClick={() => setPartialPayModal({ ...partialPayModal, isOpen: false })}
+                />
+                <IconButton
+                  type="submit"
+                  label={isSavingPartialPay ? 'Menyimpan...' : 'Simpan Pembayaran'}
+                  variant="sky"
+                  size="md"
+                  disabled={isSavingPartialPay}
+                  icon={isSavingPartialPay ? <Loader2 size={16} className="animate-spin" /> : <Wallet size={16} />}
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* Modal WA Blast */}
       {isWAModalOpen && (
-        <div {...waModalDialogProps} aria-labelledby="wa-blast-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90dvh] flex flex-col border-t-8 border-emerald-500">
-            <div className="flex justify-between items-center p-5 sm:p-6 border-b border-slate-100 shrink-0">
-              <h3 id="wa-blast-title" className="font-black text-lg sm:text-xl text-slate-800 flex items-center">
-                <WhatsAppIcon className="mr-2 text-emerald-600" /> Kirim WA Masal
+        <div {...waModalDialogProps} aria-labelledby="wa-blast-title" className="ui-overlay" onClick={() => setIsWAModalOpen(false)}>
+          <div className="ui-modal w-full max-w-md border-t-4 border-emerald-600" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 id="wa-blast-title" className="font-extrabold text-base sm:text-lg text-slate-900 flex items-center gap-2 font-display">
+                <WhatsAppIcon size={18} className="text-emerald-600 shrink-0" />
+                <span>Kirim WA Masal</span>
               </h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsWAModalOpen(false)} 
               />
             </div>
-            <div className="p-5 sm:p-6 overflow-y-auto">
-              <form onSubmit={executeWABlastFilter} className="space-y-4">
+            <form onSubmit={executeWABlastFilter} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4">
                 <p className="text-xs text-slate-700 leading-relaxed font-medium bg-emerald-50 p-3.5 rounded-xl border border-emerald-100">
                   Sistem akan mengirim pesan WA Pengingat <b>HANYA</b> kepada santri yang <b>memiliki tunggakan</b> pada target yang Anda pilih.
                 </p>
                 {renderTargetSelector()}
-                <div className="flex justify-end gap-2 pt-4 mt-2 border-t border-slate-100">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-                    variant="gray"
-                    size="md"
-                    onClick={() => setIsWAModalOpen(false)}
-                  />
-                  <IconButton
-                    type="submit"
-                    label="Mulai Kirim WA"
-                    variant="emerald"
-                    size="md"
-                    icon={<Send size={15} />}
-                  />
-                </div>
-              </form>
-            </div>
+              </div>
+              <div className="ui-modal-footer">
+                <IconButton
+                  type="button"
+                  label="Batal"
+                  icon={<X size={16} />}
+                  variant="gray"
+                  size="md"
+                  onClick={() => setIsWAModalOpen(false)}
+                />
+                <IconButton
+                  type="submit"
+                  label="Mulai Kirim WA"
+                  variant="whatsapp"
+                  size="md"
+                  icon={<Send size={15} />}
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* Modal Tambah Manual */}
       {isModalOpen && (
-        <div {...addBillDialogProps} aria-labelledby="add-bill-title" className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90dvh] flex flex-col border-t-8 border-emerald-800">
-            <div className="flex justify-between items-center p-5 sm:p-6 border-b border-slate-100 shrink-0">
-              <h3 id="add-bill-title" className="font-black text-lg sm:text-xl text-slate-800">Tambah Tagihan</h3>
+        <div {...addBillDialogProps} aria-labelledby="add-bill-title" className="ui-overlay" onClick={() => !isCreatingBills && setIsModalOpen(false)}>
+          <div className="ui-modal w-full max-w-md border-t-4 border-emerald-800" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 id="add-bill-title" className="font-extrabold text-base sm:text-lg text-slate-900 font-display">Tambah Tagihan</h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 variant="ghost" 
+                size="sm"
                 disabled={isCreatingBills}
                 onClick={() => setIsModalOpen(false)} 
               />
             </div>
-            <div className="p-5 sm:p-6 overflow-y-auto">
-              <form onSubmit={handleCreateBills} className="space-y-4">
+            <form onSubmit={handleCreateBills} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4">
                 <div>
-                  <label htmlFor="bill-title-input" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Judul Tagihan</label>
+                  <label htmlFor="bill-title-input" className="ui-label">Judul Tagihan *</label>
                   <input 
                     id="bill-title-input"
                     required 
@@ -1411,12 +1428,12 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                     placeholder="Misal: Uang Seragam / SPP" 
                     value={billData.title} 
                     onChange={e => setBillData({ ...billData, title: e.target.value })} 
-                    className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-700 text-sm sm:text-base transition" 
+                    className="ui-input font-semibold" 
                   />
                 </div>
                 
                 <div>
-                  <label htmlFor="bill-amount-input" className="block text-[11px] font-bold text-slate-600 mb-2 uppercase tracking-widest">Nominal (Rp)</label>
+                  <label htmlFor="bill-amount-input" className="ui-label">Nominal (Rp) *</label>
                   <input 
                     id="bill-amount-input"
                     required 
@@ -1426,70 +1443,73 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                     placeholder="150.000" 
                     value={billData.amount} 
                     onChange={e => setBillData({ ...billData, amount: formatNumber(e.target.value) })} 
-                    className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-700 text-sm sm:text-base transition" 
+                    className="ui-input font-bold tabular-nums" 
                   />
                 </div>
                 
                 {renderTargetSelector()}
-                <div className="flex justify-end gap-2 pt-4 mt-2 border-t border-slate-100">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-                    variant="gray"
-                    size="md"
-                    disabled={isCreatingBills}
-                    onClick={() => { setIsModalOpen(false); resetTargetForm(); }}
-                  />
-                  <IconButton
-                    type="submit"
-                    label={isCreatingBills ? 'Menyimpan...' : 'Buat Tagihan'}
-                    variant="emerald"
-                    size="md"
-                    disabled={isCreatingBills}
-                    icon={isCreatingBills ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
-                  />
-                </div>
-              </form>
-            </div>
+              </div>
+              <div className="ui-modal-footer">
+                <IconButton
+                  type="button"
+                  label="Batal"
+                  icon={<X size={16} />}
+                  variant="gray"
+                  size="md"
+                  disabled={isCreatingBills}
+                  onClick={() => { setIsModalOpen(false); resetTargetForm(); }}
+                />
+                <IconButton
+                  type="submit"
+                  label={isCreatingBills ? 'Menyimpan...' : 'Buat Tagihan'}
+                  variant="emerald"
+                  size="md"
+                  disabled={isCreatingBills}
+                  icon={isCreatingBills ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* Modal Tagihan Rutin */}
       {isTemplateModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden max-h-[90vh] flex flex-col border-t-8 border-sky-500">
-            <div className="flex justify-between items-center p-5 sm:p-6 border-b border-slate-100 shrink-0">
-              <h3 className="font-black text-lg sm:text-xl text-sky-900 flex items-center">
-                <CalendarDays className="mr-2"/> Jadwal Tagihan Rutin Bulanan
+        <div className="ui-overlay" onClick={() => setIsTemplateModalOpen(false)}>
+          <div className="ui-modal w-full max-w-lg border-t-4 border-sky-600" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 className="font-extrabold text-base sm:text-lg text-sky-900 flex items-center gap-2 font-display">
+                <CalendarDays className="w-5 h-5 shrink-0" />
+                <span>Jadwal Tagihan Rutin Bulanan</span>
               </h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 iconOnly={true} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsTemplateModalOpen(false)} 
               />
             </div>
-            <div className="p-5 sm:p-6 overflow-y-auto">
-              <form onSubmit={handleSaveTemplate} className="space-y-5">
-                <div className="bg-sky-50 p-3.5 sm:p-4 rounded-xl border border-sky-100 text-[11px] sm:text-xs text-sky-900 font-medium leading-relaxed">
+            <form onSubmit={handleSaveTemplate} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4">
+                <div className="bg-sky-50 p-3.5 rounded-xl border border-sky-100 text-xs text-sky-900 font-medium leading-relaxed">
                   Sistem akan otomatis membuat tagihan dan mengirimkan notifikasi WA pada bulan berjalan sesuai jadwal yang Anda pilih.
                 </div>
-                <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Judul Tagihan</label>
+                    <label className="ui-label">Judul Tagihan *</label>
                     <input 
                       required 
                       placeholder="SPP Syahriyah" 
                       value={billData.title} 
                       onChange={e => setBillData({ ...billData, title: e.target.value })} 
-                      className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 sm:py-3 outline-none focus:ring-2 focus:ring-sky-500/20 font-bold text-slate-700 text-sm sm:text-base transition" 
+                      className="ui-input font-semibold" 
                     />
                   </div>
                   
                   <div>
-                    <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Nominal</label>
+                    <label className="ui-label">Nominal (Rp) *</label>
                     <input 
                       required 
                       type="text" 
@@ -1497,31 +1517,33 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                       placeholder="100.000" 
                       value={billData.amount} 
                       onChange={e => setBillData({ ...billData, amount: formatNumber(e.target.value) })} 
-                      className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 sm:py-3 outline-none focus:ring-2 focus:ring-sky-500/20 font-bold text-slate-700 text-sm sm:text-base transition" 
+                      className="ui-input font-bold tabular-nums" 
                     />
                   </div>
                 </div>
                 
-                <div className="border border-slate-200 rounded-3xl p-4 sm:p-5 bg-white shadow-xs">
-                  <label className="block text-sm font-black text-slate-800 mb-4 text-center">Pilih Bulan Jadwal Pembuatan Tagihan</label>
-                  <div className="flex justify-between items-center bg-slate-50 rounded-2xl p-2 mb-4 sm:mb-5 border border-slate-100">
-                    <button 
-                      type="button" 
-                      onClick={() => setCalendarYear(y => y - 1)} 
-                      className="px-4 py-1.5 sm:px-5 sm:py-2 bg-white shadow-xs rounded-xl font-black text-slate-600 hover:text-sky-600 transition"
-                    >
-                      &lt;
-                    </button>
-                    <span className="font-black text-lg sm:text-xl text-slate-800 tracking-wider">{calendarYear}</span>
-                    <button 
-                      type="button" 
-                      onClick={() => setCalendarYear(y => y + 1)} 
-                      className="px-4 py-1.5 sm:px-5 sm:py-2 bg-white shadow-xs rounded-xl font-black text-slate-600 hover:text-sky-600 transition"
-                    >
-                      &gt;
-                    </button>
+                <div className="border border-slate-200 rounded-2xl p-3.5 sm:p-4 bg-white shadow-xs">
+                  <label className="block text-xs font-extrabold text-slate-800 mb-3 text-center">Pilih Bulan Jadwal Pembuatan Tagihan</label>
+                  <div className="flex justify-between items-center bg-slate-50 rounded-xl p-1.5 mb-3 border border-slate-100">
+                    <IconButton
+                      type="button"
+                      onClick={() => setCalendarYear(y => y - 1)}
+                      icon={<ChevronLeft size={16} />}
+                      label="Tahun Sebelumnya"
+                      variant="gray"
+                      size="sm"
+                    />
+                    <span className="font-black text-base sm:text-lg text-slate-800 tracking-wider tabular-nums">{calendarYear}</span>
+                    <IconButton
+                      type="button"
+                      onClick={() => setCalendarYear(y => y + 1)}
+                      icon={<ChevronRight size={16} />}
+                      label="Tahun Berikutnya"
+                      variant="gray"
+                      size="sm"
+                    />
                   </div>
-                  <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+                  <div className="grid grid-cols-4 gap-2">
                     {monthNames.map((m, i) => {
                       const monthVal = `${calendarYear}-${String(i + 1).padStart(2, '0')}`;
                       const isSelected = scheduledMonths.includes(monthVal);
@@ -1530,8 +1552,8 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                           key={m} 
                           type="button" 
                           onClick={() => toggleCalendarMonth(monthVal)} 
-                          className={`py-2 sm:py-2.5 text-[10px] sm:text-xs font-bold rounded-xl transition-all ${
-                            isSelected ? 'bg-sky-600 text-white shadow-sm scale-105' : 'bg-slate-50 text-slate-600 border border-slate-100 hover:border-slate-300 hover:bg-white'
+                          className={`py-2 text-xs font-bold rounded-xl transition-all ${
+                            isSelected ? 'bg-sky-600 text-white shadow-xs' : 'bg-slate-50 text-slate-600 border border-slate-200 hover:border-slate-300 hover:bg-white'
                           }`}
                         >
                           {m.substring(0,3)}
@@ -1542,89 +1564,89 @@ export default function DataTagihanTab({ onSwitchToSantri }: { onSwitchToSantri?
                 </div>
 
                 {renderTargetSelector()}
-                <div className="flex justify-end gap-2 pt-4 mt-2 border-t border-slate-100">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-
-                    variant="gray"
-                    size="md"
-                    onClick={() => setIsTemplateModalOpen(false)}
-                  />
-                  <IconButton
-                    type="submit"
-                    label="Simpan Jadwal"
-
-                    variant="sky"
-                    size="md"
-                    icon={<CalendarDays size={16} />}
-                  />
-                </div>
-              </form>
-            </div>
+              </div>
+              <div className="ui-modal-footer">
+                <IconButton
+                  type="button"
+                  label="Batal"
+                  icon={<X size={16} />}
+                  variant="gray"
+                  size="md"
+                  onClick={() => setIsTemplateModalOpen(false)}
+                />
+                <IconButton
+                  type="submit"
+                  label="Simpan Jadwal"
+                  variant="sky"
+                  size="md"
+                  icon={<CalendarDays size={16} />}
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}
 
       {/* Modal Hapus Massal */}
       {isDeleteModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-in fade-in">
-          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90vh] flex flex-col border-t-8 border-rose-500">
-            <div className="flex justify-between items-center p-5 sm:p-6 border-b border-slate-100 shrink-0">
-              <h3 className="font-black text-lg sm:text-xl text-rose-600 flex items-center">
-                <AlertTriangle className="mr-2"/> Hapus Tagihan Massal
+        <div className="ui-overlay" onClick={() => setIsDeleteModalOpen(false)}>
+          <div className="ui-modal w-full max-w-md border-t-4 border-rose-600" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 className="font-extrabold text-base sm:text-lg text-rose-700 flex items-center gap-2 font-display">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <span>Hapus Tagihan Massal</span>
               </h3>
               <IconButton 
                 label="Tutup" 
                 icon={<X size={18}/>} 
                 iconOnly={true} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsDeleteModalOpen(false)} 
               />
             </div>
-            <div className="p-5 sm:p-6 overflow-y-auto">
-              <form onSubmit={handleMassDelete} className="space-y-4">
-                <p className="text-[11px] sm:text-xs bg-rose-50 text-rose-700 p-3.5 sm:p-4 rounded-xl border border-rose-100 font-medium leading-relaxed">
+            <form onSubmit={handleMassDelete} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4">
+                <p className="text-xs bg-rose-50 text-rose-700 p-3.5 rounded-xl border border-rose-100 font-medium leading-relaxed">
                   <b>PERINGATAN:</b> Aksi ini akan menghapus riwayat tagihan target yang dipilih secara permanen dari basis data.
                 </p>
                 
                 <div>
-                  <label className="block text-[10px] sm:text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">
+                  <label className="ui-label">
                     Nama Tagihan Spesifik (Opsional)
                   </label>
                   <input 
                     placeholder="Misal: Uang Seragam" 
                     value={billData.title} 
                     onChange={e => setBillData({ ...billData, title: e.target.value })} 
-                    className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-2.5 sm:py-3 outline-none focus:ring-2 focus:ring-rose-500/20 font-bold text-slate-700 text-sm sm:text-base transition" 
+                    className="ui-input font-semibold" 
                   />
-                  <p className="text-[10px] text-slate-400 mt-1.5">
+                  <p className="ui-helper-text">
                     Jika diisi, hanya tagihan ini yang dihapus. <b>Jika dikosongkan, SEMUA tagihan target akan dihapus.</b>
                   </p>
                 </div>
 
                 {renderTargetSelector()}
-                
-                <div className="flex justify-end gap-2 pt-4 mt-2 border-t border-slate-100">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-
-                    variant="gray"
-                    size="md"
-                    onClick={() => setIsDeleteModalOpen(false)}
-                  />
-                  <IconButton
-                    type="submit"
-                    label="Hapus Permanen"
-
-                    variant="rose"
-                    size="md"
-                    icon={<Trash2 size={15} />}
-                  />
-                </div>
-              </form>
-            </div>
+              </div>
+              
+              <div className="ui-modal-footer">
+                <IconButton
+                  type="button"
+                  label="Batal"
+                  icon={<X size={16} />}
+                  variant="gray"
+                  size="md"
+                  onClick={() => setIsDeleteModalOpen(false)}
+                />
+                <IconButton
+                  type="submit"
+                  label="Hapus Permanen"
+                  variant="rose"
+                  size="md"
+                  icon={<Trash2 size={15} />}
+                />
+              </div>
+            </form>
           </div>
         </div>
       )}

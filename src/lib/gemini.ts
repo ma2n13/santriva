@@ -4,6 +4,126 @@ import type { Santri } from '../types';
 
 export const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash';
 
+export const GEMINI_VISION_FALLBACK_MODELS = [
+  GEMINI_DEFAULT_MODEL,
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+  'gemini-flash-latest'
+] as const;
+
+async function discoverAvailableFlashModels(apiKey: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list: Array<{ name?: string; supportedGenerationMethods?: string[] }> = Array.isArray(data?.models)
+      ? data.models
+      : [];
+    const valid = list
+      .filter(
+        m =>
+          typeof m.name === 'string' &&
+          m.name.includes('gemini') &&
+          !m.name.includes('embedding') &&
+          !m.name.includes('tts') &&
+          !m.name.includes('image-generation') &&
+          Array.isArray(m.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map(m => String(m.name).replace(/^models\//, ''));
+    // Prioritaskan model flash terbaru (2.5 / 3 / latest)
+    valid.sort((a, b) => {
+      const score = (n: string) =>
+        (n.includes('flash') ? 10 : 0) +
+        (n.includes('2.5') ? 6 : n.includes('3') ? 5 : n.includes('2.0') ? 3 : 0) -
+        (n.includes('exp') || n.includes('preview') ? 1 : 0);
+      return score(b) - score(a);
+    });
+    return valid.slice(0, 4);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Menjalankan permintaan Gemini Vision/Multimodal dengan:
+ * 1. Sinkronisasi otomatis pool API Key dari Supabase bila belum ada di perangkat ini
+ * 2. Rotasi otomatis antar API Key (failover) bila terjadi error 429/kuota/401/403
+ * 3. Fallback antar model aktif (tanpa gemini-1.5-flash yang sudah 404) + penemuan model dinamis ListModels
+ */
+export async function runGeminiVisionWithFallback(
+  contents: Array<string | { inlineData: { data: string; mimeType: string } }>,
+  options?: { preferredApiKey?: string; jsonMode?: boolean }
+): Promise<{ text: string; modelName: string }> {
+  if (!options?.preferredApiKey && !getGeminiApiKey()) {
+    await syncGeminiKeysFromSupabase();
+  }
+
+  return runWithGeminiFailover(
+    async (genAI, activeKey) => {
+      let primaryErr: unknown = null;
+      let sawOnly404 = true;
+
+      const tryModels = async (modelNames: readonly string[]) => {
+        for (const modelName of modelNames) {
+          try {
+            const model = genAI.getGenerativeModel({
+              model: modelName,
+              ...(options?.jsonMode
+                ? { generationConfig: { responseMimeType: 'application/json', temperature: 0.1 } }
+                : {})
+            });
+            const res = await model.generateContent(contents as any);
+            const txt = res.response.text();
+            if (txt) return { text: txt, modelName };
+          } catch (err) {
+            const msg = String((err as any)?.message || err).toLowerCase();
+            const isAuthErr =
+              msg.includes('api_key_invalid') ||
+              msg.includes('api key not valid') ||
+              msg.includes('401') ||
+              msg.includes('403') ||
+              msg.includes('permission_denied') ||
+              msg.includes('leaked');
+            if (isAuthErr) {
+              // Segera lempar agar runWithGeminiFailover langsung berpindah ke API Key berikutnya
+              throw err;
+            }
+            const is404 = msg.includes('404') || msg.includes('not found') || msg.includes('is not supported');
+            if (!is404) {
+              sawOnly404 = false;
+              if (!primaryErr) primaryErr = err;
+            } else if (!primaryErr) {
+              primaryErr = err;
+            }
+          }
+        }
+        return null;
+      };
+
+      const firstPass = await tryModels(GEMINI_VISION_FALLBACK_MODELS);
+      if (firstPass) return firstPass;
+
+      // Jika seluruh model statis mengembalikan 404, cari model aktif langsung dari ListModels API
+      if (sawOnly404) {
+        const discovered = (await discoverAvailableFlashModels(activeKey)).filter(
+          m => !(GEMINI_VISION_FALLBACK_MODELS as readonly string[]).includes(m)
+        );
+        if (discovered.length > 0) {
+          const secondPass = await tryModels(discovered);
+          if (secondPass) return secondPass;
+        }
+      }
+
+      throw primaryErr || new Error('Tidak ada model Gemini Vision yang merespons.');
+    },
+    { preferredApiKey: options?.preferredApiKey }
+  );
+}
+
 const GEMINI_KEYS_STORAGE = 'santriva_gemini_api_keys_v2';
 const LEGACY_GEMINI_KEY_STORAGE = 'santriva_gemini_api_key';
 const QUOTA_COOLDOWN_MS = 60 * 60 * 1000; // 1 jam cooldown jika kuota habis

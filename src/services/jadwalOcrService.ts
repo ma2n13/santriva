@@ -1,4 +1,4 @@
-import { getGeminiApiKey, runWithGeminiFailover, GEMINI_DEFAULT_MODEL } from '../lib/gemini';
+import { getGeminiApiKey, syncGeminiKeysFromSupabase, runGeminiVisionWithFallback } from '../lib/gemini';
 import {
   KBM_DAYS,
   KBM_HOURS_DEF,
@@ -134,35 +134,16 @@ KEMBALIKAN HANYA JSON VALID DENGAN FORMAT BERIKUT TANPA TEKS TAMBAHAN:
   ]
 }`;
 
-  const models = [GEMINI_DEFAULT_MODEL, 'gemini-2.0-flash', 'gemini-1.5-flash'];
   let rawText = '';
   let lastErr: any = null;
 
   try {
-    rawText = await runWithGeminiFailover(
-      async (genAI) => {
-        let innerErr: any = null;
-        for (const mName of models) {
-          try {
-            const model = genAI.getGenerativeModel({ model: mName });
-            const res = await model.generateContent([
-              prompt,
-              { inlineData: { data: base64, mimeType } }
-            ]);
-            const txt = res.response.text();
-            if (txt) return txt;
-          } catch (e) {
-            innerErr = e;
-            const msg = String((e as any)?.message || e).toLowerCase();
-            if (msg.includes('429') || msg.includes('quota') || msg.includes('resource_exhausted')) {
-              throw e;
-            }
-          }
-        }
-        throw innerErr || new Error('Model tidak mengembalikan respons');
-      },
+    if (!apiKeyOverride) await syncGeminiKeysFromSupabase();
+    const out = await runGeminiVisionWithFallback(
+      [prompt, { inlineData: { data: base64, mimeType } }],
       { preferredApiKey: apiKey }
     );
+    rawText = out.text;
   } catch (e) {
     lastErr = e;
   }

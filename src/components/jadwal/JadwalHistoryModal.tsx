@@ -4,6 +4,7 @@ import {
   PlusCircle, MinusCircle, RefreshCw, CheckCircle2
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
+import { formatDateShortID, formatDateTimeShortID } from '../../utils/dateFormat';
 import { KBM_DAYS, KBM_CLASSES, KBM_HOURS_DEF, type DayOfWeek } from '../../types/jadwal';
 import type { JadwalVersionEntry } from '../../services/jadwalHistoryService';
 
@@ -64,7 +65,7 @@ export function JadwalHistoryModal({
   if (!isOpen) return null;
 
   const handleSaveSnapshot = async () => {
-    const label = snapshotNote.trim() || `Arsip Jadwal ${new Date().toLocaleDateString('id-ID')}`;
+    const label = snapshotNote.trim() || `Arsip Jadwal ${formatDateShortID(new Date())}`;
     setSavingSnapshot(true);
     try {
       await onCreateManualSnapshot(label);
@@ -91,7 +92,7 @@ export function JadwalHistoryModal({
   return (
     <div className="ui-overlay" onClick={onClose}>
       <div
-        className="ui-modal w-full max-w-6xl flex flex-col max-h-[92vh]"
+        className="ui-modal w-full max-w-6xl"
         onClick={e => e.stopPropagation()}
       >
         {/* HEADER */}
@@ -183,15 +184,9 @@ export function JadwalHistoryModal({
                       {v.version_label}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1.5 text-[10.5px] text-slate-500">
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1 tabular-nums">
                         <Clock className="w-3 h-3" />
-                        {new Date(v.created_at).toLocaleString('id-ID', {
-                          day: '2-digit',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
+                        {formatDateTimeShortID(v.created_at)}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <User className="w-3 h-3" />
@@ -285,16 +280,16 @@ export function JadwalHistoryModal({
                         <table className="w-full text-center text-[11px] border-collapse min-w-[600px]">
                           <thead className="bg-emerald-950 text-white font-bold">
                             <tr>
-                              <th className="p-2 border border-emerald-900 w-20">Jam</th>
+                              <th className="sticky left-0 z-10 bg-emerald-950 p-2 border border-emerald-900 w-24 text-left">Jam</th>
                               {KBM_CLASSES.map(cls => (
-                                <th key={cls} className="p-2 border border-emerald-900">{cls}</th>
+                                <th key={cls} className="p-2 border border-emerald-900">Kelas {cls}</th>
                               ))}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {KBM_HOURS_DEF.map(h => (
                               <tr key={h.jam_ke} className="hover:bg-emerald-50/20">
-                                <td className="p-2 border border-slate-100 bg-slate-50 font-bold text-slate-700 text-left">
+                                <td className="sticky left-0 z-10 p-2 border border-slate-100 bg-slate-50 font-bold text-slate-700 text-left tabular-nums">
                                   <div>Jam {h.jam_ke}</div>
                                   <div className="text-[9px] text-slate-400 font-normal">{h.waktu}</div>
                                 </td>

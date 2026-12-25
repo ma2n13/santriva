@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
 import { 
   CopyCheck, GitMerge, Trash2, CheckCircle2, AlertCircle, 
   Search, RefreshCw, X, Loader2, Sparkles, Filter, CheckSquare, 
@@ -38,6 +38,7 @@ export default function DuplicateReviewModal({
   const [duplicateGroups, setDuplicateGroups] = useState<DuplicateGroup[]>([]);
   const [filterActiveOnly, setFilterActiveOnly] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // Pilihan Data Tujuan Penggabungan per kelompok: key = normalizedName, value = targetId
   const [selectedPrimaries, setSelectedPrimaries] = useState<Record<string, string>>({});
@@ -109,15 +110,15 @@ export default function DuplicateReviewModal({
     if (filterActiveOnly) {
       list = list.filter(g => g.hasActive);
     }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
+    if (deferredSearchQuery.trim()) {
+      const q = deferredSearchQuery.toLowerCase().trim();
       list = list.filter(g => 
         g.displayName.toLowerCase().includes(q) || 
         g.items.some(it => it.santri.nama_lengkap.toLowerCase().includes(q))
       );
     }
     return list;
-  }, [duplicateGroups, filterActiveOnly, searchQuery]);
+  }, [duplicateGroups, filterActiveOnly, deferredSearchQuery]);
 
   // Kelompok aktif (bukan diabaikan) dan kelompok yang diabaikan
   const unignoredGroups = useMemo(() => filteredGroups.filter(g => !g.isIgnored), [filteredGroups]);
@@ -443,9 +444,9 @@ export default function DuplicateReviewModal({
   // =========================================================================
   // FITUR ABAIKAN: Abaikan Kelompok / Santri agar tidak muncul lagi sebagai duplikat
   // =========================================================================
-  const handleIgnoreGroup = async (group: DuplicateGroup) => {
+  const handleIgnoreGroup = async (group: DuplicateGroup): Promise<boolean> => {
     const confirmMsg = `Abaikan kelompok nama "${group.displayName}"?\n\nData santri dalam kelompok ini akan ditandai sebagai individu yang berbeda (bukan duplikat) dan tidak akan ditampilkan lagi dalam daftar review duplikat. Anda dapat membatalkannya kapan saja di tab "Nama Diabaikan".`;
-    if (!confirm(confirmMsg)) return;
+    if (!confirm(confirmMsg)) return false;
 
     try {
       const santriIds = group.items.map(i => i.santri.id);
@@ -454,8 +455,10 @@ export default function DuplicateReviewModal({
       // Update state lokal optimis
       setDuplicateGroups(prev => prev.map(g => g.normalizedName === group.normalizedName ? { ...g, isIgnored: true } : g));
       showToast(`Kelompok nama "${group.displayName}" berhasil diabaikan dari daftar duplikat.`, 'success');
+      return true;
     } catch (err: any) {
       showToast('Gagal mengabaikan kelompok: ' + err.message, 'error');
+      return false;
     }
   };
 
@@ -900,7 +903,7 @@ export default function DuplicateReviewModal({
                                     </span>
                                     {item.santri.kelas && (
                                       <span className="bg-blue-50 text-blue-900 px-2 py-0.5 rounded font-semibold border border-blue-200/60">
-                                        Kls {item.santri.kelas}
+                                        {/^kelas\s+/i.test(item.santri.kelas) ? item.santri.kelas : `Kelas ${item.santri.kelas}`}
                                       </span>
                                     )}
                                     {item.santri.asrama && (
@@ -1350,7 +1353,7 @@ export default function DuplicateReviewModal({
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-500">Kelas:</span>
-                        <strong className="text-gray-900">{s.kelas ? `Kelas ${s.kelas}` : '-'}</strong>
+                        <strong className="text-gray-900">{s.kelas ? (/^kelas\s+/i.test(s.kelas) ? s.kelas : `Kelas ${s.kelas}`) : '-'}</strong>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-gray-500">Asrama / Kamar:</span>
@@ -1498,19 +1501,25 @@ export default function DuplicateReviewModal({
                           {detailLogs.map((log: any) => (
                             <tr key={log.id} className="hover:bg-gray-50/80">
                               <td className="py-1.5 px-2 font-mono whitespace-nowrap text-gray-600">
-                                {formatDateDisplay(log.tanggal || log.created_at)}
+                                {formatDateDisplay(log.tgl_melanggar || log.tanggal || log.created_at)}
                               </td>
                               <td className="py-1.5 px-2 font-bold text-gray-800">
                                 {log.master_jenis?.nama || log.jenis_kegiatan || '-'}
                               </td>
                               <td className="py-1.5 px-2">
-                                <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
-                                  log.status_takziran === 'Selesai'
-                                    ? 'bg-emerald-100 text-emerald-800'
-                                    : 'bg-amber-100 text-amber-800'
-                                }`}>
-                                  {log.status_takziran || 'Pending'}
-                                </span>
+                                {(() => {
+                                  const statusTazir = log.status_tazir || log.status_takziran || 'Belum';
+                                  const isDone = statusTazir === 'Selesai' || statusTazir === 'Sudah';
+                                  return (
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                      isDone
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-amber-100 text-amber-800'
+                                    }`}>
+                                      {statusTazir}
+                                    </span>
+                                  );
+                                })()}
                               </td>
                               <td className="py-1.5 px-2 text-gray-600 truncate max-w-xs">
                                 {log.keterangan || '-'}
@@ -1532,11 +1541,14 @@ export default function DuplicateReviewModal({
                     </div>
                     <div className="text-xs text-gray-700 leading-relaxed space-y-1">
                       <p>{s.catatan || <span className="text-gray-400 italic">Tidak ada catatan di buku induk.</span>}</p>
-                      {detailCatatan.map((c: any) => (
-                        <div key={c.id} className="p-2 bg-gray-50 rounded-lg border text-[11px] text-gray-600">
-                          {c.catatan}
-                        </div>
-                      ))}
+                      {detailCatatan.map((c: any) => {
+                        const rawText = String(c.isi || c.catatan || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+                        return (
+                          <div key={c.id} className="p-2 bg-gray-50 rounded-lg border text-[11px] text-gray-600">
+                            {rawText || '-'}
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1590,9 +1602,9 @@ export default function DuplicateReviewModal({
                   )}
 
                   <IconButton
-                    onClick={() => {
-                      handleIgnoreGroup(detailModalGroup);
-                      handleCloseDetail();
+                    onClick={async () => {
+                      const ok = await handleIgnoreGroup(detailModalGroup);
+                      if (ok) handleCloseDetail();
                     }}
                     title="Tandai seluruh kelompok ini bukan duplikat (abaikan dari review)"
                     label="Abaikan Kelompok"

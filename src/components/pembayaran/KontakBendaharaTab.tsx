@@ -3,6 +3,7 @@ import { bayarSupabase } from '../../lib/bayarSupabase';
 import { Plus, Edit, Trash2, X, Check, Contact, ShieldAlert, Phone } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { formatSingleTagLabel } from '../../services/labelService';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 export default function KontakBendaharaTab() {
   const [bendahara, setBendahara] = useState<any[]>([]);
@@ -10,6 +11,7 @@ export default function KontakBendaharaTab() {
   const [loading, setLoading] = useState(true);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const { dialogProps: bendaharaDialogProps } = useModalA11y(isModalOpen, () => setIsModalOpen(false));
   const [formData, setFormData] = useState<{
     id: string | null;
     name: string;
@@ -205,17 +207,17 @@ export default function KontakBendaharaTab() {
               <div className="flex gap-2 border-t border-slate-100 pt-3">
                 <IconButton
                   label="Edit Bendahara"
-                  icon={<Edit size={14} className="text-amber-700" />}
+                  icon={<Edit size={14} />}
                   iconOnly={true}
-                  variant="gray"
+                  variant="amber"
                   size="sm"
                   onClick={() => { setFormData(b); setIsModalOpen(true); }}
                 />
                 <IconButton
                   label="Hapus Bendahara"
-                  icon={<Trash2 size={14} className="text-rose-600" />}
+                  icon={<Trash2 size={14} />}
                   iconOnly={true}
-                  variant="gray"
+                  variant="rose"
                   size="sm"
                   onClick={() => handleDelete(b.id, b.name)}
                 />
@@ -226,10 +228,10 @@ export default function KontakBendaharaTab() {
       </div>
 
       {isModalOpen && (
-        <div className="ui-overlay">
-          <div className="ui-modal p-6 md:p-8 w-full max-w-md overflow-y-auto border-t-8 border-emerald-800">
-            <div className="flex justify-between items-center mb-6">
-              <h3 className="font-black text-xl text-slate-900 font-display">
+        <div {...bendaharaDialogProps} aria-label={formData.id ? 'Edit Kontak Bendahara' : 'Tambah Kontak Bendahara'} className="ui-overlay" onClick={() => setIsModalOpen(false)}>
+          <div className="ui-modal w-full max-w-md border-t-4 border-emerald-800" onClick={e => e.stopPropagation()}>
+            <div className="ui-modal-header">
+              <h3 className="font-extrabold text-base sm:text-lg text-slate-900 font-display">
                 {formData.id ? 'Edit Kontak Bendahara' : 'Tambah Kontak Bendahara'}
               </h3>
               <IconButton 
@@ -237,69 +239,72 @@ export default function KontakBendaharaTab() {
                 icon={<X size={18}/>} 
                 iconOnly={true} 
                 variant="ghost" 
+                size="sm"
                 onClick={() => setIsModalOpen(false)} 
               />
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Nama Bendahara</label>
-                <input 
-                  required 
-                  value={formData.name} 
-                  onChange={e => setFormData({ ...formData, name: e.target.value })} 
-                  className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-700 transition" 
-                  placeholder="Misal: Ustadz Fahrudin"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Nomor WhatsApp</label>
-                <div className="flex gap-2">
+            <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4">
+                <div>
+                  <label className="ui-label">Nama Bendahara *</label>
                   <input 
                     required 
-                    type="tel" 
-                    value={formData.phone} 
-                    onChange={e => setFormData({ ...formData, phone: e.target.value })} 
-                    placeholder="Contoh: 62812345678" 
-                    className="flex-1 border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-700 transition" 
+                    value={formData.name} 
+                    onChange={e => setFormData({ ...formData, name: e.target.value })} 
+                    className="ui-input font-semibold" 
+                    placeholder="Misal: Ustadz Fahrudin"
                   />
-                  <button 
-                    type="button" 
-                    onClick={handlePickContact} 
-                    className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 px-4 py-3 rounded-xl font-bold transition flex items-center shadow-xs"
-                    title="Pilih dari kontak HP"
-                  >
-                    <Contact size={20} />
-                  </button>
+                </div>
+
+                <div>
+                  <label className="ui-label">Nomor WhatsApp *</label>
+                  <div className="flex gap-2 items-center">
+                    <input 
+                      required 
+                      type="tel" 
+                      value={formData.phone} 
+                      onChange={e => setFormData({ ...formData, phone: e.target.value })} 
+                      placeholder="Contoh: 62812345678" 
+                      className="ui-input flex-1 min-w-0 font-semibold tabular-nums" 
+                    />
+                    <IconButton
+                      type="button"
+                      onClick={handlePickContact}
+                      icon={<Contact size={18} />}
+                      label="Pilih dari kontak HP"
+                      variant="emerald"
+                      size="md"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="ui-label">Label/Kelas yang Dikelola</label>
+                  <div className="flex flex-wrap gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 max-h-48 overflow-y-auto">
+                    {allLabels.length === 0 ? (
+                      <p className="text-xs italic text-slate-400">Belum ada label di sistem</p>
+                    ) : (
+                      allLabels.map(l => (
+                        <label key={l} className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer p-1 rounded hover:bg-slate-200/50 transition">
+                          <input 
+                            type="checkbox" 
+                            checked={(formData.labels || []).includes(l)} 
+                            onChange={(e) => {
+                              if (e.target.checked) setFormData({ ...formData, labels: [...(formData.labels || []), l] });
+                              else setFormData({ ...formData, labels: (formData.labels || []).filter(t => t !== l) });
+                            }} 
+                            className="accent-emerald-700 w-4 h-4 rounded" 
+                          />
+                          {l}
+                        </label>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-400 mb-2 uppercase tracking-widest">Label/Kelas yang Dikelola</label>
-                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200 max-h-48 overflow-y-auto">
-                  {allLabels.length === 0 ? (
-                    <p className="text-xs italic text-slate-400">Belum ada label di sistem</p>
-                  ) : (
-                    allLabels.map(l => (
-                      <label key={l} className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer p-1 rounded hover:bg-slate-200/50 transition">
-                        <input 
-                          type="checkbox" 
-                          checked={(formData.labels || []).includes(l)} 
-                          onChange={(e) => {
-                            if (e.target.checked) setFormData({ ...formData, labels: [...(formData.labels || []), l] });
-                            else setFormData({ ...formData, labels: (formData.labels || []).filter(t => t !== l) });
-                          }} 
-                          className="accent-emerald-700 w-4 h-4 rounded" 
-                        />
-                        {l}
-                      </label>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-4 border-t border-slate-100 mt-4">
+              <div className="ui-modal-footer">
                 <IconButton
                   type="button"
                   label="Batal"

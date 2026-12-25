@@ -114,25 +114,26 @@ export default function UserQuickDetailModal({
   const waUrl = phone ? formatWhatsAppUrl(phone) : '';
 
   return (
-    <div className="ui-overlay">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal max-w-md w-full flex flex-col"
+        className="ui-modal max-w-md w-full"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Draggable */}
         <div 
           {...handleProps}
-          className="bg-white border-b border-slate-100 px-5 py-4 flex items-center justify-between gap-3 cursor-move select-none shrink-0"
+          className="ui-modal-header cursor-move select-none"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
               <UserCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md">
                 Profil Pengguna &amp; Ustadz
               </span>
-              <h3 className="text-base font-extrabold text-slate-900 mt-1 truncate">
+              <h3 className="text-base font-extrabold text-slate-900 mt-0.5 truncate font-display">
                 {userData?.nama_lengkap || userEmailOrName || 'Detail Pengguna'}
               </h3>
             </div>
@@ -148,7 +149,7 @@ export default function UserQuickDetailModal({
         </div>
 
         {/* Content Body */}
-        <div className="p-5 space-y-4 overflow-y-auto flex-1 text-sm">
+        <div className="ui-modal-body space-y-4 text-sm">
           {loading ? (
             <div className="ui-empty" role="status">
               <Loader2 className="w-6 h-6 text-emerald-600 animate-spin" />
@@ -215,13 +216,15 @@ export default function UserQuickDetailModal({
               {/* Action Buttons */}
               <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100">
                 {waUrl ? (
-                  <a href={waUrl} target="_blank" rel="noreferrer">
-                    <IconButton
-                      icon={<MessageSquare className="w-4 h-4" />}
-                      label="Kirim Pesan WhatsApp"
-                      variant="whatsapp"
-                      tooltip={true}
-                    />
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Kirim Pesan WhatsApp"
+                    aria-label="Kirim Pesan WhatsApp"
+                    className="inline-flex items-center justify-center rounded-xl min-h-[42px] min-w-[42px] sm:min-h-[38px] sm:min-w-[38px] p-2.5 bg-[#16A34A] hover:bg-[#15803D] text-white font-bold shadow-xs hover:shadow-md hover:-translate-y-px active:translate-y-0 active:scale-95 transition-all shrink-0"
+                  >
+                    <MessageSquare className="w-4 h-4" />
                   </a>
                 ) : null}
 
@@ -234,7 +237,7 @@ export default function UserQuickDetailModal({
                     icon={<Edit3 className="w-4 h-4" />}
                     label="Edit Pengguna"
                     variant="emerald"
-                    tooltip={true}
+                    size="md"
                   />
                 )}
               </div>

@@ -43,7 +43,7 @@ export function UserSimulationModal({
       const resolved = (uData || []).map((u: any) => {
         const parsedRoles = parseUserRoles(u, rolesList);
         const combinedPerms = getCombinedPermissions(parsedRoles, rolesList);
-        const roleLabels = parseUserRoleLabels(u);
+        const roleLabels = parseUserRoleLabels(u, parsedRoles);
         return {
           ...u,
           roles: parsedRoles,
@@ -87,18 +87,18 @@ export function UserSimulationModal({
       onClick={onClose}
     >
       <div
-        className="ui-modal w-full max-w-2xl max-h-[92vh] flex flex-col"
+        className="ui-modal w-full max-w-2xl"
         onClick={e => e.stopPropagation()}
       >
         {/* HEADER */}
-        <div className="px-5 py-4 bg-white border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
+        <div className="ui-modal-header">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
               <Eye className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base font-extrabold text-slate-900 truncate">Simulasi Pengguna (Super Admin View-As)</h3>
-              <p className="text-xs text-slate-500">
+              <h3 className="text-base font-extrabold text-slate-900 truncate font-display">Simulasi Pengguna (Super Admin View-As)</h3>
+              <p className="text-xs text-slate-500 truncate">
                 Lihat dan uji tampilan, menu, serta hak akses aplikasi sebagai pengguna tertentu
               </p>
             </div>
@@ -254,7 +254,7 @@ export function UserSimulationModal({
         </div>
 
         {/* FOOTER */}
-        <div className="px-5 py-3 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500 shrink-0">
+        <div className="ui-modal-footer !justify-between text-xs text-slate-500 tabular-nums">
           <span>Total {users.length} akun terdaftar ({masterRoles.length} role)</span>
           <IconButton
             icon={<X className="w-4 h-4" />}

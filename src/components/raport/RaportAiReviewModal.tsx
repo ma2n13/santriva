@@ -22,6 +22,12 @@ import {
   getSantriArabicName,
   getNextClassSuggestion
 } from '../../services/academicSettingsService';
+import {
+  getCachedWaliKelasForClass,
+  resolveWaliKelasForClass,
+  resolveEffectiveWaliKelasName
+} from '../../services/waliKelasResolver';
+import { formatRataRata } from '../../data/initialRaportData';
 import type { KeputusanKenaikan } from '../../types/raport';
 
 interface Props {
@@ -41,8 +47,12 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
       status_tinjauan: 'Draft'
     })
   }));
-  const [waliKelasNama, setWaliKelasNama] = useState(raport?.wali_kelas_nama || 'Ustadz Ahmad Sirojudin Abbas, S.E., M.Pd.');
-  const [waliKelasNip, setWaliKelasNip] = useState(raport?.wali_kelas_nip || '19840212 201201 1 003');
+  const [waliKelasNama, setWaliKelasNama] = useState(() =>
+    resolveEffectiveWaliKelasName(
+      raport?.wali_kelas_nama,
+      getCachedWaliKelasForClass(raport?.kelas || '')
+    )
+  );
   const [namaArab, setNamaArab] = useState(
     () => raport?.nama_arab || getSantriArabicName(raport?.santri_id || '', raport?.nama_lengkap).nama_arab
   );
@@ -61,21 +71,33 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
 
   // Sinkronkan state ketika data raport berubah atau modal dibuka
   useEffect(() => {
-    if (raport?.ai_review) {
+    if (!isOpen || !raport) return;
+    let active = true;
+
+    if (raport.ai_review) {
       setAiReview({ ...raport.ai_review });
-      setWaliKelasNama(raport.wali_kelas_nama || 'Ustadz Ahmad Sirojudin Abbas, S.E., M.Pd.');
-      setWaliKelasNip(raport.wali_kelas_nip || '19840212 201201 1 003');
-      setNamaArab(raport.nama_arab || getSantriArabicName(raport.santri_id, raport.nama_lengkap).nama_arab);
-      setNamaArabVerified(Boolean(raport.nama_arab_verified));
-      const suggestion = getNextClassSuggestion(raport.kelas);
-      setKeputusanStatus(raport.keputusan_kenaikan?.status || '');
-      setKeputusanKelasTujuan(
-        raport.keputusan_kenaikan?.kelas_tujuan ||
-          (raport.keputusan_kenaikan?.status === 'tinggal' ? suggestion.kelasTinggal : suggestion.kelasNaik)
-      );
-      setKeputusanCatatan(raport.keputusan_kenaikan?.catatan || '');
     }
-  }, [raport]);
+    const cachedWali = getCachedWaliKelasForClass(raport.kelas);
+    setWaliKelasNama(resolveEffectiveWaliKelasName(raport.wali_kelas_nama, cachedWali));
+    setNamaArab(raport.nama_arab || getSantriArabicName(raport.santri_id, raport.nama_lengkap).nama_arab);
+    setNamaArabVerified(Boolean(raport.nama_arab_verified));
+    const suggestion = getNextClassSuggestion(raport.kelas);
+    setKeputusanStatus(raport.keputusan_kenaikan?.status || '');
+    setKeputusanKelasTujuan(
+      raport.keputusan_kenaikan?.kelas_tujuan ||
+        (raport.keputusan_kenaikan?.status === 'tinggal' ? suggestion.kelasTinggal : suggestion.kelasNaik)
+    );
+    setKeputusanCatatan(raport.keputusan_kenaikan?.catatan || '');
+
+    resolveWaliKelasForClass(raport.kelas).then(assigned => {
+      if (!active || !assigned) return;
+      setWaliKelasNama(prev => resolveEffectiveWaliKelasName(prev, assigned));
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen, raport]);
 
   if (!isOpen) return null;
 
@@ -130,7 +152,7 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
         ditinjau_at: new Date().toISOString()
       },
       wali_kelas_nama: waliKelasNama,
-      wali_kelas_nip: waliKelasNip,
+      wali_kelas_nip: '',
       status: aiReview.status_tinjauan === 'Disetujui' ? 'Final' : 'Ditinjau',
       updated_at: new Date().toISOString()
     };
@@ -146,26 +168,26 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
   };
 
   return (
-    <div className="ui-overlay overflow-y-auto">
-      <div className="ui-modal w-full max-w-4xl flex flex-col">
+    <div className="ui-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="ui-modal w-full max-w-4xl flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* HEADER MODAL */}
-        <div className="px-6 py-4 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
+        <div className="px-4 sm:px-6 py-3.5 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-bold text-base sm:text-lg">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-bold text-sm sm:text-lg font-display truncate">
                   Tinjauan Analisa AI &amp; Saran Wali Kelas
                 </h3>
-                <span className="text-xs bg-emerald-500/30 text-emerald-200 px-2.5 py-0.5 rounded-full border border-emerald-400/40">
+                <span className="text-[11px] bg-emerald-500/30 text-emerald-200 px-2 py-0.5 rounded-full border border-emerald-400/40 shrink-0">
                   {raport.kelas} - {raport.semester}
                 </span>
               </div>
-              <p className="text-xs text-emerald-200/90 font-medium">
-                Santri: <strong className="text-white">{raport.nama_lengkap}</strong> | Rata-rata: <span className="text-amber-300 font-bold">{raport.rata_rata}</span>
+              <p className="text-xs text-emerald-200/90 font-medium truncate tabular-nums">
+                Santri: <strong className="text-white">{raport.nama_lengkap}</strong> | Rata-rata: <span className="text-amber-300 font-bold">{formatRataRata(raport.rata_rata)}</span>
               </p>
             </div>
           </div>
@@ -174,36 +196,37 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
             icon={<X className="w-5 h-5" />}
             label="Tutup Jendela"
             variant="ghost"
+            size="sm"
             onClick={onClose}
-            className="text-white/80 hover:text-white hover:bg-white/10"
+            className="text-white/80 hover:text-white hover:bg-white/10 shrink-0"
           />
         </div>
 
         {/* SUMMARY BAR: INTEGRASI DATA SANTRI */}
-        <div className="bg-emerald-50/80 border-b border-emerald-100 px-6 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="bg-white px-3 py-1 rounded-xl border border-emerald-200 shadow-2xs flex items-center gap-1.5">
-              <BookOpen className="w-3.5 h-3.5 text-emerald-700" />
+        <div className="bg-emerald-50/80 border-b border-emerald-100 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs shrink-0 tabular-nums">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="bg-white px-2.5 py-1 rounded-xl border border-emerald-200 shadow-2xs flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
               <span className="text-slate-500">Akademik:</span>
-              <strong className="text-emerald-950">Rata-rata {raport.rata_rata} (Rank #{raport.peringkat})</strong>
+              <strong className="text-emerald-950">{formatRataRata(raport.rata_rata)} (Rank #{raport.peringkat})</strong>
             </div>
 
-            <div className="bg-white px-3 py-1 rounded-xl border border-emerald-200 shadow-2xs flex items-center gap-1.5">
-              <UserCheck className="w-3.5 h-3.5 text-teal-700" />
-              <span className="text-slate-500">Kehadiran KBM:</span>
+            <div className="bg-white px-2.5 py-1 rounded-xl border border-emerald-200 shadow-2xs flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+              <span className="text-slate-500">KBM:</span>
               <strong className="text-emerald-950">{raport.kbm_summary?.persentase || 100}% Hadir</strong>
             </div>
 
-            <div className="bg-white px-3 py-1 rounded-xl border border-emerald-200 shadow-2xs flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
-              <span className="text-slate-500">Disiplin Pondok:</span>
+            <div className="bg-white px-2.5 py-1 rounded-xl border border-emerald-200 shadow-2xs flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+              <span className="text-slate-500">Disiplin:</span>
               <strong className="text-emerald-950">
-                {raport.pondok_summary?.total_pelanggaran || 0} Catatan ({raport.pondok_summary?.predikat_disiplin_id || 'Tertib'})
+                {raport.pondok_summary?.total_pelanggaran || 0} Cat. ({raport.pondok_summary?.predikat_disiplin_id || 'Tertib'})
               </strong>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <IconButton
               icon={<RefreshCw className={`w-3.5 h-3.5 ${isGenerating ? 'animate-spin' : ''}`} />}
               label={isGenerating ? 'Menghasilkan AI...' : 'Generate Ulang Analisa AI'}
@@ -216,7 +239,7 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
         </div>
 
         {/* MODAL BODY: EDITABLE REVIEW FORMS */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div className="ui-modal-body space-y-4">
           
           <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-3.5 flex items-start gap-3">
             <Bot className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -268,72 +291,72 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
               value={aiReview.analisa_akademik}
               onChange={(e) => setAiReview({ ...aiReview, analisa_akademik: e.target.value })}
               placeholder="Deskripsikan capaian belajar, penguasaan kitab, dan keaktifan di kelas..."
-              className="w-full text-xs sm:text-sm p-3.5 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 outline-none transition-all shadow-2xs leading-relaxed"
+              className="ui-input !rounded-2xl !text-xs sm:!text-sm !p-3 leading-relaxed"
             />
           </div>
 
           {/* SECTION 2: EVALUASI KEDISIPLINAN PONDOK */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-emerald-950 uppercase tracking-wide flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-teal-700" /> 2. Evaluasi Kedisiplinan &amp; Keaktifan Pondok (Data Takziran)
+                <ShieldCheck className="w-4 h-4 text-teal-700 shrink-0" /> 2. Evaluasi Kedisiplinan &amp; Keaktifan Pondok (Data Takziran)
               </label>
-              <span className="text-[11px] text-slate-500">Tercetak di Raport</span>
+              <span className="text-[11px] text-slate-500 shrink-0">Tercetak di Raport</span>
             </div>
             <textarea
               rows={3}
               value={aiReview.evaluasi_kedisiplinan}
               onChange={(e) => setAiReview({ ...aiReview, evaluasi_kedisiplinan: e.target.value })}
               placeholder="Deskripsikan kepatuhan sholat jamaah, kegiatan asrama, roan, dan penyelesaian takzir..."
-              className="w-full text-xs sm:text-sm p-3.5 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 outline-none transition-all shadow-2xs leading-relaxed"
+              className="ui-input !rounded-2xl !text-xs sm:!text-sm !p-3 leading-relaxed"
             />
           </div>
 
           {/* SECTION 3: MASUKAN KHUSUS UNTUK SANTRI */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-emerald-950 uppercase tracking-wide flex items-center gap-1.5">
-                <HeartHandshake className="w-4 h-4 text-amber-700" /> 3. Masukan &amp; Motivasi Khusus untuk Santri
+                <HeartHandshake className="w-4 h-4 text-amber-700 shrink-0" /> 3. Masukan &amp; Motivasi Khusus untuk Santri
               </label>
-              <span className="text-[11px] text-slate-500">Tercetak di Raport</span>
+              <span className="text-[11px] text-slate-500 shrink-0">Tercetak di Raport</span>
             </div>
             <textarea
               rows={3}
               value={aiReview.masukan_santri}
               onChange={(e) => setAiReview({ ...aiReview, masukan_santri: e.target.value })}
               placeholder="Tuliskan nasihat, penguatan adab/akhlak, dan motivasi langsung kepada santri..."
-              className="w-full text-xs sm:text-sm p-3.5 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 outline-none transition-all shadow-2xs leading-relaxed"
+              className="ui-input !rounded-2xl !text-xs sm:!text-sm !p-3 leading-relaxed"
             />
           </div>
 
           {/* SECTION 4: SARAN UNTUK ORANG TUA / WALI */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="text-xs font-bold text-emerald-950 uppercase tracking-wide flex items-center gap-1.5">
-                <Users className="w-4 h-4 text-sky-700" /> 4. Panduan &amp; Saran Sinergi untuk Orang Tua / Wali
+                <Users className="w-4 h-4 text-sky-700 shrink-0" /> 4. Panduan &amp; Saran Sinergi untuk Orang Tua / Wali
               </label>
-              <span className="text-[11px] text-slate-500">Tercetak di Raport</span>
+              <span className="text-[11px] text-slate-500 shrink-0">Tercetak di Raport</span>
             </div>
             <textarea
               rows={3}
               value={aiReview.saran_orangtua}
               onChange={(e) => setAiReview({ ...aiReview, saran_orangtua: e.target.value })}
               placeholder="Arahan bagi orang tua selama liburan: memantau shalat berjamaah, muraja'ah Al-Qur'an, dsb..."
-              className="w-full text-xs sm:text-sm p-3.5 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 outline-none transition-all shadow-2xs leading-relaxed"
+              className="ui-input !rounded-2xl !text-xs sm:!text-sm !p-3 leading-relaxed"
             />
           </div>
 
           {/* SECTION 5: CATATAN PENUTUP WALI KELAS */}
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-emerald-950 uppercase tracking-wide flex items-center gap-1.5">
-              <UserCheck className="w-4 h-4 text-emerald-800" /> 5. Catatan Khusus Wali Kelas
+              <UserCheck className="w-4 h-4 text-emerald-800 shrink-0" /> 5. Catatan Khusus Wali Kelas
             </label>
             <textarea
               rows={2}
               value={aiReview.catatan_wali_kelas || ''}
               onChange={(e) => setAiReview({ ...aiReview, catatan_wali_kelas: e.target.value })}
               placeholder="Pesan personal wali kelas untuk santri..."
-              className="w-full text-xs sm:text-sm p-3.5 bg-white border border-slate-300 rounded-2xl focus:ring-2 focus:ring-emerald-600 focus:border-emerald-600 outline-none transition-all shadow-2xs leading-relaxed"
+              className="ui-input !rounded-2xl !text-xs sm:!text-sm !p-3 leading-relaxed"
             />
           </div>
 
@@ -396,39 +419,28 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
           )}
 
           {/* IDENTITAS PENGESAHAN WALI KELAS & STATUS TINJAUAN */}
-          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="ui-label">
                 Nama Wali Kelas (Pengesah)
               </label>
               <input
                 type="text"
                 value={waliKelasNama}
                 onChange={(e) => setWaliKelasNama(e.target.value)}
-                className="w-full text-xs sm:text-sm py-2 px-3 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
+                placeholder="Nama Wali Kelas (otomatis jika sudah ditetapkan)"
+                className="ui-input !text-xs sm:!text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                NIP / Kode Guru
-              </label>
-              <input
-                type="text"
-                value={waliKelasNip}
-                onChange={(e) => setWaliKelasNip(e.target.value)}
-                className="w-full text-xs sm:text-sm py-2 px-3 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+              <label className="ui-label">
                 Status Tinjauan Raport
               </label>
               <select
                 value={aiReview.status_tinjauan}
                 onChange={(e) => setAiReview({ ...aiReview, status_tinjauan: e.target.value as AiReviewSection['status_tinjauan'] })}
-                className="w-full text-xs sm:text-sm py-2 px-3 bg-white border border-slate-300 rounded-xl focus:ring-2 focus:ring-emerald-600 outline-none font-bold"
+                className="ui-input !text-xs sm:!text-sm font-bold"
               >
                 <option value="Draft">Draft (Masih dalam Penyesuaian)</option>
                 <option value="Ditinjau">Ditinjau Wali Kelas</option>
@@ -440,7 +452,7 @@ export function RaportAiReviewModal({ raport, isOpen, onClose, onSaved }: Props)
         </div>
 
         {/* MODAL FOOTER */}
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <div className="flex items-center gap-2">
             {successMsg ? (
               <span className="text-xs font-bold text-emerald-700 flex items-center gap-1.5 bg-emerald-100 px-3 py-1.5 rounded-xl border border-emerald-300 ">

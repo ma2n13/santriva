@@ -1,7 +1,15 @@
 import { useState, useEffect } from 'react';
-import { X, Check, Plus, Trash2, BookOpen, Clock, Calendar, User } from 'lucide-react';
+import { X, Check, Plus, Trash2, BookOpen, Clock, Calendar, User, Link2 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { useDraggableModal } from '../../hooks/useDraggableModal';
+import {
+  fetchAllLinkableUsers,
+  syncTeacherUserLinksFromSupabase,
+  getTeacherLinkByKode,
+  saveTeacherUserLink,
+  removeTeacherUserLink,
+  type LinkableUserOption
+} from '../../services/teacherAccountSyncService';
 import type { MasterGuru, MasterGuruMapel, BebanMengajarGuru, BebanMengajarDetail } from '../../types/jadwal';
 
 interface Props {
@@ -33,6 +41,8 @@ export default function GuruEditModal({
   const [waktuMengajar, setWaktuMengajar] = useState<string>(guru?.waktu_mengajar || 'FULL');
   const [kontakWa, setKontakWa] = useState<string>(guru?.kontak_wa || '');
   const [catatan, setCatatan] = useState<string>(guru?.catatan || '');
+  const [linkableUsers, setLinkableUsers] = useState<LinkableUserOption[]>([]);
+  const [linkedUserEmail, setLinkedUserEmail] = useState<string>('');
 
   const [teacherMapels, setTeacherMapels] = useState<Array<{ index: number; nama: string; kategori: 'Pesantren' | 'Kemenag' | 'Umum' }>>([
     { index: 1, nama: '', kategori: 'Pesantren' }
@@ -49,6 +59,19 @@ export default function GuruEditModal({
     setWaktuMengajar(guru?.waktu_mengajar || 'FULL');
     setKontakWa(guru?.kontak_wa || '');
     setCatatan(guru?.catatan || '');
+
+    // Muat daftar akun pengguna Santriva dan tautan guru saat ini
+    const existingLocal = guru?.kode ? getTeacherLinkByKode(guru.kode) : null;
+    setLinkedUserEmail(existingLocal?.user_email || '');
+    Promise.all([fetchAllLinkableUsers(), syncTeacherUserLinksFromSupabase()])
+      .then(([users, linksMap]) => {
+        setLinkableUsers(users);
+        if (guru?.kode) {
+          const synced = getTeacherLinkByKode(guru.kode, linksMap);
+          setLinkedUserEmail(synced?.user_email || '');
+        }
+      })
+      .catch(() => {});
 
     const initialTeacherMapels = (guru && guru.kode)
       ? mapels.filter(m => m.kode_guru.toUpperCase() === guru.kode.toUpperCase())
@@ -121,7 +144,7 @@ export default function GuruEditModal({
 
   const totalCalculatedJam = bebanDetails.reduce((sum, b) => sum + (Number(b.jam) || 0), 0);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!kode.trim() || !namaGuru.trim()) return;
 
@@ -156,31 +179,50 @@ export default function GuruEditModal({
       total_jam: totalCalculatedJam
     };
 
+    // Simpan atau hapus tautan akun user Santriva untuk guru ini
+    try {
+      if (linkedUserEmail.trim()) {
+        const chosenUser = linkableUsers.find(
+          u => u.email.toLowerCase() === linkedUserEmail.trim().toLowerCase()
+        );
+        await saveTeacherUserLink({
+          kode_guru: cleanKode,
+          nama_guru: namaGuru.trim(),
+          user_id: chosenUser?.id,
+          user_email: linkedUserEmail.trim().toLowerCase(),
+          user_name: chosenUser?.nama_lengkap || linkedUserEmail.trim()
+        });
+      } else {
+        await removeTeacherUserLink(cleanKode);
+      }
+    } catch { /* ignore */ }
+
     onSaveGuru(updatedGuru, newMapelsList, updatedBeban);
     onClose();
   };
 
   return (
-    <div className="ui-overlay">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal w-full max-w-2xl flex flex-col"
+        className="ui-modal w-full max-w-2xl"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Modal Draggable */}
         <div 
           {...handleProps}
-          className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white p-5 sm:p-6 flex items-center justify-between cursor-move select-none"
+          className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-move select-none shrink-0"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-400 text-emerald-950 flex items-center justify-center font-black text-lg shadow-md shrink-0">
-              {kode || <User className="w-6 h-6" />}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-400 text-emerald-950 flex items-center justify-center font-black text-base shadow-md shrink-0">
+              {kode || <User className="w-5 h-5" />}
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-300 bg-amber-400/20 px-2 py-0.5 rounded">
                 Master Guru &amp; Beban Mengajar
               </span>
-              <h3 className="text-base sm:text-lg font-black text-white mt-0.5 leading-snug">
-                {isNew ? 'Tambah Guru & Alokasi Mengajar Baru' : `Edit Guru & Beban Mengajar: ${namaGuru}`}
+              <h3 className="text-sm sm:text-base font-extrabold text-white mt-0.5 leading-snug truncate font-display">
+                {isNew ? 'Tambah Guru & Alokasi Mengajar Baru' : `Edit Guru: ${namaGuru}`}
               </h3>
             </div>
           </div>
@@ -189,16 +231,16 @@ export default function GuruEditModal({
             icon={<X className="w-4 h-4" />}
             label="Tutup"
             variant="ghost"
-            tooltip={true}
             className="text-white hover:text-amber-300 hover:bg-white/10"
             size="sm"
           />
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1">
-          <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-1">
+        {/* Form dengan Body Scrollable & Sticky Footer */}
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="ui-modal-body space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-1">
               <label className="ui-label">
                 Kode Guru *
               </label>
@@ -209,10 +251,10 @@ export default function GuruEditModal({
                 placeholder="cth: MM, DD"
                 value={kode}
                 onChange={e => setKode(e.target.value.toUpperCase())}
-                className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white font-black text-center text-sm outline-none uppercase"
+                className="ui-input font-black text-center uppercase"
               />
             </div>
-            <div className="col-span-2">
+            <div className="sm:col-span-2">
               <label className="ui-label">
                 Nama Lengkap Ustadz/Guru *
               </label>
@@ -222,7 +264,7 @@ export default function GuruEditModal({
                 placeholder="Nama lengkap beserta gelar"
                 value={namaGuru}
                 onChange={e => setNamaGuru(e.target.value)}
-                className="ui-input"
+                className="ui-input font-semibold"
               />
             </div>
           </div>
@@ -230,7 +272,7 @@ export default function GuruEditModal({
           {/* Ketersediaan Hari & Waktu */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1">
+              <label className="ui-label flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-emerald-700" />
                 Hari Mengajar
               </label>
@@ -243,7 +285,7 @@ export default function GuruEditModal({
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase mb-1 flex items-center gap-1">
+              <label className="ui-label flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-amber-600" />
                 Waktu Mengajar
               </label>
@@ -263,11 +305,11 @@ export default function GuruEditModal({
                 No. WhatsApp / Telepon
               </label>
               <input
-                type="text"
+                type="tel"
                 placeholder="08xxxxxxxxxx"
                 value={kontakWa}
                 onChange={e => setKontakWa(e.target.value)}
-                className="ui-input"
+                className="ui-input tabular-nums"
               />
             </div>
             <div>
@@ -284,15 +326,39 @@ export default function GuruEditModal({
             </div>
           </div>
 
+          {/* Tautkan ke Akun User Santriva */}
+          <div className="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-1.5">
+            <label className="ui-label flex items-center gap-1.5 text-emerald-950 !mb-0">
+              <Link2 className="w-3.5 h-3.5 text-emerald-700" />
+              Tautkan ke Akun User Santriva (Opsional)
+            </label>
+            <select
+              value={linkedUserEmail}
+              onChange={e => setLinkedUserEmail(e.target.value)}
+              aria-label="Tautkan guru ke akun user Santriva"
+              className="ui-input !bg-white text-xs font-semibold cursor-pointer"
+            >
+              <option value="">-- Tidak Ditautkan ke Akun User --</option>
+              {linkableUsers.map(u => (
+                <option key={u.email} value={u.email}>
+                  {u.nama_lengkap} ({u.email}){u.roles.length > 0 ? ` — ${u.roles.join(', ')}` : ''}
+                </option>
+              ))}
+            </select>
+            <p className="text-[10.5px] text-emerald-900/80">
+              Jika ditautkan, saat akun user tersebut login akan otomatis dikenali sebagai guru ini di Jadwal &amp; Input Nilai.
+            </p>
+          </div>
+
           {/* Rincian Mata Pelajaran & Alokasi Beban Mengajar */}
           <div className="pt-3 border-t border-slate-100">
-            <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center justify-between gap-2 mb-2.5 flex-wrap">
               <div className="flex items-center gap-2">
                 <BookOpen className="w-4 h-4 text-emerald-700" />
-                <span className="text-xs font-black text-emerald-950 uppercase tracking-wide">
-                  Rincian Mapel, Target Kelas &amp; Beban Jam
+                <span className="text-xs font-extrabold text-emerald-950 uppercase tracking-wide">
+                  Rincian Mapel &amp; Beban Jam
                 </span>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-950 font-black text-xs">
+                <span className="ui-badge ui-badge-emerald tabular-nums">
                   Total {totalCalculatedJam} Jam
                 </span>
               </div>
@@ -302,7 +368,6 @@ export default function GuruEditModal({
                 icon={<Plus className="w-3.5 h-3.5" />}
                 label="Tambah Mapel / Beban"
                 variant="emerald"
-                tooltip={true}
                 size="sm"
               />
             </div>
@@ -312,9 +377,9 @@ export default function GuruEditModal({
                 const bDetail = bebanDetails[idx] || { index: m.index, mapel: m.nama, target_kelas: 'VII', jam: 2 };
 
                 return (
-                  <div key={idx} className="p-3 bg-slate-50/90 rounded-2xl border border-slate-200 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-900 font-black text-xs flex items-center justify-center shrink-0">
+                  <div key={idx} className="p-3 bg-slate-50/90 rounded-2xl border border-slate-200 space-y-2.5">
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <span className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-900 font-black text-xs flex items-center justify-center shrink-0 tabular-nums">
                         {m.index}
                       </span>
                       <input
@@ -323,12 +388,12 @@ export default function GuruEditModal({
                         placeholder={`Nama Mapel ${m.index} (cth: Nahwu, Fikih)`}
                         value={m.nama}
                         onChange={e => handleMapelNameChange(idx, e.target.value)}
-                        className="flex-1 p-2 rounded-xl border border-slate-200 bg-white text-xs font-bold outline-none"
+                        className="ui-input !py-1.5 flex-1 min-w-[140px] !bg-white text-xs font-bold"
                       />
                       <select
                         value={m.kategori}
                         onChange={e => handleMapelKategoriChange(idx, e.target.value as any)}
-                        className="p-2 rounded-xl border border-slate-200 bg-white text-xs font-bold outline-none text-slate-700 cursor-pointer"
+                        className="ui-input !py-1.5 !w-auto !bg-white text-xs font-bold cursor-pointer"
                       >
                         <option value="Pesantren">Pesantren</option>
                         <option value="Kemenag">Kemenag</option>
@@ -341,15 +406,14 @@ export default function GuruEditModal({
                           icon={<Trash2 className="w-3.5 h-3.5" />}
                           label="Hapus Mapel Ini"
                           variant="rose"
-                          tooltip={true}
                           size="sm"
                         />
                       )}
                     </div>
 
                     {/* Target Kelas & Jam Mengajar */}
-                    <div className="grid grid-cols-3 gap-2 pl-8">
-                      <div className="col-span-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:pl-8">
+                      <div className="sm:col-span-2">
                         <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
                           Target Kelas Sasaran
                         </label>
@@ -358,10 +422,10 @@ export default function GuruEditModal({
                           placeholder="cth: VII, VIII, IX A & IX B"
                           value={bDetail.target_kelas}
                           onChange={e => handleBebanClassChange(idx, e.target.value)}
-                          className="w-full p-2 rounded-xl border border-slate-200 bg-white text-xs font-medium outline-none"
+                          className="ui-input !py-1.5 !bg-white text-xs font-medium"
                         />
                       </div>
-                      <div className="col-span-1">
+                      <div className="sm:col-span-1">
                         <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">
                           Alokasi Jam
                         </label>
@@ -372,9 +436,9 @@ export default function GuruEditModal({
                             max={40}
                             value={bDetail.jam}
                             onChange={e => handleBebanJamChange(idx, parseInt(e.target.value, 10) || 0)}
-                            className="w-full p-2 rounded-xl border border-slate-200 bg-white text-xs font-black text-center outline-none"
+                            className="ui-input !py-1.5 !bg-white text-xs font-black text-center tabular-nums"
                           />
-                          <span className="text-[10px] font-bold text-slate-500">Jam</span>
+                          <span className="text-[10px] font-bold text-slate-500 shrink-0">Jam</span>
                         </div>
                       </div>
                     </div>
@@ -383,9 +447,10 @@ export default function GuruEditModal({
               })}
             </div>
           </div>
+          </div>
 
-          {/* Footer Actions */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+          {/* Sticky Footer Actions */}
+          <div className="ui-modal-footer !justify-between">
             {!isNew && onDeleteGuru ? (
               <IconButton
                 type="button"
@@ -398,7 +463,7 @@ export default function GuruEditModal({
                 icon={<Trash2 className="w-4 h-4" />}
                 label="Hapus Guru"
                 variant="rose"
-                tooltip={true}
+                size="md"
               />
             ) : <div />}
 
@@ -409,14 +474,14 @@ export default function GuruEditModal({
                 icon={<X className="w-4 h-4" />}
                 label="Batal"
                 variant="gray"
-                tooltip={true}
+                size="md"
               />
               <IconButton
                 type="submit"
                 icon={<Check className="w-4 h-4" />}
                 label="Simpan Data Guru & Beban"
                 variant="emerald"
-                tooltip={true}
+                size="md"
               />
             </div>
           </div>

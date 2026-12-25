@@ -6,6 +6,8 @@ import {
 import { IconButton } from '../common/IconButton';
 import { IndoDateInput } from '../common/IndoDateInput';
 import { formatDateLongID } from '../../utils/dateFormat';
+import { formatSantriName } from '../../utils/nameFormat';
+import { formatDateString } from '../../services/kbmAbsensiService';
 import {
   PENGADUAN_TUJUAN_LIST,
   PENGADUAN_JENIS_LIST,
@@ -23,7 +25,7 @@ export default function WaliPengaduanTab({ santri }: Props) {
   const [ditujukanKepada, setDitujukanKepada] = useState<PengaduanTujuan>('Wali Kelas');
   const [jenisPengaduan, setJenisPengaduan] = useState<string>(PENGADUAN_JENIS_LIST[0]);
   const [jenisLainnya, setJenisLainnya] = useState('');
-  const [tanggalKejadian, setTanggalKejadian] = useState(() => new Date().toISOString().split('T')[0]);
+  const [tanggalKejadian, setTanggalKejadian] = useState(() => formatDateString(new Date()));
   const [waktuKejadian, setWaktuKejadian] = useState('');
   const [lokasiKejadian, setLokasiKejadian] = useState('');
   const [terdugaTerlibat, setTerdugaTerlibat] = useState('');
@@ -67,7 +69,7 @@ export default function WaliPengaduanTab({ santri }: Props) {
     try {
       const created = await submitPengaduanWali({
         santri_id: santri?.id || null,
-        santri_nama: santri?.nama_lengkap || '-',
+        santri_nama: santri?.nama_lengkap ? formatSantriName(santri.nama_lengkap) : '-',
         santri_kelas: santri?.kelas || null,
         ditujukan_kepada: ditujukanKepada,
         jenis_pengaduan: finalJenis,
@@ -98,14 +100,14 @@ export default function WaliPengaduanTab({ santri }: Props) {
   return (
     <div className="space-y-5 animate-in fade-in duration-300">
       {/* FORM PENGADUAN */}
-      <div className="bg-white rounded-3xl shadow-card border border-slate-200/80 p-5 sm:p-6">
-        <div className="flex items-start justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
+      <div className="ui-card rounded-2xl sm:rounded-3xl p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3 pb-3.5 mb-4 border-b border-slate-100">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-center justify-center shrink-0">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900">
+              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 font-display">
                 Layanan Pengaduan Wali Santri
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -132,7 +134,7 @@ export default function WaliPengaduanTab({ santri }: Props) {
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* 1. Ditujukan Kepada */}
           <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-2">
+            <label className="ui-label">
               Ditujukan Kepada *
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -160,13 +162,13 @@ export default function WaliPengaduanTab({ santri }: Props) {
           {/* 2. Jenis Pengaduan */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+              <label className="ui-label">
                 Jenis Pengaduan *
               </label>
               <select
                 value={jenisPengaduan}
                 onChange={e => setJenisPengaduan(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 outline-none text-xs sm:text-sm font-bold text-slate-800"
+                className="ui-input font-semibold"
               >
                 {PENGADUAN_JENIS_LIST.map(j => (
                   <option key={j} value={j}>{j}</option>
@@ -176,7 +178,7 @@ export default function WaliPengaduanTab({ santri }: Props) {
 
             {jenisPengaduan === 'Lainnya' ? (
               <div>
-                <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+                <label className="ui-label">
                   Sebutkan Jenis Pengaduan *
                 </label>
                 <input
@@ -185,23 +187,23 @@ export default function WaliPengaduanTab({ santri }: Props) {
                   value={jenisLainnya}
                   onChange={e => setJenisLainnya(e.target.value)}
                   placeholder="Contoh: Masalah komunikasi / kesehatan / dsb."
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-semibold text-slate-800"
+                  className="ui-input font-semibold"
                 />
               </div>
             ) : (
               <div>
-                <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+                <label className="ui-label">
                   Di Mana Kejadiannya (Lokasi) *
                 </label>
                 <div className="relative">
-                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     required
                     value={lokasiKejadian}
                     onChange={e => setLokasiKejadian(e.target.value)}
                     placeholder="Cth: Asrama Kamar 4 / Ruang Kelas 8 / Masjid"
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-semibold text-slate-800"
+                    className="ui-input !pl-9 font-semibold"
                   />
                 </div>
               </div>
@@ -210,18 +212,18 @@ export default function WaliPengaduanTab({ santri }: Props) {
 
           {jenisPengaduan === 'Lainnya' && (
             <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+              <label className="ui-label">
                 Di Mana Kejadiannya (Lokasi) *
               </label>
               <div className="relative">
-                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   required
                   value={lokasiKejadian}
                   onChange={e => setLokasiKejadian(e.target.value)}
                   placeholder="Cth: Asrama Kamar 4 / Ruang Kelas 8 / Masjid"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-semibold text-slate-800"
+                  className="ui-input !pl-9 font-semibold"
                 />
               </div>
             </div>
@@ -230,29 +232,29 @@ export default function WaliPengaduanTab({ santri }: Props) {
           {/* 3. Kapan Kejadiannya */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
-                Tanggal Kejadian *
+              <label className="ui-label">
+                Tanggal Kejadian (DD/MM/YYYY) *
               </label>
               <IndoDateInput
                 required
                 showCalendarIcon
                 value={tanggalKejadian}
                 onChange={e => setTanggalKejadian(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-bold text-slate-800"
+                className="ui-input font-semibold"
               />
             </div>
             <div>
-              <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+              <label className="ui-label">
                 Perkiraan Waktu Kejadian
               </label>
               <div className="relative">
-                <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Clock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={waktuKejadian}
                   onChange={e => setWaktuKejadian(e.target.value)}
                   placeholder="Cth: Sekitar pukul 19.30 / Ba'da Isya"
-                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-semibold text-slate-800"
+                  className="ui-input !pl-9 font-semibold"
                 />
               </div>
             </div>
@@ -260,25 +262,25 @@ export default function WaliPengaduanTab({ santri }: Props) {
 
           {/* 4. Siapa Saja yang Terduga Terlibat */}
           <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+            <label className="ui-label">
               Siapa Saja yang Terduga Terlibat *
             </label>
             <div className="relative">
-              <Users className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <Users className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
               <textarea
                 rows={2}
                 required
                 value={terdugaTerlibat}
                 onChange={e => setTerdugaTerlibat(e.target.value)}
                 placeholder="Tuliskan nama/inisial pihak yang terduga terlibat serta saksi (jika ada)..."
-                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-semibold text-slate-800"
+                className="ui-input !pl-9 font-semibold"
               />
             </div>
           </div>
 
           {/* 5. Kronologi Kejadian */}
           <div>
-            <label className="block text-xs font-extrabold text-slate-700 uppercase tracking-wide mb-1.5">
+            <label className="ui-label">
               Kronologi / Uraian Lengkap Kejadian *
             </label>
             <textarea
@@ -287,30 +289,30 @@ export default function WaliPengaduanTab({ santri }: Props) {
               value={kronologi}
               onChange={e => setKronologi(e.target.value)}
               placeholder="Ceritakan secara rinci kronologi kejadian serta harapan tindak lanjut dari pihak madrasah/pondok..."
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-emerald-600 outline-none text-xs sm:text-sm font-medium text-slate-800"
+              className="ui-input"
             />
           </div>
 
           {/* 6. Identitas Pelapor */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-slate-100">
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">Nama Pelapor (Wali Santri)</label>
+              <label className="ui-label">Nama Pelapor (Wali Santri)</label>
               <input
                 type="text"
                 value={namaPelapor}
                 onChange={e => setNamaPelapor(e.target.value)}
                 placeholder="Nama Bapak/Ibu Wali"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white outline-none text-xs font-semibold"
+                className="ui-input font-semibold"
               />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1">No. WhatsApp untuk Konfirmasi</label>
+              <label className="ui-label">No. WhatsApp untuk Konfirmasi</label>
               <input
                 type="tel"
                 value={noHpPelapor}
                 onChange={e => setNoHpPelapor(e.target.value)}
                 placeholder="08xxxxxxxxxx"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white outline-none text-xs font-semibold font-mono"
+                className="ui-input font-semibold tabular-nums"
               />
             </div>
           </div>
@@ -340,7 +342,7 @@ export default function WaliPengaduanTab({ santri }: Props) {
       </div>
 
       {/* RIWAYAT PENGADUAN */}
-      <div className="bg-white rounded-3xl shadow-card border border-slate-200/80 p-5 sm:p-6">
+      <div className="ui-card rounded-2xl sm:rounded-3xl p-4 sm:p-5">
         <div className="flex items-center justify-between gap-2 mb-4">
           <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
             <MessageSquare className="w-4 h-4 text-emerald-700" />

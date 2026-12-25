@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useDeferredValue, lazy, Suspense } from 'react';
 import {
   Download,
   Upload,
@@ -17,7 +17,9 @@ import {
   Info,
   X,
   Edit3,
-  UserCheck
+  UserCheck,
+  Trash2,
+  RotateCcw
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import {
@@ -39,8 +41,15 @@ import { formatSantriName } from '../../utils/nameFormat';
 import type { NilaiSiswaItem, BobotNilaiConfig, TeacherMapelAssignment } from '../../types/nilai';
 import { ALL_SANTRIVA_CLASSES } from '../../types/nilai';
 import type { MasterGuru } from '../../types/jadwal';
-import { NilaiExcelUploadModal } from './NilaiExcelUploadModal';
-import { NilaiBobotModal } from './NilaiBobotModal';
+const NilaiExcelUploadModal = lazy(() =>
+  import('./NilaiExcelUploadModal').then(m => ({ default: m.NilaiExcelUploadModal }))
+);
+const NilaiBobotModal = lazy(() =>
+  import('./NilaiBobotModal').then(m => ({ default: m.NilaiBobotModal }))
+);
+const GradeCleanupRestoreModal = lazy(() =>
+  import('../raport/GradeCleanupRestoreModal').then(m => ({ default: m.GradeCleanupRestoreModal }))
+);
 
 interface Props {
   userProfile?: any;
@@ -71,11 +80,16 @@ export default function NilaiDashboard({ userProfile }: Props) {
   const [bobot, setBobot] = useState<BobotNilaiConfig>(getLocalBobotNilai());
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isBobotModalOpen, setIsBobotModalOpen] = useState(false);
+  const [cleanupModalState, setCleanupModalState] = useState<{
+    isOpen: boolean;
+    tab: 'clean' | 'restore';
+  }>({ isOpen: false, tab: 'clean' });
   const [selectedSantriModal, setSelectedSantriModal] = useState<{
     item: NilaiSiswaItem;
     index: number;
   } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
   // KKM & Peringatan Nilai Di Bawah KKM (Items #7 & #8)
   const [kkmRevision, setKkmRevision] = useState(0);
@@ -180,7 +194,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
             return;
           }
         }
-      } catch {}
+      } catch { /* ignore */ }
     }
 
     setLoading(true);
@@ -239,7 +253,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
       setHighlightedBelowKkmIds([]);
       try {
         sessionStorage.setItem(sessionCacheKey, JSON.stringify(enrichedData));
-      } catch {}
+      } catch { /* ignore */ }
     } catch (err) {
       console.error('Gagal memuat nilai kelas:', err);
     } finally {
@@ -306,7 +320,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
     if (selectedKelas && currentAssignment) {
       const sessionCacheKey = `dashboard_grades_${selectedKelas}_${currentAssignment.mapel_id}_${tahunAjaran}_${semester}`;
-      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch {}
+      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch { /* ignore */ }
     }
   };
 
@@ -331,7 +345,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
     if (selectedKelas && currentAssignment) {
       const sessionCacheKey = `dashboard_grades_${selectedKelas}_${currentAssignment.mapel_id}_${tahunAjaran}_${semester}`;
-      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch {}
+      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch { /* ignore */ }
     }
   };
 
@@ -363,7 +377,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
     if (selectedKelas && currentAssignment) {
       const sessionCacheKey = `dashboard_grades_${selectedKelas}_${currentAssignment.mapel_id}_${tahunAjaran}_${semester}`;
-      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch {}
+      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch { /* ignore */ }
     }
   };
 
@@ -538,7 +552,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
     setGrades(updated);
     if (selectedKelas && currentAssignment) {
       const sessionCacheKey = `dashboard_grades_${selectedKelas}_${currentAssignment.mapel_id}_${tahunAjaran}_${semester}`;
-      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch {}
+      try { sessionStorage.setItem(sessionCacheKey, JSON.stringify(updated)); } catch { /* ignore */ }
     }
   };
 
@@ -557,33 +571,33 @@ export default function NilaiDashboard({ userProfile }: Props) {
     return { total, rated: ratedCount, avg, max, min };
   }, [grades]);
 
-  // Filter Baris Santri
+  // Filter Baris Santri (deferred agar input tetap instan)
   const filteredGrades = useMemo(() => {
-    if (!searchQuery.trim()) return grades;
-    const q = searchQuery.toLowerCase();
+    if (!deferredSearchQuery.trim()) return grades;
+    const q = deferredSearchQuery.toLowerCase();
     return grades.filter(
       g =>
         g.nama_santri.toLowerCase().includes(q) ||
         (g.nis && g.nis.includes(q))
     );
-  }, [grades, searchQuery]);
+  }, [grades, deferredSearchQuery]);
 
   return (
-    <div className="p-3 sm:p-5 lg:p-6 space-y-6 max-w-7xl mx-auto font-sans pb-24">
+    <div className="ui-page pb-8">
       
       {/* Filter Bar: Periode, Guru (Jika Admin), Mata Pelajaran, dan Kelas */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200/80 shadow-xs space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+      <div className="ui-card p-3.5 sm:p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           
           {/* Tahun Ajaran */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            <label className="ui-label uppercase">
               Tahun Ajaran
             </label>
             <select
               value={tahunAjaran}
               onChange={e => setTahunAjaran(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-700 outline-none"
+              className="ui-input !bg-slate-50/70 focus:!bg-white font-bold tabular-nums"
             >
               <option value="2026/2027">2026/2027</option>
               <option value="2025/2026">2025/2026</option>
@@ -592,13 +606,13 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
           {/* Semester */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            <label className="ui-label uppercase">
               Semester
             </label>
             <select
               value={semester}
               onChange={e => setSemester(e.target.value as 'Ganjil' | 'Genap')}
-              className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-xs font-bold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-700 outline-none"
+              className="ui-input !bg-slate-50/70 focus:!bg-white font-bold"
             >
               <option value="Ganjil">Semester Ganjil</option>
               <option value="Genap">Semester Genap</option>
@@ -608,13 +622,13 @@ export default function NilaiDashboard({ userProfile }: Props) {
           {/* Pemilih Guru (Khusus Super Admin) */}
           {isAdmin && (
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+              <label className="ui-label uppercase">
                 Pilih Guru Pengampu
               </label>
               <select
                 value={selectedTeacherKode}
                 onChange={e => setSelectedTeacherKode(e.target.value)}
-                className="w-full bg-purple-50/50 border border-purple-200 p-2.5 rounded-xl text-xs font-bold text-purple-950 focus:bg-white focus:ring-2 focus:ring-purple-700 outline-none"
+                className="ui-input !bg-purple-50/50 !border-purple-200 font-bold text-purple-950 focus:!bg-white"
               >
                 {allTeachers.map(t => (
                   <option key={t.kode} value={t.kode}>
@@ -627,13 +641,13 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
           {/* Pelajaran (Hanya yang diajar oleh guru) */}
           <div className={isAdmin ? 'lg:col-span-1' : 'lg:col-span-2'}>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            <label className="ui-label uppercase">
               Pelajaran
             </label>
             <select
               value={selectedMapelId}
               onChange={e => setSelectedMapelId(e.target.value)}
-              className="w-full bg-emerald-50/60 border border-emerald-200 p-2.5 rounded-xl text-xs font-black text-emerald-950 focus:bg-white focus:ring-2 focus:ring-emerald-700 outline-none"
+              className="ui-input !bg-emerald-50/60 !border-emerald-200 font-extrabold text-emerald-950 focus:!bg-white"
             >
               {assignments.map(a => (
                 <option key={a.mapel_id} value={a.mapel_id}>
@@ -645,13 +659,13 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
           {/* Kelas */}
           <div>
-            <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+            <label className="ui-label uppercase">
               Pilih Kelas
             </label>
             <select
               value={selectedKelas}
               onChange={e => setSelectedKelas(e.target.value)}
-              className="w-full bg-amber-50/70 border border-amber-200 p-2.5 rounded-xl text-xs font-black text-amber-950 focus:bg-white focus:ring-2 focus:ring-amber-500 outline-none"
+              className="ui-input !bg-amber-50/70 !border-amber-200 font-extrabold text-amber-950 focus:!bg-white"
             >
               {availableClasses.map(k => (
                 <option key={k} value={k}>
@@ -738,44 +752,44 @@ export default function NilaiDashboard({ userProfile }: Props) {
       </div>
 
       {/* Ringkasan Statistik Nilai Kelas */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 tabular-nums">
+        <div className="ui-card p-3 sm:p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Santri Terdaftar</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Santri Terdaftar</span>
             <Users className="w-4 h-4 text-emerald-700" />
           </div>
-          <p className="text-xl font-black text-slate-900 mt-1">{stats.total} Santri</p>
+          <p className="text-lg sm:text-xl font-black text-slate-900 mt-1">{stats.total} Santri</p>
           <span className="text-[10px] text-slate-400">Kelas {selectedKelas}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+        <div className="ui-card p-3 sm:p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Nilai Terinput</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Nilai Terinput</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <p className="text-xl font-black text-emerald-800 mt-1">{stats.rated} / {stats.total}</p>
+          <p className="text-lg sm:text-xl font-black text-emerald-800 mt-1">{stats.rated} / {stats.total}</p>
           <span className="text-[10px] text-emerald-600 font-semibold">
             {stats.total > 0 ? Math.round((stats.rated / stats.total) * 100) : 0}% Tuntas
           </span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+        <div className="ui-card p-3 sm:p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Rata-rata Kelas</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Rata-rata Kelas</span>
             <Award className="w-4 h-4 text-amber-600" />
           </div>
-          <p className="text-xl font-black text-amber-800 mt-1">{stats.avg}</p>
+          <p className="text-lg sm:text-xl font-black text-amber-800 mt-1">{stats.avg}</p>
           <span className="text-[10px] text-amber-700 font-semibold">
-            {getPredikatRaport(stats.avg).id}
+            {getPredikatRaport(stats.avg, activeKkm).id}
           </span>
         </div>
 
-        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+        <div className="ui-card p-3 sm:p-3.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Tertinggi / Terendah</span>
+            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">Tertinggi / Terendah</span>
             <GraduationCap className="w-4 h-4 text-teal-700" />
           </div>
-          <p className="text-xl font-black text-slate-900 mt-1">
+          <p className="text-lg sm:text-xl font-black text-slate-900 mt-1">
             <span className="text-emerald-700">{stats.max}</span> / <span className="text-rose-700">{stats.min}</span>
           </p>
           <span className="text-[10px] text-slate-400">Rentang Capaian</span>
@@ -783,22 +797,22 @@ export default function NilaiDashboard({ userProfile }: Props) {
       </div>
 
       {/* Toolbar Aksi & Tombol Fitur (Mematuhi Aturan ICON-ONLY GEMINI.md) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+      <div className="ui-card p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         
         {/* Sisi Kiri: Search Santri */}
         <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             placeholder="Cari santri / NIS..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 pl-9 pr-3 py-2 rounded-xl text-xs border border-slate-200 focus:bg-white focus:ring-2 focus:ring-emerald-700 outline-none"
+            className="ui-input !pl-9 !py-1.5 text-xs"
           />
         </div>
 
-        {/* Sisi Kanan: Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Sisi Kanan: Action Buttons (1 baris kompak) */}
+        <div className="flex items-center gap-1.5 flex-nowrap overflow-x-auto py-1 -my-1 pr-1 shrink-0">
           {/* Refresh Data */}
           <IconButton
             onClick={() => loadGradesData(true)}
@@ -845,6 +859,24 @@ export default function NilaiDashboard({ userProfile }: Props) {
             size="md"
           />
 
+          {/* Bersihkan Nilai Kelas / Mapel */}
+          <IconButton
+            onClick={() => setCleanupModalState({ isOpen: true, tab: 'clean' })}
+            icon={<Trash2 className="w-4 h-4" />}
+            label="Bersihkan (Hapus) Data Nilai Kelas / Mapel Ini (Backup Otomatis)"
+            variant="rose"
+            size="md"
+          />
+
+          {/* Kembalikan Nilai Terhapus */}
+          <IconButton
+            onClick={() => setCleanupModalState({ isOpen: true, tab: 'restore' })}
+            icon={<RotateCcw className="w-4 h-4" />}
+            label="Kembalikan (Restore) Data Nilai yang Sudah Dihapus"
+            variant="sky"
+            size="md"
+          />
+
           {/* Simpan Semua Nilai (Utama) */}
           <IconButton
             disabled={saving || !dirty}
@@ -883,9 +915,9 @@ export default function NilaiDashboard({ userProfile }: Props) {
       )}
 
       {/* TABEL INPUT NILAI MASSAL */}
-      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+      <div className="ui-table-wrap">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
+          <table className="w-full text-left text-xs border-collapse tabular-nums">
             
             {/* Header Tabel */}
             <thead className="bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white select-none">
@@ -1110,25 +1142,30 @@ export default function NilaiDashboard({ userProfile }: Props) {
         </div>
       </div>
 
-      {/* MODAL UPLOAD EXCEL */}
-      <NilaiExcelUploadModal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
-        existingGrades={grades}
-        bobot={bobot}
-        namaMapel={currentAssignment?.nama_mapel || ''}
-        kelas={selectedKelas}
-        onApplyGrades={handleApplyUploadGrades}
-      />
+      {/* MODAL UPLOAD EXCEL & PENGATURAN BOBOT (Lazy-Loaded) */}
+      <Suspense fallback={null}>
+        {isUploadModalOpen && (
+          <NilaiExcelUploadModal
+            isOpen={isUploadModalOpen}
+            onClose={() => setIsUploadModalOpen(false)}
+            existingGrades={grades}
+            bobot={bobot}
+            namaMapel={currentAssignment?.nama_mapel || ''}
+            kelas={selectedKelas}
+            onApplyGrades={handleApplyUploadGrades}
+          />
+        )}
 
-      {/* MODAL PENGATURAN BOBOT */}
-      <NilaiBobotModal
-        isOpen={isBobotModalOpen}
-        onClose={() => setIsBobotModalOpen(false)}
-        currentBobot={bobot}
-        namaMapel={currentAssignment?.nama_mapel}
-        onSave={handleSaveBobot}
-      />
+        {isBobotModalOpen && (
+          <NilaiBobotModal
+            isOpen={isBobotModalOpen}
+            onClose={() => setIsBobotModalOpen(false)}
+            currentBobot={bobot}
+            namaMapel={currentAssignment?.nama_mapel}
+            onSave={handleSaveBobot}
+          />
+        )}
+      </Suspense>
 
       {/* MODAL DETAIL NILAI & OPSI CATATAN SANTRI */}
       {selectedSantriModal && (
@@ -1324,53 +1361,55 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
       {/* MODAL KONFIRMASI NILAI DI BAWAH KKM (ITEM #8) */}
       {belowKkmWarningList.length > 0 && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl border border-rose-200 shadow-2xl max-w-lg w-full overflow-hidden">
-            <div className="px-5 py-4 bg-rose-600 text-white flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
+        <div className="ui-overlay !z-[90]">
+          <div className="ui-modal max-w-lg border-rose-200">
+            <div className="sticky top-0 z-20 px-4 py-3.5 bg-rose-600 text-white flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0" />
-                <div>
-                  <h3 className="text-sm font-extrabold">Pemberitahuan: Nilai Di Bawah KKM ({activeKkm})</h3>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold truncate">Pemberitahuan: Nilai Di Bawah KKM ({activeKkm})</h3>
                   <p className="text-[11px] text-rose-100">
                     Terdapat {belowKkmWarningList.length} santri dengan nilai di bawah KKM.
                   </p>
                 </div>
               </div>
             </div>
-            <div className="p-5 space-y-3 max-h-[55vh] overflow-y-auto">
+            <div className="ui-modal-body space-y-3">
               <p className="text-xs text-slate-700 leading-relaxed">
                 Daftar santri berikut memiliki nilai akhir di bawah KKM <strong>({activeKkm})</strong>. Apakah nilai tersebut <strong>memang sudah benar</strong> ataukah <strong>mau diubah</strong> terlebih dahulu?
               </p>
               <div className="divide-y divide-slate-100 border border-rose-200 rounded-2xl overflow-hidden bg-rose-50/40">
                 {belowKkmWarningList.map(row => (
-                  <div key={row.santri_id} className="px-3.5 py-2 flex items-center justify-between text-xs">
+                  <div key={row.santri_id} className="px-3.5 py-2 flex items-center justify-between text-xs tabular-nums">
                     <span className="font-bold text-slate-900">{row.nama_santri}</span>
-                    <span className="font-black text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full">
+                    <span className="ui-badge ui-badge-rose">
                       Nilai: {row.nilai} (&lt; {activeKkm})
                     </span>
                   </div>
                 ))}
               </div>
               <p className="text-[11px] text-slate-500">
-                • Pilih <strong>Sudah Benar</strong> agar sistem menyimpan nilai dan tidak menanyakan lagi untuk nilai yang sama.<br />
-                • Pilih <strong>Mau Diubah</strong> untuk kembali mengedit (peringatan akan muncul kembali jika belum diubah saat disimpan).
+                • Pilih <strong>Kuning (Edit)</strong> untuk kembali mengedit nilai.<br />
+                • Pilih <strong>Hijau (Simpan)</strong> jika nilai memang sudah benar dan siap disimpan.
               </p>
             </div>
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
-              <button
+            <div className="ui-modal-footer">
+              <IconButton
                 type="button"
                 onClick={handleRejectBelowKkmToEdit}
-                className="px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-extrabold transition"
-              >
-                Mau Diubah (Edit Dulu)
-              </button>
-              <button
+                icon={<Edit3 className="w-4 h-4" />}
+                label="Mau Diubah (Kembali Edit Nilai)"
+                variant="amber"
+                size="md"
+              />
+              <IconButton
                 type="button"
                 onClick={handleConfirmBelowKkmAlreadyCorrect}
-                className="px-3.5 py-2 rounded-xl bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-extrabold transition shadow-xs"
-              >
-                Memang Sudah Benar (Simpan)
-              </button>
+                icon={<Save className="w-4 h-4" />}
+                label="Memang Sudah Benar (Simpan Nilai)"
+                variant="emerald"
+                size="md"
+              />
             </div>
           </div>
         </div>
@@ -1378,12 +1417,12 @@ export default function NilaiDashboard({ userProfile }: Props) {
 
       {/* MODAL PENGATURAN KKM CEPAT (ADMIN & WAKA KURIKULUM - ITEM #7) */}
       {isKkmModalOpen && canManageKkm && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
-            <div className="px-5 py-4 bg-emerald-900 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-amber-300" />
-                <h3 className="text-sm font-extrabold">Atur Nilai KKM ({tahunAjaran} • {semester})</h3>
+        <div className="ui-overlay !z-[90]">
+          <div className="ui-modal max-w-md">
+            <div className="sticky top-0 z-20 px-4 py-3.5 bg-emerald-900 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <Award className="w-4 h-4 text-amber-300 shrink-0" />
+                <h3 className="text-sm font-extrabold truncate">Atur Nilai KKM ({tahunAjaran} • {semester})</h3>
               </div>
               <IconButton
                 onClick={() => setIsKkmModalOpen(false)}
@@ -1394,9 +1433,9 @@ export default function NilaiDashboard({ userProfile }: Props) {
                 className="text-white hover:bg-white/15 hover:text-white"
               />
             </div>
-            <div className="p-5 space-y-3">
+            <div className="ui-modal-body space-y-3">
               <div>
-                <label className="block text-xs font-extrabold text-slate-700 mb-1.5">
+                <label className="ui-label">
                   Nilai KKM (0–100) Berlaku untuk Semua Mata Pelajaran
                 </label>
                 <input
@@ -1405,14 +1444,14 @@ export default function NilaiDashboard({ userProfile }: Props) {
                   max={100}
                   value={kkmEditValue}
                   onChange={e => setKkmEditValue(Number(e.target.value))}
-                  className="w-full text-center text-2xl font-black py-2.5 rounded-2xl border-2 border-amber-300 bg-amber-50/40 focus:bg-white outline-none text-amber-950"
+                  className="ui-input text-center text-2xl font-black py-2.5 border-2 border-amber-300 bg-amber-50/40 focus:bg-white text-amber-950 tabular-nums"
                 />
               </div>
               <p className="text-[11px] text-slate-500">
                 Satu nilai KKM ini berlaku seragam untuk seluruh mata pelajaran pada Semester {semester} ({tahunAjaran}) dan otomatis digunakan pada validasi Input Nilai &amp; Raport PDF.
               </p>
             </div>
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+            <div className="ui-modal-footer">
               <IconButton
                 onClick={() => setIsKkmModalOpen(false)}
                 icon={<X className="w-4 h-4" />}
@@ -1430,6 +1469,26 @@ export default function NilaiDashboard({ userProfile }: Props) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* MODAL BERSIHKAN & KEMBALIKAN NILAI KELAS / MAPEL */}
+      {cleanupModalState.isOpen && (
+        <Suspense fallback={null}>
+          <GradeCleanupRestoreModal
+            isOpen={cleanupModalState.isOpen}
+            initialTab={cleanupModalState.tab}
+            onClose={() => setCleanupModalState(prev => ({ ...prev, isOpen: false }))}
+            defaultTahunAjaran={tahunAjaran}
+            defaultSemester={semester}
+            defaultKelas={selectedKelas}
+            defaultMapelId={currentAssignment?.mapel_id}
+            defaultNamaMapel={currentAssignment?.nama_mapel}
+            createdBy={userProfile?.nama_lengkap || userProfile?.email}
+            onDataChanged={() => {
+              loadGradesData(true);
+            }}
+          />
+        </Suspense>
       )}
 
     </div>

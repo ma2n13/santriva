@@ -1,5 +1,3 @@
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { supabase } from '../lib/supabase';
 import { bayarSupabase } from '../lib/bayarSupabase';
 import { formatSantriName } from '../utils/nameFormat';
@@ -8,7 +6,7 @@ import { isDateWithinSemesterPeriod } from './academicSettingsService';
 import { getDistinctSubjectsByClass } from './jadwalPelajaranService';
 import { getLocalNilaiRecords } from './nilaiService';
 import { getLocalRaportRecords, updateRaportRecord, createRaportRecordForSantri } from './raportService';
-import { DEFAULT_MAPEL_RAPORT } from '../data/initialRaportData';
+import { DEFAULT_MAPEL_RAPORT, roundRataRata, formatRataRata } from '../data/initialRaportData';
 import type { Santri } from '../types';
 import type {
   WaliKelasStudentSummary,
@@ -149,7 +147,7 @@ export async function fetchWaliKelasDashboardData({
     if (pct === 100) status = 'lengkap';
     else if (pct > 0) status = 'sebagian';
 
-    const avg = filledCount > 0 ? Math.round((scoreSum / filledCount) * 10) / 10 : 0;
+    const avg = filledCount > 0 ? roundRataRata(scoreSum / filledCount) : 0;
 
     return {
       mapel_id: mapel.id,
@@ -203,7 +201,7 @@ export async function fetchWaliKelasDashboardData({
       }
     });
 
-    const rataRata = mapelDiisi > 0 ? Math.round((studentTotalNilai / mapelDiisi) * 10) / 10 : 0;
+    const rataRata = mapelDiisi > 0 ? roundRataRata(studentTotalNilai / mapelDiisi) : 0;
 
     // b. Kehadiran KBM
     let hadir = 0;
@@ -251,7 +249,7 @@ export async function fetchWaliKelasDashboardData({
     if (mapelDibawahKkm >= 3) reasons.push(`${mapelDibawahKkm} pelajaran di bawah KKM`);
     else if (mapelDibawahKkm > 0) reasons.push(`${mapelDibawahKkm} pelajaran di bawah KKM`);
 
-    if (rataRata > 0 && rataRata < 65) reasons.push(`Rata-rata nilai rendah (${rataRata})`);
+    if (rataRata > 0 && rataRata < 65) reasons.push(`Rata-rata nilai rendah (${formatRataRata(rataRata)})`);
 
     if (takziran.belum >= 3) reasons.push(`${takziran.belum} takziran belum tuntas`);
     else if (takziran.belum > 0) reasons.push(`${takziran.belum} takziran belum selesai`);
@@ -330,7 +328,7 @@ export async function fetchWaliKelasDashboardData({
 
   const validAvgScores = studentSummaries.map(s => s.akademik.rata_rata).filter(a => a > 0);
   const avgKelas = validAvgScores.length > 0
-    ? Math.round((validAvgScores.reduce((a, b) => a + b, 0) / validAvgScores.length) * 10) / 10
+    ? roundRataRata(validAvgScores.reduce((a, b) => a + b, 0) / validAvgScores.length)
     : 0;
 
   const validKehadiran = studentSummaries.map(s => s.kehadiran.persentase);
@@ -424,6 +422,10 @@ export async function exportWaliKelasExcel({
   students: WaliKelasStudentSummary[];
   mapelProgress: WaliKelasMapelProgress[];
 }): Promise<void> {
+  const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+    import('exceljs'),
+    import('file-saver')
+  ]);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Santriva - Manajemen Pondok';
 
@@ -457,7 +459,7 @@ export async function exportWaliKelasExcel({
       s.santri.nis || '-',
       formatSantriName(s.santri.nama_lengkap),
       s.santri.jenis_kelamin === 'Perempuan' ? 'P' : 'L',
-      s.akademik.rata_rata || '-',
+      s.akademik.rata_rata > 0 ? s.akademik.rata_rata : '-',
       `${s.kehadiran.persentase}%`,
       s.kehadiran.alpha,
       s.ketertiban.takzir_belum > 0 ? `${s.ketertiban.takzir_belum} Belum Tuntas` : 'Tertib',
@@ -465,6 +467,9 @@ export async function exportWaliKelasExcel({
       s.perhatian.badge_label,
       s.catatan_wali_kelas || '-'
     ]);
+    if (s.akademik.rata_rata > 0) {
+      row.getCell(5).numFmt = '0.00';
+    }
 
     if (s.perhatian.level === 'kritis') {
       row.getCell(10).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEE2E2' } };

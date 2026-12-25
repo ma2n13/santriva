@@ -1,7 +1,5 @@
-import * as XLSX from 'xlsx';
+import type ExcelJS from 'exceljs';
 import { escapeHtml, sanitizeSpreadsheetCell } from './security';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import { KBM_HOURS, type KbmRecord } from '../services/kbmAbsensiService';
 
 const INDO_DAY_NAMES = ['Ahd', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -22,14 +20,15 @@ export interface ExportWaliCalendarOptions extends ExportAttendanceOptions {
 /**
  * Generate dan download file Excel (.xlsx) untuk riwayat absensi bulanan santri
  */
-export function exportAttendanceToExcel({
+export async function exportAttendanceToExcel({
   nama,
   kelas,
   asrama,
   logs,
   types,
   currentDate
-}: ExportAttendanceOptions) {
+}: ExportAttendanceOptions): Promise<void> {
+  const XLSX = await import('xlsx');
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
@@ -272,6 +271,10 @@ export async function exportWaliCalendarToExcel({
     }
   });
 
+  const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+    import('exceljs'),
+    import('file-saver')
+  ]);
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Kalender Absensi', {
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 }

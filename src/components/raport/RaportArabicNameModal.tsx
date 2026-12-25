@@ -106,26 +106,26 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
   const verifiedCount = Object.values(nameMap).filter(v => v.verified).length;
 
   return (
-    <div className="ui-overlay overflow-y-auto">
-      <div className="ui-modal w-full max-w-4xl flex flex-col">
+    <div className="ui-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+      <div className="ui-modal w-full max-w-4xl flex flex-col" onClick={e => e.stopPropagation()}>
         
         {/* HEADER */}
-        <div className="px-5 py-4 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-900 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-amber-400 text-emerald-950 flex items-center justify-center shadow-md shrink-0">
               <Languages className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black">
-                Verifikasi Rekomendasi Nama Arab Santri ({kelas})
+            <div className="min-w-0">
+              <h3 className="text-sm sm:text-lg font-black font-display truncate">
+                Verifikasi Nama Arab Santri ({kelas})
               </h3>
-              <p className="text-xs text-emerald-200">
-                Terverifikasi: <strong>{verifiedCount} / {records.length} Santri</strong> • Akan dicantumkan pada Raport Semester
+              <p className="text-xs text-emerald-200 tabular-nums truncate">
+                Terverifikasi: <strong>{verifiedCount} / {records.length} Santri</strong> • Tercetak di Raport Semester
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <IconButton
               icon={generating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
               label={generating ? 'Membuat Saran AI...' : 'Buat Rekomendasi Nama Arab dengan AI'}
@@ -146,24 +146,76 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
         </div>
 
         {/* INSTRUKSI WAJIB UNTUK WALI KELAS (TASK 13) */}
-        <div className="px-5 py-3 bg-amber-50 border-b border-amber-200 flex items-start gap-3 text-xs text-amber-950 shrink-0">
-          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+        <div className="px-4 sm:px-5 py-2.5 bg-amber-50 border-b border-amber-200 flex items-start gap-2.5 text-xs text-amber-950 shrink-0">
+          <AlertTriangle className="w-4 h-4 sm:w-5 sm:h-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="leading-relaxed">
             <strong className="block text-amber-950">Instruksi Penting untuk Wali Kelas:</strong>
-            Penulisan nama santri dalam Bahasa Arab di bawah ini merupakan rekomendasi otomatis dari AI/transliterasi. <strong>Harap periksa kembali huruf, panjang-pendek (mad), dan ejaan Arab setiap santri dengan teliti</strong> sebelum dicentang terverifikasi, karena nama tersebut akan langsung dicantumkan pada dokumen resmi Raport Semester.
+            Harap periksa huruf, mad, dan ejaan Arab setiap santri sebelum dicentang terverifikasi, karena nama tersebut akan langsung dicantumkan pada dokumen resmi Raport Semester.
           </div>
         </div>
 
-        {/* TABEL NAMA SANTRI */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-          <div className="border border-slate-200 rounded-2xl overflow-x-auto">
-            <table className="w-full min-w-[560px] text-left border-collapse text-xs sm:text-sm">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 font-bold">
+        {/* DAFTAR NAMA SANTRI (MOBILE CARDS + DESKTOP TABLE) */}
+        <div className="ui-modal-body">
+          {/* Mobile Cards (< sm) */}
+          <div className="sm:hidden space-y-2.5">
+            {records.map((rec, idx) => {
+              const row = nameMap[rec.santri_id] || { nama_arab: '', verified: false, source: 'transliteration' };
+              return (
+                <div key={rec.id} className="ui-card p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <strong className="text-xs font-extrabold text-emerald-950 block truncate">
+                        <span className="text-slate-400 mr-1 tabular-nums">{idx + 1}.</span>
+                        {formatSantriName(rec.nama_lengkap)}
+                      </strong>
+                      <span className="text-[10.5px] text-slate-400 font-mono tabular-nums">NIS: {rec.nis || '-'}</span>
+                    </div>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer shrink-0 px-2 py-1 rounded-lg bg-slate-50 border border-slate-200">
+                      <input
+                        type="checkbox"
+                        checked={row.verified}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setNameMap(prev => ({
+                            ...prev,
+                            [rec.santri_id]: { ...row, verified: checked }
+                          }));
+                        }}
+                        className="w-4 h-4 accent-emerald-700 cursor-pointer"
+                      />
+                      <span className={`text-[11px] font-bold ${row.verified ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {row.verified ? 'Valid' : 'Cek'}
+                      </span>
+                    </label>
+                  </div>
+                  <input
+                    type="text"
+                    dir="rtl"
+                    value={row.nama_arab}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNameMap(prev => ({
+                        ...prev,
+                        [rec.santri_id]: { ...row, nama_arab: val, source: 'manual' }
+                      }));
+                    }}
+                    className="ui-input text-right font-serif !text-base font-bold text-emerald-950"
+                    placeholder="اكتب الاسم بالعربية..."
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (>= sm) */}
+          <div className="hidden sm:block ui-table-wrap">
+            <table className="ui-table min-w-[560px]">
+              <thead>
                 <tr>
-                  <th className="py-2.5 px-3 text-center w-10">No</th>
-                  <th className="py-2.5 px-3">Nama Lengkap (Latin)</th>
-                  <th className="py-2.5 px-3 text-right font-serif" dir="rtl">الاسم بالعربية (Edit jika perlu)</th>
-                  <th className="py-2.5 px-3 text-center w-28">Sudah Dicek</th>
+                  <th className="text-center w-10">No</th>
+                  <th>Nama Lengkap (Latin)</th>
+                  <th className="text-right font-serif" dir="rtl">الاسم بالعربية (Edit jika perlu)</th>
+                  <th className="text-center w-28">Sudah Dicek</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
@@ -171,12 +223,12 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
                   const row = nameMap[rec.santri_id] || { nama_arab: '', verified: false, source: 'transliteration' };
                   return (
                     <tr key={rec.id} className="hover:bg-emerald-50/20">
-                      <td className="py-2 px-3 text-center font-bold text-slate-400">{idx + 1}</td>
-                      <td className="py-2 px-3">
+                      <td className="text-center font-bold text-slate-400 tabular-nums">{idx + 1}</td>
+                      <td>
                         <strong className="text-emerald-950 block">{formatSantriName(rec.nama_lengkap)}</strong>
-                        <span className="text-[10px] text-slate-400 font-mono">NIS: {rec.nis || '-'}</span>
+                        <span className="text-[10px] text-slate-400 font-mono tabular-nums">NIS: {rec.nis || '-'}</span>
                       </td>
-                      <td className="py-2 px-3">
+                      <td>
                         <input
                           type="text"
                           dir="rtl"
@@ -188,11 +240,11 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
                               [rec.santri_id]: { ...row, nama_arab: val, source: 'manual' }
                             }));
                           }}
-                          className="w-full text-right font-serif text-base font-bold text-emerald-950 px-3 py-1.5 rounded-xl border border-slate-300 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-200 outline-none bg-white"
+                          className="ui-input text-right font-serif !text-base font-bold text-emerald-950 !py-1.5"
                           placeholder="اكتب الاسم بالعربية..."
                         />
                       </td>
-                      <td className="py-2 px-3 text-center">
+                      <td className="text-center">
                         <label className="inline-flex items-center justify-center gap-1.5 cursor-pointer">
                           <input
                             type="checkbox"
@@ -220,8 +272,8 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
         </div>
 
         {/* FOOTER */}
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2">
+        <div className="ui-modal-footer !justify-between">
+          <div className="flex items-center gap-2 min-w-0">
             <IconButton
               icon={<CheckCircle2 className="w-4 h-4" />}
               label="Tandai Semua Nama Sudah Diperiksa"
@@ -229,8 +281,8 @@ export function RaportArabicNameModal({ isOpen, onClose, kelas, records, onUpdat
               size="sm"
               onClick={handleVerifyAll}
             />
-            <span className="text-[11px] text-slate-500">
-              {verifiedCount} dari {records.length} santri telah diverifikasi
+            <span className="text-[11px] text-slate-500 tabular-nums truncate">
+              {verifiedCount}/{records.length} diverifikasi
             </span>
           </div>
 

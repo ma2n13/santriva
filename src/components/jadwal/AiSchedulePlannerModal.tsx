@@ -99,25 +99,26 @@ export default function AiSchedulePlannerModal({
   };
 
   return (
-    <div className="ui-overlay">
+    <div className="ui-overlay" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal w-full max-w-5xl flex flex-col"
+        className="ui-modal w-full max-w-5xl"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Modal Draggable */}
         <div 
           {...handleProps}
-          className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white p-5 sm:p-6 flex items-center justify-between cursor-move select-none"
+          className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 cursor-move select-none shrink-0"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-400 to-amber-500 text-emerald-950 flex items-center justify-center shadow-lg shrink-0">
-              <Sparkles className="w-6 h-6 animate-pulse" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-amber-400 to-amber-500 text-emerald-950 flex items-center justify-center shadow-lg shrink-0">
+              <Sparkles className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-300 bg-amber-400/20 px-2 py-0.5 rounded">
-                AI Constraint Solver • Drag Header untuk Geser
+                AI Constraint Solver • TA {tahunAjaran} ({semester})
               </span>
-              <h3 className="text-base sm:text-lg font-black text-white mt-0.5 leading-snug">
+              <h3 className="text-sm sm:text-base font-extrabold text-white mt-0.5 leading-snug font-display truncate">
                 Perancang Jadwal Berbasis AI
               </h3>
             </div>
@@ -126,7 +127,6 @@ export default function AiSchedulePlannerModal({
             onClick={onClose}
             icon={<X className="w-4 h-4" />}
             label="Tutup"
-            tooltip={true}
             variant="ghost"
             className="text-white hover:text-amber-300 hover:bg-white/10"
             size="sm"
@@ -134,7 +134,7 @@ export default function AiSchedulePlannerModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1 text-xs">
+        <div className="ui-modal-body space-y-4 text-xs">
           {/* Aturan & Pedoman Penjadwalan */}
           <div className="p-4 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl space-y-2">
             <h4 className="font-black text-emerald-950 flex items-center gap-2 text-xs uppercase tracking-wide">
@@ -284,7 +284,7 @@ export default function AiSchedulePlannerModal({
                   <table className="w-full text-center border-collapse text-[11px]">
                     <thead>
                       <tr className="bg-emerald-50/70 border-b border-emerald-200 text-emerald-950 font-black">
-                        <th className="p-2 w-20 text-left border-r border-emerald-200">Jam</th>
+                        <th className="sticky left-0 z-10 bg-emerald-50 p-2 w-24 text-left border-r border-emerald-200">Jam</th>
                         {KBM_CLASSES.map(cls => (
                           <th key={cls} className="p-2 border-r border-emerald-200 last:border-r-0 min-w-[100px]">
                             Kelas {cls}
@@ -299,14 +299,14 @@ export default function AiSchedulePlannerModal({
                           <React.Fragment key={hour.jam_ke}>
                             {isAfterJam4 && (
                               <tr className="bg-amber-50 text-amber-900 font-extrabold text-[10px]">
-                                <td className="p-1 text-left border-r border-amber-200 font-mono">09.55-10.15</td>
-                                <td colSpan={KBM_CLASSES.length} className="p-1 uppercase tracking-wider">
-                                  ☕ Istirahat &amp; Rehat Dhuha
+                                <td className="sticky left-0 z-10 bg-amber-100 p-1.5 text-left border-r border-amber-200 font-mono tabular-nums">09.55-10.15</td>
+                                <td colSpan={KBM_CLASSES.length} className="p-1.5 uppercase tracking-wider">
+                                  Istirahat &amp; Rehat Dhuha
                                 </td>
                               </tr>
                             )}
                             <tr className="hover:bg-slate-50/60">
-                              <td className="p-2 text-left font-black border-r border-slate-200 bg-slate-50/40 text-slate-700">
+                              <td className="sticky left-0 z-10 p-2 text-left font-black border-r border-slate-200 bg-slate-50 text-slate-700 tabular-nums">
                                 <span>Jam {hour.jam_ke}</span>
                                 <span className="block text-[10px] text-slate-400 font-normal">{hour.waktu}</span>
                               </td>
@@ -357,51 +357,53 @@ export default function AiSchedulePlannerModal({
               {/* MODAL POPUP EDIT SLOT PREVIEW AI */}
               {editingSlot && (
                 <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl space-y-3 animate-in fade-in">
-                  <div className="flex items-center justify-between">
-                    <span className="font-black text-emerald-950 text-xs flex items-center gap-1.5">
-                      <Edit3 className="w-4 h-4 text-emerald-700" />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-emerald-950 text-xs flex items-center gap-1.5">
+                      <Edit3 className="w-4 h-4 text-emerald-700 shrink-0" />
                       Edit Slot Preview AI: {editingSlot.hari} • Jam {editingSlot.jam_ke} • Kelas {editingSlot.kelas}
                     </span>
-                    <button 
-                      type="button" 
+                    <IconButton
+                      type="button"
                       onClick={() => setEditingSlot(null)}
-                      className="text-slate-400 hover:text-slate-700 p-1"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                      icon={<X className="w-3.5 h-3.5" />}
+                      label="Tutup Form Edit Slot"
+                      variant="ghost"
+                      size="sm"
+                    />
                   </div>
                   <form onSubmit={handleUpdateSlot} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Kode Slot / Guru</label>
+                      <label className="ui-label">Kode Slot / Guru</label>
                       <input
                         type="text"
                         value={editingSlot.kode_slot}
                         onChange={e => setEditingSlot({ ...editingSlot, kode_slot: e.target.value })}
-                        className="w-full p-2 bg-white rounded-xl border border-slate-300 font-bold text-xs"
+                        className="ui-input !bg-white font-bold text-xs"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Nama Mapel</label>
+                      <label className="ui-label">Nama Mapel</label>
                       <input
                         type="text"
                         value={editingSlot.nama_mapel}
                         onChange={e => setEditingSlot({ ...editingSlot, nama_mapel: e.target.value })}
-                        className="w-full p-2 bg-white rounded-xl border border-slate-300 font-bold text-xs"
+                        className="ui-input !bg-white font-bold text-xs"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-600 uppercase mb-0.5">Nama Guru</label>
+                      <label className="ui-label">Nama Guru</label>
                       <input
                         type="text"
                         value={editingSlot.nama_guru}
                         onChange={e => setEditingSlot({ ...editingSlot, nama_guru: e.target.value })}
-                        className="w-full p-2 bg-white rounded-xl border border-slate-300 font-bold text-xs"
+                        className="ui-input !bg-white font-bold text-xs"
                       />
                     </div>
                     <div className="sm:col-span-3 flex items-center justify-end gap-2 pt-1">
                       <IconButton
                         type="button"
                         onClick={() => setEditingSlot(null)}
+                        icon={<X className="w-3.5 h-3.5" />}
                         label="Batal"
                         variant="gray"
                         size="sm"
@@ -422,7 +424,7 @@ export default function AiSchedulePlannerModal({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 sm:p-5 bg-slate-50 border-t border-slate-100 flex items-center justify-between">
+        <div className="ui-modal-footer !justify-between">
           <IconButton
             onClick={onClose}
             icon={<X className="w-4 h-4" />}

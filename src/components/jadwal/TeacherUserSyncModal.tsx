@@ -8,7 +8,8 @@ import { useDraggableModal } from '../../hooks/useDraggableModal';
 import { 
   analyzeTeacherUserAccounts, 
   executeTeacherUserSync, 
-  type TeacherUserSyncItem 
+  type TeacherUserSyncItem,
+  type LinkableUserOption
 } from '../../services/teacherAccountSyncService';
 import type { MasterGuru } from '../../types/jadwal';
 
@@ -30,6 +31,7 @@ export default function TeacherUserSyncModal({
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [items, setItems] = useState<TeacherUserSyncItem[]>([]);
+  const [allUsers, setAllUsers] = useState<LinkableUserOption[]>([]);
   const [matchedCount, setMatchedCount] = useState<number>(0);
   const [newCount, setNewCount] = useState<number>(0);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -41,6 +43,7 @@ export default function TeacherUserSyncModal({
       try {
         const res = await analyzeTeacherUserAccounts(teachers);
         setItems(res.items);
+        setAllUsers(res.allUsers || []);
         setMatchedCount(res.matchedCount);
         setNewCount(res.newCount);
       } catch (err) {
@@ -51,6 +54,37 @@ export default function TeacherUserSyncModal({
     }
     loadAnalysis();
   }, [isOpen, teachers]);
+
+  const handleAssignExistingUser = (idx: number, userEmail: string) => {
+    setItems(prev => {
+      const next = [...prev];
+      const target = { ...next[idx] };
+      if (!userEmail) {
+        target.matchedUserId = undefined;
+        target.matchedUserEmail = `guru.${target.kode.toLowerCase()}@daruttauhid.sch.id`;
+        target.matchedUserName = target.namaGuru;
+        target.currentRoles = [];
+        target.action = 'create_new';
+        target.selectedRoleToApply = 'Guru Mapel';
+        target.isExplicitLink = false;
+      } else {
+        const u = allUsers.find(x => x.email.toLowerCase() === userEmail.toLowerCase());
+        const currentRole = u?.roles?.join(', ') || 'Staff';
+        const hasGuruMapel = currentRole.toLowerCase().includes('guru mapel');
+        target.matchedUserId = u?.id;
+        target.matchedUserEmail = u?.email || userEmail;
+        target.matchedUserName = u?.nama_lengkap || userEmail;
+        target.currentRoles = u?.roles || [];
+        target.action = hasGuruMapel ? 'already_synced' : 'merge_role';
+        target.selectedRoleToApply = hasGuruMapel ? currentRole : `${currentRole} • Guru Mapel`;
+        target.isExplicitLink = true;
+      }
+      next[idx] = target;
+      setMatchedCount(next.filter(i => i.action !== 'create_new').length);
+      setNewCount(next.filter(i => i.action === 'create_new').length);
+      return next;
+    });
+  };
 
   if (!isOpen) return null;
 
@@ -69,25 +103,26 @@ export default function TeacherUserSyncModal({
   };
 
   return (
-    <div className="ui-overlay" role="dialog" aria-modal="true">
+    <div className="ui-overlay" role="dialog" aria-modal="true" onClick={onClose}>
       <div 
         style={modalStyle}
-        className="ui-modal max-w-3xl w-full flex flex-col"
+        className="ui-modal max-w-3xl w-full"
+        onClick={e => e.stopPropagation()}
       >
         {/* Header Modal Draggable */}
         <div 
           {...handleProps}
-          className="bg-white border-b border-slate-100 px-4 sm:px-6 py-4 flex items-center justify-between gap-3 cursor-move select-none shrink-0"
+          className="ui-modal-header cursor-move select-none"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center shrink-0">
               <UserCheck className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <span className="ui-badge ui-badge-amber !text-[10px] uppercase tracking-wider">
                 Manajemen Akun User &amp; Phonebook
               </span>
-              <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-1 leading-snug">
+              <h3 className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5 leading-snug font-display truncate">
                 Sinkronisasi Akun User Guru &amp; Role Guru Mapel
               </h3>
             </div>
@@ -96,14 +131,13 @@ export default function TeacherUserSyncModal({
             onClick={onClose}
             icon={<X className="w-4 h-4" />}
             label="Tutup"
-            tooltip={true}
             variant="ghost"
-            size="md"
+            size="sm"
           />
         </div>
 
         {/* Content Body */}
-        <div className="p-4 sm:p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+        <div className="ui-modal-body space-y-4 text-sm">
           {/* Ringkasan Status */}
           <div className="p-4 bg-emerald-50/70 border border-emerald-100 rounded-2xl flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -131,79 +165,89 @@ export default function TeacherUserSyncModal({
           )}
 
           {/* Tabel Review Penggabungan Akun */}
-          <div className="ui-table-wrap">
-            <div className="overflow-x-auto max-h-72 overflow-y-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold tracking-wider sticky top-0 z-10 border-b border-slate-200">
+          <div className="ui-table-wrap max-h-72 overflow-y-auto">
+            <table className="ui-table min-w-[580px]">
+              <thead>
+                <tr>
+                  <th className="w-14 text-center">Kode</th>
+                  <th>Nama Guru di Jadwal</th>
+                  <th>Tautkan ke Akun User</th>
+                  <th>No. WA</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
                   <tr>
-                    <th className="p-2.5 w-14 text-center">Kode</th>
-                    <th className="p-2.5">Nama Guru</th>
-                    <th className="p-2.5">No. Telepon / WA</th>
-                    <th className="p-2.5">Status Akun</th>
-                    <th className="p-2.5">Tindakan Role</th>
+                    <td colSpan={5} className="p-10 text-center text-slate-500 font-semibold">
+                      <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
+                      Menganalisa data pengguna dan phonebook...
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading ? (
-                    <tr>
-                      <td colSpan={5} className="p-10 text-center text-slate-500 font-semibold">
-                        <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-emerald-600" />
-                        Menganalisa data pengguna dan phonebook...
+                ) : (
+                  items.map((item, idx) => (
+                    <tr key={idx}>
+                      <td className="text-center">
+                        <span className="font-black text-emerald-950 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg text-xs">
+                          {item.kode}
+                        </span>
+                      </td>
+                      <td className="font-bold text-slate-900">
+                        {item.namaGuru}
+                        <span className="text-[10px] text-emerald-700 block font-semibold">
+                          {item.selectedRoleToApply}
+                        </span>
+                      </td>
+                      <td>
+                        <select
+                          value={item.action === 'create_new' ? '' : (item.matchedUserEmail || '').toLowerCase()}
+                          onChange={e => handleAssignExistingUser(idx, e.target.value)}
+                          aria-label={`Tautkan user untuk ${item.namaGuru}`}
+                          className="w-full max-w-[230px] text-[11px] font-semibold bg-white border border-slate-300 rounded-lg px-2 py-1.5 outline-none focus:border-emerald-500 cursor-pointer"
+                        >
+                          <option value="">+ Buat Akun Baru (guru.{item.kode.toLowerCase()})</option>
+                          {allUsers.map(u => (
+                            <option key={u.email} value={u.email.toLowerCase()}>
+                              {u.nama_lengkap} ({u.email})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="font-semibold text-slate-700 tabular-nums">
+                        {item.phone ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded font-mono text-[11px]">
+                            <Phone className="w-3 h-3 text-emerald-600" />
+                            {item.phone}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic text-[11px]">-</span>
+                        )}
+                      </td>
+                      <td>
+                        {item.action === 'already_synced' ? (
+                          <span className="ui-badge ui-badge-emerald">
+                            {item.isExplicitLink ? 'Tertaut' : 'Aktif'}
+                          </span>
+                        ) : item.action === 'merge_role' ? (
+                          <span className="ui-badge ui-badge-sky">
+                            Taut &amp; Gabung
+                          </span>
+                        ) : (
+                          <span className="ui-badge ui-badge-amber">
+                            Akun Baru
+                          </span>
+                        )}
                       </td>
                     </tr>
-                  ) : (
-                    items.map((item, idx) => (
-                      <tr key={idx} className="hover:bg-emerald-50/30">
-                        <td className="p-2.5 text-center font-black text-emerald-950 bg-emerald-50 rounded">
-                          {item.kode}
-                        </td>
-                        <td className="p-2.5 font-bold text-slate-900">
-                          {item.namaGuru}
-                          {item.matchedUserEmail && (
-                            <span className="text-[10px] text-slate-400 block font-normal">
-                              {item.matchedUserEmail}
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-2.5 font-semibold text-slate-700">
-                          {item.phone ? (
-                            <span className="inline-flex items-center gap-1 text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded font-mono">
-                              <Phone className="w-3 h-3 text-emerald-600" />
-                              {item.phone}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400 italic">Belum ada nomor</span>
-                          )}
-                        </td>
-                        <td className="p-2.5">
-                          {item.action === 'already_synced' ? (
-                            <span className="ui-badge ui-badge-emerald">
-                              Sudah Aktif
-                            </span>
-                          ) : item.action === 'merge_role' ? (
-                            <span className="ui-badge ui-badge-sky">
-                              Ada Akun (Gabung Role)
-                            </span>
-                          ) : (
-                            <span className="ui-badge ui-badge-amber">
-                              Buat Akun Baru
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-2.5 font-bold text-emerald-900">
-                          {item.selectedRoleToApply}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
 
         {/* Footer Actions */}
-        <div className="px-4 sm:px-6 py-3.5 bg-slate-50/80 border-t border-slate-100 flex items-center justify-between gap-2 shrink-0">
+        <div className="ui-modal-footer !justify-between">
           <IconButton
             onClick={onClose}
             icon={<X className="w-4 h-4" />}

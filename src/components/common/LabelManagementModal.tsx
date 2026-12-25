@@ -291,18 +291,14 @@ export default function LabelManagementModal({
 
       setAllSantri(mergedList);
       setLabels(sorted);
-      if (!selectedLabel && sorted.length > 0) {
-        setSelectedLabel(sorted[0]);
-      } else if (selectedLabel && !sorted.includes(selectedLabel)) {
-        setSelectedLabel(sorted[0] || '');
-      }
+      setSelectedLabel(prev => (!prev || !sorted.includes(prev)) ? (sorted[0] || '') : prev);
     } catch (err: any) {
       console.error('Gagal memuat data santri/label:', err);
       showNotif('error', 'Gagal memuat data: ' + (err.message || err));
     } finally {
       setLoading(false);
     }
-  }, [selectedLabel]);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
@@ -738,7 +734,14 @@ export default function LabelManagementModal({
               {notification.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
               {notification.text}
             </span>
-            <button type="button" onClick={() => setNotification(null)} title="Tutup notifikasi" aria-label="Tutup notifikasi" className="text-slate-600 hover:text-slate-900 p-1 text-xs font-black">✕</button>
+            <IconButton
+              type="button"
+              onClick={() => setNotification(null)}
+              icon={<X size={14} />}
+              label="Tutup notifikasi"
+              variant="ghost"
+              size="sm"
+            />
           </div>
         )}
 
@@ -1195,10 +1198,11 @@ export default function LabelManagementModal({
       {/* MODAL PINDAH MASAL SANTRI ANTAR LABEL (POIN 3)           */}
       {/* ======================================================== */}
       {isMassMoveModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-60 animate-in fade-in">
+        <div className="ui-overlay !z-[60]" onClick={() => !isExecutingMassMove && setIsMassMoveModalOpen(false)}>
           <div 
             style={massModalStyle}
-            className="bg-white rounded-3xl shadow-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden border border-emerald-100 animate-in zoom-in-95"
+            className="ui-modal w-full max-w-xl border border-emerald-100"
+            onClick={e => e.stopPropagation()}
           >
             
             {/* Header Draggable */}
@@ -1410,14 +1414,14 @@ export default function LabelManagementModal({
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-slate-50 border-t border-gray-200 flex items-center justify-between shrink-0">
+            <div className="ui-modal-footer !justify-between">
               <IconButton
                 type="button"
                 onClick={() => setIsMassMoveModalOpen(false)}
+                icon={<X size={16} />}
                 label="Batal"
                 variant="gray"
                 size="md"
-                solid
               />
 
               <IconButton
@@ -1428,7 +1432,6 @@ export default function LabelManagementModal({
                 title="Jalankan pemindahan masal"
                 variant="amber"
                 size="md"
-                solid
                 disabled={isExecutingMassMove || massMoveSelectedIds.length === 0}
               />
             </div>
@@ -1441,10 +1444,11 @@ export default function LabelManagementModal({
       {/* MODAL ATUR LABEL PERORANGAN SANTRI (POIN 4)              */}
       {/* ======================================================== */}
       {editingSantriForLabels && (
-        <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 z-60 animate-in fade-in">
+        <div className="ui-overlay !z-[60]" onClick={() => !isSavingSingleSantri && setEditingSantriForLabels(null)}>
           <div 
             style={singleModalStyle}
-            className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-emerald-100 animate-in zoom-in-95"
+            className="ui-modal w-full max-w-lg border border-emerald-100"
+            onClick={e => e.stopPropagation()}
           >
             
             {/* Header Draggable */}
@@ -1570,14 +1574,14 @@ export default function LabelManagementModal({
             </div>
 
             {/* Footer */}
-            <div className="p-4 bg-slate-50 border-t border-gray-200 flex items-center justify-between shrink-0">
+            <div className="ui-modal-footer !justify-between">
               <IconButton
                 type="button"
                 onClick={() => setEditingSantriForLabels(null)}
+                icon={<X size={16} />}
                 label="Batal"
                 variant="gray"
                 size="md"
-                solid
               />
 
               <IconButton
@@ -1588,7 +1592,6 @@ export default function LabelManagementModal({
                 title="Simpan perubahan label santri ini"
                 variant="emerald"
                 size="md"
-                solid
                 disabled={isSavingSingleSantri}
               />
             </div>

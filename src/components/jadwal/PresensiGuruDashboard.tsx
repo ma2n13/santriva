@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { IndoDateInput } from '../common/IndoDateInput';
+import { formatDateLongID, formatDateShortID } from '../../utils/dateFormat';
 import { 
   fetchMasterGuru,
   fetchJadwalSlots,
@@ -308,52 +309,47 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
     setLeaveRequests(freshLeaves);
   };
 
-  const formattedDateIndo = new Date(selectedDate + 'T00:00:00').toLocaleDateString('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric'
-  });
+  const formattedDateIndo = formatDateLongID(selectedDate, { withWeekday: true });
 
   return (
-    <div className="space-y-6">
+    <div className="ui-page">
       {/* ========================================================= */}
       {/* HEADER UTAMA: PRESENSI MENGAJAR GURU */}
       {/* ========================================================= */}
-      <div className="bg-white rounded-3xl p-5 sm:p-7 shadow-xs border border-slate-200/80">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full inline-flex items-center gap-1.5">
-                <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
+      <div className="ui-card ui-card-body">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="ui-badge ui-badge-emerald uppercase tracking-wider">
+                <UserCheck className="w-3 h-3 text-emerald-700" />
                 Manajemen Kehadiran Dewan Guru
               </span>
-              <span className="text-[10px] font-black text-amber-900 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-full">
+              <span className="ui-badge ui-badge-amber">
                 {formattedDateIndo}
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight font-display">
+            <h1 className="ui-page-title font-display">
               Presensi Mengajar Guru
             </h1>
-            <p className="text-xs sm:text-sm text-slate-500 max-w-2xl leading-relaxed">
+            <p className="ui-page-subtitle max-w-2xl">
               Pantau jadwal mengajar dewan guru hari ini dalam satu kartu terpadu, catat kehadiran langsung per guru dan per jam pelajaran secara cepat dan akurat.
             </p>
           </div>
 
           {/* Date Picker Bar */}
-          <div className="flex items-center gap-2.5 bg-slate-50 p-2 rounded-2xl border border-slate-200/90 self-start lg:self-center">
-            <Calendar className="w-4 h-4 text-emerald-800 ml-1 shrink-0" />
-            <span className="text-xs font-bold text-slate-600">Pilih Tanggal:</span>
+          <div className="flex items-center gap-2 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200/90 self-start lg:self-center shrink-0">
+            <Calendar className="w-4 h-4 text-emerald-800 shrink-0" />
+            <span className="text-xs font-bold text-slate-600">Tanggal:</span>
             <IndoDateInput
               value={selectedDate}
               onChange={e => setSelectedDate(e.target.value)}
-              className="p-2 rounded-xl border border-slate-200 bg-white font-bold text-xs text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer shadow-xs w-[104px]"
+              className="ui-input !py-1.5 !w-[104px] text-xs font-bold cursor-pointer"
             />
           </div>
         </div>
 
         {/* Ringkasan Metrik Cepat (Bisa Diklik untuk Filter Status) */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-6 pt-5 border-t border-slate-100">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 mt-4 pt-4 border-t border-slate-100 tabular-nums">
           <div 
             onClick={() => setStatusFilter('all')}
             role="button"
@@ -487,15 +483,16 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
       )}
 
       {/* ========================================================= */}
-      {/* FILTER & PENCARIAN GURU */}
+      {/* FILTER & PENCARIAN GURU                                   */}
       {/* ========================================================= */}
-      <div className="bg-white p-4 rounded-3xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
+      <div className="ui-card p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
           {/* Filter Status */}
           <select
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
-            className="p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            aria-label="Filter Status Presensi Guru"
+            className="ui-input !w-auto !py-2 text-xs font-bold cursor-pointer"
           >
             <option value="all">Semua Status Guru ({groupedTeachers.length})</option>
             <option value="hadir">Sudah Hadir ({stats.hadir})</option>
@@ -506,14 +503,14 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
           </select>
 
           {/* Search Box */}
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative flex-1 min-w-[180px]">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Cari nama guru, mapel, atau kode..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500"
+              className="ui-input !pl-8 !py-2 text-xs font-medium"
             />
           </div>
         </div>
@@ -530,8 +527,8 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
             }}
             icon={<CheckCircle2 className="w-4 h-4" />}
             label="Setel Semua Hadir"
-            tooltip={true}
             variant="emerald"
+            size="md"
           />
         </div>
       </div>
@@ -792,7 +789,7 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
                       title="Setel Tanpa Keterangan (Alpa)"
                       aria-label="TK (Tanpa Keterangan)"
                     >
-                      TK (Tanpa Keterangan)
+                      TK<span className="hidden sm:inline"> (Alpa)</span>
                     </button>
                   </div>
                 </div>
@@ -805,15 +802,15 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
       {/* ========================================================= */}
       {/* DAFTAR PERMOHONAN IZIN DEWAN GURU                         */}
       {/* ========================================================= */}
-      <div className="bg-white p-5 sm:p-6 rounded-3xl border border-slate-200/80 shadow-xs space-y-3">
+      <div className="ui-card p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span>
-            <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider">
+            <h4 className="text-xs font-black uppercase text-slate-800 tracking-wider tabular-nums">
               Daftar Permohonan Izin Dewan Guru ({leaveRequests.length})
             </h4>
           </div>
-          <span className="text-[11px] text-slate-500 font-medium">
+          <span className="text-[11px] text-slate-500 font-medium tabular-nums">
             Periode Hari KBM: {formattedDateIndo}
           </span>
         </div>
@@ -838,8 +835,8 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
                   >
                     {r.nama_guru} ({r.kode_guru})
                   </button>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    {r.tanggal_mulai} s/d {r.tanggal_selesai} • <strong>{r.kategori_izin}</strong>: {r.keterangan || '-'}
+                  <p className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                    {formatDateShortID(r.tanggal_mulai)} s/d {formatDateShortID(r.tanggal_selesai)} • <strong>{r.kategori_izin}</strong>: {r.keterangan || '-'}
                   </p>
                   {r.tugas_santri && (
                     <p className="text-[10px] text-emerald-800 bg-emerald-50 p-1.5 rounded-lg mt-1 border border-emerald-100">
@@ -865,23 +862,24 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
       </div>
 
       {/* ========================================================= */}
-      {/* MODAL KETERANGAN IZIN GURU (DRAGGABLE)                     */}
+      {/* MODAL KETERANGAN IZIN GURU (DRAGGABLE)                    */}
       {/* ========================================================= */}
       {selectedTeacherForLeave && (
-        <div className="ui-overlay">
+        <div className="ui-overlay" onClick={() => setSelectedTeacherForLeave(null)}>
           <div 
             style={leaveModalStyle}
-            className="ui-modal w-full max-w-md flex flex-col"
+            className="ui-modal w-full max-w-md"
+            onClick={e => e.stopPropagation()}
           >
             <div 
               {...leaveDragHandle}
-              className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white p-5 flex items-center justify-between cursor-move select-none"
+              className="bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-950 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 cursor-move select-none shrink-0"
             >
-              <div>
+              <div className="min-w-0">
                 <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-300 bg-amber-400/20 px-2 py-0.5 rounded">
-                  Form Presensi Guru • Drag Header
+                  Form Presensi Guru
                 </span>
-                <h3 className="text-base font-black text-white mt-0.5">
+                <h3 className="text-base font-extrabold text-white mt-0.5 font-display truncate">
                   Catat Keterangan Izin / Sakit
                 </h3>
               </div>
@@ -889,61 +887,62 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
                 onClick={() => setSelectedTeacherForLeave(null)}
                 icon={<X className="w-4 h-4" />}
                 label="Tutup"
-                tooltip={true}
                 variant="ghost"
                 className="text-white hover:text-amber-300 hover:bg-white/10"
                 size="sm"
               />
             </div>
 
-            <form onSubmit={handleSubmitLeave} className="p-5 space-y-4 text-xs overflow-y-auto flex-1">
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
-                <span className="text-[10px] text-slate-500 uppercase font-bold block">Ustadz / Guru:</span>
-                <p className="text-sm font-black text-emerald-950">{selectedTeacherForLeave.nama_guru} ({selectedTeacherForLeave.kode})</p>
-                <p className="text-xs text-slate-600 mt-0.5">Tanggal: {formattedDateIndo}</p>
+            <form onSubmit={handleSubmitLeave} className="flex flex-col flex-1 min-h-0">
+              <div className="ui-modal-body space-y-4 text-xs">
+                <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                  <span className="text-[10px] text-slate-500 uppercase font-bold block">Ustadz / Guru:</span>
+                  <p className="text-sm font-extrabold text-emerald-950">{selectedTeacherForLeave.nama_guru} ({selectedTeacherForLeave.kode})</p>
+                  <p className="text-xs text-slate-600 mt-0.5 tabular-nums">Tanggal: {formattedDateIndo}</p>
+                </div>
+
+                <div>
+                  <label className="ui-label">Kategori Keterangan</label>
+                  <select
+                    value={leaveKategori}
+                    onChange={e => setLeaveKategori(e.target.value as any)}
+                    className="ui-input font-semibold cursor-pointer"
+                  >
+                    <option value="Izin">Izin</option>
+                    <option value="Sakit">Sakit</option>
+                    <option value="Keperluan Keluarga">Keperluan Keluarga</option>
+                    <option value="Tugas Pesantren">Tugas Luar / Pesantren</option>
+                    <option value="Lainnya">Lainnya</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="ui-label">Alasan / Catatan</label>
+                  <textarea
+                    rows={3}
+                    placeholder="Keterangan atau alasan berhalangan hadir..."
+                    value={leaveAlasan}
+                    onChange={e => setLeaveAlasan(e.target.value)}
+                    className="ui-input"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="ui-label">Kategori Keterangan</label>
-                <select
-                  value={leaveKategori}
-                  onChange={e => setLeaveKategori(e.target.value as any)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
-                >
-                  <option value="Izin">Izin</option>
-                  <option value="Sakit">Sakit</option>
-                  <option value="Keperluan Keluarga">Keperluan Keluarga</option>
-                  <option value="Tugas Pesantren">Tugas Luar / Pesantren</option>
-                  <option value="Lainnya">Lainnya</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="ui-label">Alasan / Catatan</label>
-                <textarea
-                  rows={3}
-                  placeholder="Keterangan atau alasan berhalangan hadir..."
-                  value={leaveAlasan}
-                  onChange={e => setLeaveAlasan(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-medium outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
+              <div className="ui-modal-footer">
                 <IconButton
                   type="button"
                   onClick={() => setSelectedTeacherForLeave(null)}
                   icon={<X className="w-4 h-4" />}
                   label="Batal"
-                  tooltip={true}
                   variant="gray"
+                  size="md"
                 />
                 <IconButton
                   type="submit"
                   icon={<Check className="w-4 h-4" />}
                   label="Simpan Keterangan Izin"
-                  tooltip={true}
                   variant="emerald"
+                  size="md"
                 />
               </div>
             </form>

@@ -1,6 +1,3 @@
-import * as XLSX from 'xlsx';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import type { Santri } from '../types';
 import { formatSantriName } from './nameFormat';
 import { formatSantriStatus } from './statusFormat';
@@ -262,6 +259,10 @@ export async function exportBukuIndukToExcel({
   const mappedRows = mapSantriRows(rows, includeInternalNotes);
 
   if (format === 'xls') {
+    const [XLSX, { saveAs }] = await Promise.all([
+      import('xlsx'),
+      import('file-saver')
+    ]);
     const headerRow = columns.map(c => c.header);
     const dataRows = mappedRows.map(r => columns.map(c => r[c.key] ?? ''));
     const aoa: (string | number)[][] = [
@@ -301,6 +302,10 @@ export async function exportBukuIndukToExcel({
   }
 
   // Format .xlsx menggunakan ExcelJS (styling rapi, header freeze, border, format teks NIK/HP)
+  const [{ default: ExcelJS }, { saveAs }] = await Promise.all([
+    import('exceljs'),
+    import('file-saver')
+  ]);
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Santriva - PP Daruttauhid Al-Alawiyyah Jepara';
   workbook.created = new Date();

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { runLegacySync, srcSupabase, type SyncProgress, type SyncStats } from '../../services/legacySyncService';
 import { IconButton } from '../common/IconButton';
+import { useModalA11y } from '../../hooks/useModalA11y';
 
 interface LegacySyncModalProps {
   isOpen: boolean;
@@ -33,6 +34,9 @@ export default function LegacySyncModal({
   const [progress, setProgress] = useState<SyncProgress | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [syncResult, setSyncResult] = useState<SyncStats | null>(null);
+  const { dialogProps } = useModalA11y(isOpen, () => {
+    if (!isRunning) onClose();
+  });
 
   // Ambil data statistik dari santri-app saat modal dibuka
   useEffect(() => {
@@ -93,20 +97,20 @@ export default function LegacySyncModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-emerald-950/70 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-emerald-900/20 overflow-hidden">
+    <div {...dialogProps} aria-label="Sinkronisasi Absensi & Takziran Legacy" className="ui-overlay">
+      <div className="ui-modal max-w-2xl border-emerald-900/20">
         
-        {/* MODAL HEADER */}
-        <div className="bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white p-5 sm:p-6 flex items-center justify-between border-b border-emerald-800 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-emerald-800/80 rounded-2xl border border-emerald-700 shadow-inner">
-              <RefreshCw className={`w-6 h-6 text-amber-400 ${isRunning ? 'animate-spin' : ''}`} />
+        {/* MODAL HEADER STICKY */}
+        <div className="sticky top-0 z-20 bg-gradient-to-r from-[#032219] via-[#043325] to-[#021812] text-white px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3 border-b border-emerald-800 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2 bg-emerald-800/80 rounded-xl border border-emerald-700 shadow-inner shrink-0">
+              <RefreshCw className={`w-5 h-5 text-amber-400 ${isRunning ? 'animate-spin' : ''}`} />
             </div>
-            <div>
-              <h3 className="text-lg sm:text-xl font-black text-white tracking-tight flex items-center gap-2">
-                Sinkronisasi Absensi & Takziran Legacy
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-black text-white tracking-tight truncate">
+                Sinkronisasi Absensi &amp; Takziran Legacy
               </h3>
-              <p className="text-xs text-emerald-200/80 font-medium">
+              <p className="text-xs text-emerald-200/80 font-medium truncate">
                 Migrasi langsung dari database <span className="font-mono text-amber-300">santri-app</span> ke Santriva
               </p>
             </div>
@@ -114,16 +118,17 @@ export default function LegacySyncModal({
           {!isRunning && (
             <IconButton
               onClick={onClose}
-              icon={<X className="w-5 h-5" />}
+              icon={<X className="w-4 h-4 text-white" />}
               label="Tutup"
               variant="ghost"
+              className="text-white hover:bg-white/20"
               size="sm"
             />
           )}
         </div>
 
         {/* MODAL BODY */}
-        <div className="p-5 sm:p-6 overflow-y-auto space-y-5 text-gray-800">
+        <div className="ui-modal-body space-y-4 text-slate-800">
           
           {/* STATISTIK PERBANDINGAN */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -268,8 +273,8 @@ export default function LegacySyncModal({
           )}
         </div>
 
-        {/* MODAL FOOTER */}
-        <div className="p-4 sm:p-5 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2.5 shrink-0 flex-nowrap">
+        {/* MODAL FOOTER STICKY */}
+        <div className="ui-modal-footer flex-nowrap">
           {!isRunning && !syncResult && (
             <>
               <IconButton

@@ -148,12 +148,12 @@
     @apply text-xs text-slate-500 mt-0.5 leading-snug;
   }
 
-  /* Label & kolom isian formulir (kompak, jelas, tegas pada validasi) */
+  /* Label & kolom isian formulir (kompak, jelas, tegas pada validasi & nyaman di HP) */
   .ui-label {
-    @apply block text-[11px] font-bold text-slate-600 mb-1 tracking-wide;
+    @apply block text-[11px] font-bold text-slate-600 mb-1 tracking-wide leading-tight;
   }
   .ui-input {
-    @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition hover:border-emerald-300/90 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500 disabled:border-slate-200;
+    @apply w-full min-h-[38px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 shadow-xs outline-none transition hover:border-emerald-300/90 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/15 disabled:bg-slate-100 disabled:text-slate-500 disabled:border-slate-200;
   }
   .ui-input-error {
     @apply border-rose-400 bg-rose-50/30 focus:border-rose-500 focus:ring-rose-500/15;
@@ -163,6 +163,12 @@
   }
   .ui-helper-text {
     @apply mt-1 text-[11px] font-medium text-slate-500 leading-snug;
+  }
+
+  /* Optimasi rendering daftar panjang di layar HP */
+  .ui-virtual-row {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 56px;
   }
 
   /* Lencana status */

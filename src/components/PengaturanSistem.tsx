@@ -1,22 +1,30 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useDeferredValue, lazy, Suspense } from 'react';
 import { supabase } from '../lib/supabase';
 import { 
-  ShieldAlert, Users, Plus, Edit3, Trash2, Save, X, CheckSquare, Square, 
+  ShieldAlert, Users, Edit3, Trash2, Save, X,
   XCircle, RefreshCw, Loader2, ShieldCheck, Database, History,
-  Phone, Contact, Copy, Check, AlertTriangle, UserPlus, Clock, Search,
-  Tags, ArrowUp, ArrowDown, ArrowUpDown, GraduationCap, Calendar, Eye, KeyRound
+  Phone, Copy, Check, AlertTriangle, UserPlus, Clock, Search,
+  Tags, ArrowUp, ArrowDown, ArrowUpDown, GraduationCap, Calendar, Eye, KeyRound, Link2
 } from 'lucide-react';
 import { IconButton } from './common/IconButton';
 import { WhatsAppIcon } from './common/WhatsAppIcon';
-import LabelManagementModal from './common/LabelManagementModal';
-import PresetCredentialsModal from './common/PresetCredentialsModal';
-import TeacherUserSyncModal from './jadwal/TeacherUserSyncModal';
-import { AcademicSettingsPanel } from './raport/AcademicSettingsPanel';
-import GeminiKeysManager from './common/GeminiKeysManager';
-import MegaBackupManager from './common/MegaBackupManager';
-import { getLocalMasterGuru } from '../services/jadwalPelajaranService';
+const LabelManagementModal = lazy(() => import('./common/LabelManagementModal'));
+const PresetCredentialsModal = lazy(() => import('./common/PresetCredentialsModal'));
+const TeacherUserSyncModal = lazy(() => import('./jadwal/TeacherUserSyncModal'));
+const AcademicSettingsPanel = lazy(() =>
+  import('./raport/AcademicSettingsPanel').then(m => ({ default: m.AcademicSettingsPanel }))
+);
+const GeminiKeysManager = lazy(() => import('./common/GeminiKeysManager'));
+const MegaBackupManager = lazy(() => import('./common/MegaBackupManager'));
+import { getLocalMasterGuru, fetchMasterGuru } from '../services/jadwalPelajaranService';
 import { 
-  KNOWN_TEACHER_PHONES 
+  KNOWN_TEACHER_PHONES,
+  getLocalTeacherUserLinks,
+  syncTeacherUserLinksFromSupabase,
+  saveTeacherUserLink,
+  removeTeacherUserLinkByEmail,
+  getTeacherLinkForUser,
+  type TeacherUserLink
 } from '../services/teacherAccountSyncService';
 import { srcSupabase } from '../services/legacySyncService';
 import { bayarSupabase } from '../lib/bayarSupabase';
@@ -29,8 +37,11 @@ import {
 } from '../services/userSyncService';
 import { quotePostgrestValue } from '../utils/security';
 import { syncSantriCentral } from '../services/santriSyncService';
-import { UserActivityModal } from './UserActivityModal';
-import UserWhatsAppModal from './UserWhatsAppModal';
+import { clearWaliKelasResolverCache } from '../services/waliKelasResolver';
+const UserActivityModal = lazy(() =>
+  import('./UserActivityModal').then(m => ({ default: m.UserActivityModal }))
+);
+const UserWhatsAppModal = lazy(() => import('./UserWhatsAppModal'));
 import { formatPhoneNumber } from '../utils/phoneFormat';
 import { 
   parseUserRoles, 
@@ -40,247 +51,27 @@ import {
   getRoleBadgeStyle, 
   getPrimaryRoleKey 
 } from '../utils/roleUtils';
+import {
+  customOrder,
+  generateSafeUserId,
+  parseLabels,
+  getStoredPhoneMap,
+  setStoredPhone,
+  markUserDeleted,
+  isUserDeleted,
+  normalizeGuruName,
+  withTimeout,
+  deduplicateAndMergeUsers,
+  getActivityStatus,
+  type EditUserFormState
+} from '../utils/pengaturanUsersHelpers';
 
-const PERMISSIONS_LIST = [
-  { id: 'akses_induk', label: 'Melihat Buku Induk Santri' },
-  { id: 'edit_induk', label: 'Menambah & Mengubah Data Santri' },
-  { id: 'validasi_pengajuan', label: 'Menyetujui/Menolak Usulan Wali' },
-  { id: 'akses_takziran', label: 'Melihat Riwayat Takziran & Absen' },
-  { id: 'input_takziran', label: 'Menginput Pelanggaran/Absen' },
-  { id: 'akses_keuangan', label: 'Melihat & Mengelola Modul Keuangan / Tagihan' },
-  { id: 'kelola_pengguna', label: 'Mengelola Pengguna & Hak Akses' },
-];
-
-function generateSafeUserId(existingId?: string | null, userId?: string | null): string {
-  if (existingId) return existingId;
-  if (userId && !userId.includes('@')) return userId;
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return 'usr-' + Date.now().toString(36);
-}
-
-const customOrder = [
-  "Kelas 7", "Kelas 7 PUTRA", "Kelas 7 PUTRI",
-  "Kelas 8", "Kelas 8 PUTRA", "Kelas 8 PUTRI",
-  "Kelas 9", "Kelas 9 PUTRA", "Kelas 9 PUTRI",
-  "Kelas 10", "Kelas 10 PUTRA", "Kelas 10 PUTRI",
-  "Kelas 11", "Kelas 11 PUTRA", "Kelas 11 PUTRI",
-  "Kelas 12", "Kelas 12 PUTRA", "Kelas 12 PUTRI"
-];
-
-function parseLabels(val: any): string[] {
-  if (!val) return [];
-  if (Array.isArray(val)) {
-    return val.map(x => String(x).trim()).filter(Boolean);
-  }
-  if (typeof val === 'string') {
-    const trimmed = val.trim();
-    if (!trimmed) return [];
-    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed)) {
-          return parsed.map(x => String(x).trim()).filter(Boolean);
-        }
-      } catch {
-        // fallback
-      }
-    }
-    return trimmed.split(',').map(x => x.trim()).filter(Boolean);
-  }
-  return [];
-}
-
-function getStoredPhoneMap(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem('santriva_user_phones') || '{}');
-  } catch {
-    return {};
-  }
-}
-
-function setStoredPhone(email: string, phone: string) {
-  if (!email) return;
-  try {
-    const map = getStoredPhoneMap();
-    if (phone) {
-      map[email.toLowerCase()] = phone;
-    } else {
-      delete map[email.toLowerCase()];
-    }
-    localStorage.setItem('santriva_user_phones', JSON.stringify(map));
-  } catch {
-    // ignore
-  }
-}
-
-const DELETED_USERS_KEY = 'santriva_deleted_users';
-
-function getDeletedUsers(): Set<string> {
-  try {
-    const raw = JSON.parse(localStorage.getItem(DELETED_USERS_KEY) || '[]');
-    return new Set(raw.map((x: string) => String(x).toLowerCase().trim()));
-  } catch {
-    return new Set();
-  }
-}
-
-function markUserDeleted(email?: string | null, id?: string | null) {
-  try {
-    const current = Array.from(getDeletedUsers());
-    const toAdd = [email, id].filter(Boolean).map(x => String(x).toLowerCase().trim());
-    const updated = Array.from(new Set([...current, ...toAdd]));
-    localStorage.setItem(DELETED_USERS_KEY, JSON.stringify(updated));
-  } catch { /* ignore */ }
-}
-
-function isUserDeleted(emailOrId?: string | null): boolean {
-  if (!emailOrId) return false;
-  const set = getDeletedUsers();
-  return set.has(String(emailOrId).toLowerCase().trim());
-}
-
-function normalizeGuruName(str: string): string {
-  if (!str) return '';
-  return str
-    .toLowerCase()
-    .replace(/(kh\.|ustadz|ustadzah|kyai|bapak|agus|apt\.|alhafidz|alhafidzah|s\.pd|s\.s|s\.kom\.i|s\.e|s\.si|s\.th\.i|s\.ag|s\.m|m\.pd|lc|m\.pharm|sci|s\.psi)/gi, '')
-    .replace(/[^a-z0-9]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
- * Pembungkus Promise dengan batas waktu maksimal agar query remote lambat tidak memblokir UI
- */
-async function withTimeout<T>(promise: PromiseLike<T> | Promise<T>, ms = 2500, fallback: T): Promise<T> {
-  return Promise.race([
-    Promise.resolve(promise),
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))
-  ]);
-}
-
-/**
- * Menggabungkan dan membersihkan duplikasi role serta menggabungkan akun user/guru yang sama
- */
-function deduplicateAndMergeUsers(userList: any[]): any[] {
-  const byKey = new Map<string, any>();
-
-  userList.forEach(u => {
-    if (isUserDeleted(u.email) || isUserDeleted(u.id)) return;
-
-    // Kumpulkan seluruh role mentah dari berbagai properti
-    const rawRoles: string[] = [];
-    if (Array.isArray(u.roles)) rawRoles.push(...u.roles);
-    if (u.master_role?.nama_role) rawRoles.push(u.master_role.nama_role);
-    if (u.usulan_role) {
-      u.usulan_role.split('•').forEach((r: string) => rawRoles.push(r.trim()));
-    }
-
-    // Bersihkan duplikasi role (case-insensitive & whitespace trimmed)
-    const uniqueRolesMap = new Map<string, string>();
-    rawRoles.forEach(r => {
-      const clean = r.trim();
-      if (clean) uniqueRolesMap.set(clean.toLowerCase(), clean);
-    });
-    const cleanRoles = Array.from(uniqueRolesMap.values());
-
-    // Kunci unik penggabungan:
-    // 1. Email jika valid
-    // 2. Atau nama guru yang dinormalisasi jika akun guru
-    const normEmail = (u.email || '').toLowerCase().trim();
-    const normName = normalizeGuruName(u.nama_lengkap || u.nickname || '');
-    const key = normEmail || `name_${normName}`;
-
-    // Cari akun yang mungkin merujuk orang yang sama
-    const existing = byKey.get(key) || (normName ? Array.from(byKey.values()).find(ex => {
-      const exName = normalizeGuruName(ex.nama_lengkap || ex.nickname || '');
-      return exName && normName && (exName === normName);
-    }) : null);
-
-    if (existing) {
-      // Gabungkan role tanpa duplikasi
-      const combinedRolesMap = new Map<string, string>();
-      (existing.roles || []).forEach((r: string) => combinedRolesMap.set(r.toLowerCase(), r));
-      cleanRoles.forEach((r: string) => combinedRolesMap.set(r.toLowerCase(), r));
-      existing.roles = Array.from(combinedRolesMap.values());
-
-      // Update usulan_role yang bersih
-      existing.usulan_role = existing.roles.join(' • ');
-
-      // Lengkapi info telepon jika belum ada
-      if (!existing.phone && u.phone) existing.phone = u.phone;
-      if (u.kode_guru && !existing.kode_guru) existing.kode_guru = u.kode_guru;
-
-      // Gabungkan label
-      const exLabels = Array.isArray(existing.labels) ? existing.labels : [];
-      const uLabels = Array.isArray(u.labels) ? u.labels : [];
-      existing.labels = Array.from(new Set([...exLabels, ...uLabels]));
-    } else {
-      u.roles = cleanRoles.length > 0 ? cleanRoles : ['Staff'];
-      u.usulan_role = u.roles.join(' • ');
-      byKey.set(key, u);
-    }
-  });
-
-  return Array.from(byKey.values());
-}
-
-function getActivityStatus(u: any, currentTime: number) {
-  const timestamp = u.last_seen || u.created_at;
-  if (!timestamp) {
-    return {
-      isInactive24h: true,
-      label: 'Tidak aktif > 24 jam',
-      timeText: 'Belum pernah login',
-      diffHours: 999
-    };
-  }
-
-  const time = new Date(timestamp).getTime();
-  if (isNaN(time)) {
-    return {
-      isInactive24h: true,
-      label: 'Tidak aktif > 24 jam',
-      timeText: 'Waktu tidak valid',
-      diffHours: 999
-    };
-  }
-
-  const diffMs = Math.max(0, currentTime - time);
-  const diffHours = diffMs / (1000 * 60 * 60);
-
-  const formatRelative = (ms: number) => {
-    const mins = Math.floor(ms / (1000 * 60));
-    if (mins < 1) return 'Baru saja';
-    if (mins < 60) return `${mins} mnt lalu`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours} jam lalu`;
-    const days = Math.floor(hours / 24);
-    if (days < 30) return `${days} hari lalu`;
-    const months = Math.floor(days / 30);
-    return `${months} bln lalu`;
-  };
-
-  const relTime = formatRelative(diffMs);
-
-  if (diffHours > 24) {
-    return {
-      isInactive24h: true,
-      label: 'Tidak aktif > 24 jam',
-      timeText: `Terakhir aktif: ${relTime}`,
-      diffHours
-    };
-  }
-
-  return {
-    isInactive24h: false,
-    label: 'Aktif (< 24 jam)',
-    timeText: `Aktif: ${relTime}`,
-    diffHours
-  };
-}
+const PengaturanRoleTab = lazy(() =>
+  import('./pengaturan/PengaturanRoleTab').then(m => ({ default: m.PengaturanRoleTab }))
+);
+const PengaturanEditUserModal = lazy(() =>
+  import('./pengaturan/PengaturanEditUserModal').then(m => ({ default: m.PengaturanEditUserModal }))
+);
 
 interface PengaturanSistemProps {
   isRealSuperAdmin?: boolean;
@@ -321,6 +112,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
 
   // Filter & Search Pengguna
   const [userSearchQuery, setUserSearchQuery] = useState('');
+  const deferredUserSearchQuery = useDeferredValue(userSearchQuery);
   const [userSortOption, setUserSortOption] = useState<
     'name-asc' | 'name-desc' | 'role-asc' | 'role-desc' | 'activity-recent' | 'activity-oldest'
   >('name-asc');
@@ -336,6 +128,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
   // Modal Sinkronisasi Dewan Guru ke User
   const [isTeacherSyncModalOpen, setIsTeacherSyncModalOpen] = useState(false);
   const [teachersList, setTeachersList] = useState<any[]>(() => getLocalMasterGuru());
+  const [teacherUserLinks, setTeacherUserLinks] = useState<Record<string, TeacherUserLink>>(() => getLocalTeacherUserLinks());
 
   // Modal Manajemen Label & Kelas
   const [isLabelModalOpen, setIsLabelModalOpen] = useState(false);
@@ -343,18 +136,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
   // Modal Edit / Tambah Seluruh Data Pengguna
   const [isEditUserModalOpen, setIsEditUserModalOpen] = useState(false);
   const [isAddMode, setIsAddMode] = useState(false);
-  const [editUserForm, setEditUserForm] = useState<{
-    id: string;
-    originalEmail: string;
-    email: string;
-    nama_lengkap: string;
-    phone: string;
-    role_id: string;
-    roles: string[];
-    role_labels: Record<string, string[]>;
-    status_akun: string;
-    labels: string[];
-  }>({
+  const [editUserForm, setEditUserForm] = useState<EditUserFormState>({
     id: '',
     originalEmail: '',
     email: '',
@@ -364,7 +146,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
     roles: ['Guru'],
     role_labels: { 'Guru': [] },
     status_akun: 'Aktif',
-    labels: []
+    labels: [],
+    linked_teacher_kode: ''
   });
   const [activeRoleForLabels, setActiveRoleForLabels] = useState<string>('Guru');
   const [isSavingUser, setIsSavingUser] = useState(false);
@@ -533,6 +316,12 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
               if (!u.phone && (mu.phone || mu.no_hp)) {
                 u.phone = mu.phone || mu.no_hp;
                 setStoredPhone(normEmail, u.phone);
+              }
+              if (mu.assigned_tags) {
+                u.assigned_tags = mu.assigned_tags;
+              }
+              if (Array.isArray(mu.assigned_types) && mu.assigned_types.length > 0) {
+                u.assigned_types = mu.assigned_types;
               }
               const parsedMuTags = parseLabels(mu.assigned_tags);
               if (parsedMuTags.length > 0) {
@@ -771,6 +560,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
     fetchRoles();
     fetchUsers();
     fetchLabels();
+    fetchMasterGuru().then(list => { if (list.length > 0) setTeachersList(list); }).catch(() => {});
+    syncTeacherUserLinksFromSupabase().then(setTeacherUserLinks).catch(() => {});
     setCurrentTime(Date.now());
   }, []);
 
@@ -781,8 +572,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
   const filteredUsers = useMemo(() => {
     // 1. Filter Pencarian Lengkap: nama, email, nomor whatsapp, role, atau kelas
     let result = users.filter(u => {
-      if (userSearchQuery.trim()) {
-        const q = userSearchQuery.toLowerCase().trim();
+      if (deferredUserSearchQuery.trim()) {
+        const q = deferredUserSearchQuery.toLowerCase().trim();
         const qDigits = q.replace(/\D/g, '');
         const nameMatch = (u.nama_lengkap || '').toLowerCase().includes(q);
         const emailMatch = (u.email || '').toLowerCase().includes(q);
@@ -847,7 +638,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
     });
 
     return result;
-  }, [users, userSearchQuery, userSortOption, roles]);
+  }, [users, deferredUserSearchQuery, userSortOption, roles]);
 
   const handleToggleSort = (field: 'name' | 'role' | 'activity') => {
     if (field === 'name') {
@@ -868,6 +659,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
     const userRoleLabels = parseUserRoleLabels(u, userRoles);
     const roleId = u.role_id || roles.find(r => r.nama_role === userRoles[0])?.id || '';
     const combinedFlatLabels = Array.from(new Set(Object.values(userRoleLabels).flat()));
+    const existingTeacherLink = getTeacherLinkForUser(u, teacherUserLinks);
 
     setEditUserForm({
       id: u.id || '',
@@ -879,7 +671,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
       roles: userRoles,
       role_labels: userRoleLabels,
       status_akun: u.status_akun || 'Aktif',
-      labels: combinedFlatLabels
+      labels: combinedFlatLabels,
+      linked_teacher_kode: existingTeacherLink?.kode_guru || ''
     });
     setActiveRoleForLabels(userRoles[0] || 'Guru');
     setLabelSearch('');
@@ -898,7 +691,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
       roles: ['Guru'],
       role_labels: { 'Guru': [] },
       status_akun: 'Aktif',
-      labels: []
+      labels: [],
+      linked_teacher_kode: ''
     });
     setActiveRoleForLabels('Guru');
     setLabelSearch('');
@@ -996,6 +790,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
         setStoredPhone(editUserForm.originalEmail, formattedPhone);
         setStoredRoleLabels(editUserForm.originalEmail, cleanedRoleLabels);
       }
+      clearWaliKelasResolverCache();
 
       // 1. Simpan ke manage_users Santriva lokal
       const { data: exMu } = await supabase.from('manage_users').select('id').ilike('email', editUserForm.originalEmail || editUserForm.email).maybeSingle();
@@ -1010,18 +805,17 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
         assigned_tags: {
           ...cleanedRoleLabels,
           _all: combinedLabels
-        },
-        phone: formattedPhone
+        }
+      };
+
+      const isMissingColumnErr = (err: any, col: string) => {
+        const msg = String(err?.message || '').toLowerCase();
+        return Boolean(err) && (err?.code === 'PGRST204' || msg.includes(col.toLowerCase()));
       };
 
       if (exMu?.id) {
         let { error: errMuUp } = await supabase.from('manage_users').update(muPayload).eq('id', exMu.id);
-        if (errMuUp && errMuUp.message?.includes('column "phone" of relation "manage_users" does not exist')) {
-          delete muPayload.phone;
-          const retry = await supabase.from('manage_users').update(muPayload).eq('id', exMu.id);
-          errMuUp = retry.error;
-        }
-        if (errMuUp && errMuUp.message?.includes('assigned_tags')) {
+        if (errMuUp && isMissingColumnErr(errMuUp, 'assigned_tags')) {
           muPayload.assigned_tags = combinedLabels;
           const retry = await supabase.from('manage_users').update(muPayload).eq('id', exMu.id);
           errMuUp = retry.error;
@@ -1032,14 +826,10 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
         }
       } else {
         let { error: errMuIn } = await supabase.from('manage_users').insert([muPayload]);
-        if (errMuIn && errMuIn.message?.includes('column "phone" of relation "manage_users" does not exist')) {
-          delete muPayload.phone;
+        if (errMuIn && isMissingColumnErr(errMuIn, 'assigned_tags')) {
+          muPayload.assigned_tags = combinedLabels;
           const retry = await supabase.from('manage_users').insert([muPayload]);
           errMuIn = retry.error;
-        }
-        if (errMuIn && errMuIn.message?.includes('assigned_tags')) {
-          muPayload.assigned_tags = combinedLabels;
-          await supabase.from('manage_users').insert([muPayload]);
         }
         if (errMuIn) {
           console.warn('Insert manage_users error, retrying upsert:', errMuIn);
@@ -1147,6 +937,33 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
           console.warn('Gagal update tabel bendahara santri-bayar:', errBendahara);
         }
       }
+
+      // Simpan atau hapus tautan User <-> Nama Guru di Jadwal
+      try {
+        if (editUserForm.linked_teacher_kode.trim()) {
+          const chosenTeacher = teachersList.find(
+            (t: any) => String(t.kode || '').toUpperCase() === editUserForm.linked_teacher_kode.trim().toUpperCase()
+          );
+          const nextLinks = await saveTeacherUserLink({
+            kode_guru: editUserForm.linked_teacher_kode.trim().toUpperCase(),
+            nama_guru: chosenTeacher?.nama_guru || editUserForm.nama_lengkap,
+            user_id: targetPId,
+            user_email: editUserForm.email,
+            user_name: editUserForm.nama_lengkap
+          });
+          setTeacherUserLinks(nextLinks);
+        } else {
+          let nextLinks = await removeTeacherUserLinkByEmail(editUserForm.email);
+          if (editUserForm.originalEmail && editUserForm.originalEmail.toLowerCase() !== editUserForm.email.toLowerCase()) {
+            nextLinks = await removeTeacherUserLinkByEmail(editUserForm.originalEmail);
+          }
+          setTeacherUserLinks(nextLinks);
+        }
+      } catch (linkErr) {
+        console.warn('Gagal memperbarui tautan guru jadwal:', linkErr);
+      }
+
+      clearWaliKelasResolverCache();
 
       // Update state secara optimis/langsung agar UI seketika menampilkan perubahan
       setUsers(prev => prev.map(u => {
@@ -1273,13 +1090,17 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
     }
   };
 
-  const handleRejectUser = async (userId: string, email: string) => {
+  const handleRejectUser = async (userId: string | undefined | null, email: string) => {
     if (confirm('Yakin ingin menolak dan mencabut akses pengguna ini?')) {
-      if (!userId.includes('@')) {
+      if (userId && !userId.includes('@')) {
         await supabase.from('pengguna').update({ role_id: null, status_akun: 'Ditolak' }).eq('id', userId);
+      } else if (email) {
+        await supabase.from('pengguna').update({ role_id: null, status_akun: 'Ditolak' }).ilike('email', email);
       }
       // Perbarui juga di santri-bayar jika ada
-      await bayarSupabase.from('user_roles').update({ status: 'pending' }).eq('email', email);
+      if (email) {
+        await bayarSupabase.from('user_roles').update({ status: 'pending' }).ilike('email', email);
+      }
       fetchUsers();
     }
   };
@@ -1511,7 +1332,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
   };
 
   return (
-    <div className="max-w-6xl mx-auto ui-card rounded-2xl sm:rounded-3xl p-3 sm:p-4 space-y-4 min-h-[calc(100vh-5rem)]">
+    <div className="ui-page">
+    <div className="ui-card rounded-2xl sm:rounded-3xl p-3 sm:p-4 space-y-3.5 min-h-[calc(100vh-5rem)]">
       {/* Header Pengaturan Sistem Kompak */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-slate-100 pb-3">
         <div className="flex items-center gap-2.5">
@@ -1528,7 +1350,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
           </div>
         </div>
 
-        <div role="tablist" aria-label="Tab Pengaturan Sistem" className="bg-slate-100/80 rounded-2xl p-1 flex border border-slate-200/80 w-full md:w-auto gap-1 overflow-x-auto">
+        <div role="tablist" aria-label="Tab Pengaturan Sistem" className="ui-tabs w-full md:w-auto">
           <button 
             type="button"
             role="tab"
@@ -1592,116 +1414,37 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
       </div>
 
       {activeTab === 'ai_backup' && (
-        <div className="space-y-5 animate-in fade-in duration-200">
-          <GeminiKeysManager />
-          <MegaBackupManager />
-        </div>
+        <Suspense fallback={<div className="ui-card p-8 text-center text-xs font-semibold text-slate-500">Memuat panel AI &amp; Backup...</div>}>
+          <div className="space-y-5 animate-in fade-in duration-200">
+            <GeminiKeysManager />
+            <MegaBackupManager />
+          </div>
+        </Suspense>
       )}
 
       {activeTab === 'akademik' && (
-        <AcademicSettingsPanel />
+        <Suspense fallback={<div className="ui-card p-8 text-center text-xs font-semibold text-slate-500">Memuat pengaturan akademik...</div>}>
+          <AcademicSettingsPanel />
+        </Suspense>
       )}
 
       {activeTab === 'role' && (
-        <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-extrabold text-slate-900 font-display">Master Hak Akses (Role)</h3>
-            {!isFormOpen && (
-              <IconButton 
-                onClick={() => openForm()} 
-                icon={<Plus className="w-4 h-4"/>}
-                label="Buat Role Baru"
-                variant="amber"
-                size="sm"
-              />
-            )}
-          </div>
-
-          {isFormOpen ? (
-            <form onSubmit={handleSaveRole} className="bg-canvas p-5 sm:p-6 rounded-2xl border border-amber-200 mb-6 animate-in fade-in">
-              <div className="flex justify-between items-center mb-4">
-                <h3 className="font-bold text-emerald-950">{editId ? 'Edit Role' : 'Tambah Role Baru'}</h3>
-                <IconButton 
-                  type="button" 
-                  onClick={() => setIsFormOpen(false)} 
-                  icon={<X className="w-5 h-5"/>}
-                  label="Tutup Form"
-                  iconOnly={true}
-                  variant="ghost"
-                />
-              </div>
-              <div className="mb-5">
-                <label className="ui-label">Nama Role</label>
-                <input 
-                  required 
-                  type="text" 
-                  value={namaRole} 
-                  onChange={e => setNamaRole(e.target.value)} 
-                  className="ui-input" 
-                  placeholder="Cth: Bendahara, Pengurus Takziran..." 
-                />
-              </div>
-              <label className="ui-label mb-3">Tentukan Hak Akses (Centang yang diizinkan)</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
-                {PERMISSIONS_LIST.map(p => {
-                  const isChecked = selectedPerms.includes(p.id);
-                  return (
-                    <div key={p.id} onClick={() => handleTogglePerm(p.id)} className={`p-3 rounded-xl border-2 cursor-pointer flex items-center gap-3 transition-colors ${isChecked ? 'bg-emerald-50 border-emerald-500 text-emerald-900' : 'bg-white border-gray-100 text-gray-500 hover:border-emerald-200'}`}>
-                      {isChecked ? <CheckSquare className="w-5 h-5 text-emerald-600"/> : <Square className="w-5 h-5"/>}
-                      <span className="text-sm font-bold">{p.label}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="flex justify-center">
-                <IconButton 
-                  disabled={isSaving} 
-                  type="submit" 
-                  icon={<Save className="w-4 h-4"/>}
-                  label={isSaving ? 'Menyimpan...' : 'Simpan Role'}
-                  solid={true}
-                  variant="emerald"
-                  size="md"
-                />
-              </div>
-            </form>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {roles.map(r => (
-                <div key={r.id} className="ui-card p-4 flex flex-col justify-between bg-slate-50/60">
-                  <div>
-                    <h3 className="font-black text-base text-emerald-950">{r.nama_role}</h3>
-                    <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      {r.permissions?.length > 0 ? r.permissions.map((p: string) => (
-                        <span key={p} className="bg-white border border-emerald-200/80 text-emerald-800 text-[10.5px] font-bold px-2 py-0.5 rounded-md">
-                          {PERMISSIONS_LIST.find(x => x.id === p)?.label || p}
-                        </span>
-                      )) : <span className="text-xs text-slate-400 italic">Tidak memiliki hak akses apa pun.</span>}
-                    </div>
-                  </div>
-                  <div className="flex justify-end gap-1.5 mt-4 pt-3 border-t border-slate-200/80">
-                    <IconButton 
-                      onClick={() => openForm(r)} 
-                      icon={<Edit3 className="w-4 h-4"/>}
-                      label="Edit Role"
-                      variant="amber"
-                      size="sm"
-                    />
-                    {r.nama_role !== 'Super Admin' && (
-                      <IconButton 
-                        onClick={() => handleDeleteRole(r.id, r.nama_role)} 
-                        icon={<Trash2 className="w-4 h-4"/>}
-                        label="Hapus Role"
-                        variant="rose"
-                        size="sm"
-                      />
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <Suspense fallback={<div className="ui-card p-8 text-center text-xs font-semibold text-slate-500">Memuat daftar role...</div>}>
+          <PengaturanRoleTab
+            roles={roles}
+            isFormOpen={isFormOpen}
+            editId={editId}
+            namaRole={namaRole}
+            selectedPerms={selectedPerms}
+            isSaving={isSaving}
+            onNamaRoleChange={setNamaRole}
+            onTogglePerm={handleTogglePerm}
+            onOpenForm={openForm}
+            onCloseForm={() => setIsFormOpen(false)}
+            onSaveRole={handleSaveRole}
+            onDeleteRole={handleDeleteRole}
+          />
+        </Suspense>
       )}
 
       {activeTab === 'pengguna' && (
@@ -1887,32 +1630,33 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
           </div>
 
           {/* Search Bar Fleksibel Panjang */}
-          <div className="bg-slate-50/80 border border-emerald-100 rounded-2xl p-3 flex flex-row items-center justify-between gap-3 shadow-2xs">
+          <div className="bg-slate-50/80 border border-slate-200/80 rounded-2xl p-2.5 sm:p-3 flex flex-row items-center justify-between gap-2.5 shadow-2xs">
             {/* Search Input Fleksibel Panjang */}
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-emerald-700/60 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-emerald-700/60 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                placeholder="Cari nama pengguna, email, nomor WhatsApp, role (Guru, Bendahara, dll), atau kelas (Kelas 7, 8, dll)..."
+                placeholder="Cari nama pengguna, email, nomor WhatsApp, role (Guru, Bendahara, dll), atau kelas..."
                 value={userSearchQuery}
                 onChange={(e) => setUserSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-8 py-2.5 bg-white border border-gray-200 rounded-xl text-xs sm:text-sm font-medium text-gray-800 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 shadow-2xs transition-all placeholder:text-gray-400"
+                className="ui-input !pl-9 !pr-8"
               />
               {userSearchQuery && (
                 <button
                   type="button"
                   onClick={() => setUserSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full hover:bg-gray-100 cursor-pointer"
+                  aria-label="Hapus kata kunci pencarian"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-0.5 rounded-md cursor-pointer"
                   title="Hapus kata kunci pencarian"
                 >
-                  ✕
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
             {/* Counter Jumlah Pengguna */}
-            <span className="text-xs font-bold text-emerald-950 bg-emerald-50 border border-emerald-200 px-3 py-2.5 rounded-xl shrink-0 whitespace-nowrap">
-              {filteredUsers.length} <span className="text-gray-500 font-normal">/ {users.length} user</span>
+            <span className="ui-badge-emerald px-2.5 py-2 rounded-xl shrink-0 whitespace-nowrap tabular-nums text-xs font-bold">
+              {filteredUsers.length} <span className="text-slate-500 font-medium">/ {users.length}</span>
             </span>
           </div>
 
@@ -1938,8 +1682,8 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
             </div>
           )}
           
-          <div className="overflow-x-auto rounded-2xl border border-gray-200/80 shadow-2xs">
-            <table className="w-full text-sm text-left">
+          <div className="ui-table-wrap">
+            <table className="ui-table min-w-[760px]">
               <thead className="bg-emerald-50 text-emerald-900 text-xs uppercase font-bold border-b-2 border-emerald-100 select-none">
                 <tr>
                   <th 
@@ -2023,6 +1767,21 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                             <div className="min-w-0">
                               <span className="font-bold text-gray-900 text-sm block leading-tight">{u.nama_lengkap}</span>
                               <span className="text-xs text-gray-500 font-mono block mt-0.5">{u.email}</span>
+                              {(() => {
+                                const linkedGuru = getTeacherLinkForUser(u, teacherUserLinks);
+                                if (!linkedGuru) return null;
+                                return (
+                                  <span
+                                    title={`Tertaut dengan Guru di Jadwal: [${linkedGuru.kode_guru}] ${linkedGuru.nama_guru}`}
+                                    className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-900 text-[10.5px] font-bold"
+                                  >
+                                    <Link2 className="w-3 h-3 text-sky-600 shrink-0" />
+                                    <span className="truncate max-w-[200px]">
+                                      Guru [{linkedGuru.kode_guru}] • {linkedGuru.nama_guru}
+                                    </span>
+                                  </span>
+                                );
+                              })()}
 
                               {/* Info Kontak WhatsApp yang Jelas & Menonjol */}
                               <div className="mt-2">
@@ -2141,7 +1900,7 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
                                 onClick={() => {
                                   const parsedRoles = parseUserRoles(u, roles);
                                   const combinedPerms = getCombinedPermissions(parsedRoles, roles);
-                                  const roleLabels = parseUserRoleLabels(u);
+                                  const roleLabels = parseUserRoleLabels(u, parsedRoles);
                                   onSimulateUser({
                                     ...u,
                                     roles: parsedRoles,
@@ -2245,392 +2004,85 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
         </div>
       )}
 
-      {/* Modal Edit / Tambah Seluruh Data Pengguna */}
+      {/* Modal Edit / Tambah Seluruh Data Pengguna (Lazy-Loaded) */}
       {isEditUserModalOpen && (
-        <div className="ui-overlay">
-          <div className="ui-modal max-w-lg border-t-4 border-t-emerald-700">
-            <div className="ui-modal-header">
-              <div className="min-w-0">
-                <h3 className="font-black text-base sm:text-lg text-slate-900 truncate">
-                  {isAddMode ? 'Tambah User Baru' : 'Edit Informasi Pengguna'}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {isAddMode ? 'Tambahkan pengguna staf pondok baru ke sistem' : editUserForm.originalEmail || editUserForm.email}
-                </p>
-              </div>
-              <IconButton 
-                label="Tutup" 
-                icon={<X className="w-4 h-4"/>} 
-                variant="ghost" 
-                size="sm"
-                onClick={() => setIsEditUserModalOpen(false)} 
-              />
-            </div>
-
-            <form onSubmit={handleSaveUserFull} className="flex flex-col flex-1 min-h-0">
-              <div className="ui-modal-body space-y-3.5">
-              <div>
-                <label className="ui-label uppercase">
-                  Nama Lengkap Pengguna <span className="text-rose-500">*</span>
-                </label>
-                <input 
-                  required 
-                  value={editUserForm.nama_lengkap} 
-                  onChange={e => setEditUserForm({ ...editUserForm, nama_lengkap: e.target.value })} 
-                  placeholder="Contoh: Fahrudin Muhammad, Ustadz Ahmad..."
-                  className="ui-input font-semibold" 
-                />
-              </div>
-
-              <div>
-                <label className="ui-label uppercase">
-                  Alamat Email (Login Google/Email) <span className="text-rose-500">*</span>
-                </label>
-                <input 
-                  required 
-                  type="email"
-                  value={editUserForm.email} 
-                  onChange={e => setEditUserForm({ ...editUserForm, email: e.target.value })} 
-                  placeholder="Contoh: nama@gmail.com"
-                  className="ui-input font-mono text-xs" 
-                />
-              </div>
-
-              <div>
-                <label className="ui-label uppercase">
-                  Nomor WhatsApp / Kontak HP
-                </label>
-                <div className="flex gap-2">
-                  <input 
-                    type="tel" 
-                    value={editUserForm.phone} 
-                    onChange={e => setEditUserForm({ ...editUserForm, phone: e.target.value })} 
-                    placeholder="Contoh: 62812345678" 
-                    className="ui-input flex-1 font-mono tabular-nums" 
-                  />
-                  <IconButton 
-                    type="button" 
-                    onClick={handlePickContactForEdit} 
-                    icon={<Contact size={18} />}
-                    label="Pilih Kontak"
-                    title="Pilih dari kontak HP"
-                    aria-label="Pilih dari kontak HP"
-                    iconOnly={true}
-                    variant="emerald"
-                    size="md"
-                  />
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Digunakan untuk kontak konfirmasi pembayaran wali santri jika pengguna bertindak sebagai bendahara.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
-                  Role / Posisi Hak Akses (Bisa Memilih Lebih Dari Satu) <span className="text-rose-500">*</span>
-                </label>
-                <div className="flex flex-wrap gap-2 p-3 bg-slate-50 rounded-xl border border-slate-200">
-                  {roles.map(r => {
-                    const isChecked = editUserForm.roles.includes(r.nama_role);
-                    const badge = getRoleBadgeStyle(r.nama_role);
-                    return (
-                      <button
-                        key={r.id || r.nama_role}
-                        type="button"
-                        onClick={() => {
-                          setEditUserForm(prev => {
-                            const exists = prev.roles.includes(r.nama_role);
-                            const nextRoles = exists
-                              ? prev.roles.filter(x => x !== r.nama_role)
-                              : [...prev.roles, r.nama_role];
-                            const finalRoles = nextRoles.length > 0 ? nextRoles : [r.nama_role];
-                            const firstRoleObj = roles.find(ro => ro.nama_role === finalRoles[0]);
-
-                            const nextRoleLabels = { ...prev.role_labels };
-                            if (!exists && !nextRoleLabels[r.nama_role]) {
-                              nextRoleLabels[r.nama_role] = [];
-                            }
-
-                            if (activeRoleForLabels === r.nama_role && exists) {
-                              const remaining = finalRoles[0] || 'Guru';
-                              setActiveRoleForLabels(remaining);
-                            } else if (!exists) {
-                              setActiveRoleForLabels(r.nama_role);
-                            }
-
-                            return {
-                              ...prev,
-                              roles: finalRoles,
-                              role_labels: nextRoleLabels,
-                              role_id: firstRoleObj?.id || prev.role_id
-                            };
-                          });
-                        }}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
-                          isChecked 
-                            ? `${badge.bg} ${badge.text} ${badge.border} ring-2 ring-emerald-500/20 shadow-xs` 
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100 opacity-60'
-                        }`}
-                      >
-                        <div className={`w-3.5 h-3.5 rounded flex items-center justify-center border ${
-                          isChecked ? 'bg-emerald-700 text-white border-emerald-700' : 'border-slate-300 bg-white'
-                        }`}>
-                          {isChecked && <Check className="w-2.5 h-2.5" />}
-                        </div>
-                        {r.nama_role}
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  Seorang pengguna dapat memiliki lebih dari satu role (contoh: Guru sekaligus Bendahara). Hak akses otomatis digabung dan kelas binaan dapat diatur per-role di bawah.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1.5 uppercase tracking-wider">
-                  Status Akun
-                </label>
-                <select 
-                  value={editUserForm.status_akun} 
-                  onChange={e => setEditUserForm({ ...editUserForm, status_akun: e.target.value })}
-                  className="w-full border border-slate-200 bg-slate-50 focus:bg-white rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-emerald-500/20 font-bold text-slate-800 text-xs transition"
-                >
-                  <option value="Aktif">Aktif (Diberi Akses)</option>
-                  <option value="Menunggu">Menunggu Verifikasi</option>
-                  <option value="Ditolak">Ditolak / Dinonaktifkan</option>
-                </select>
-              </div>
-
-              {/* PENGATURAN KELAS / LABEL BINAAN PER ROLE */}
-              <div className="pt-2 border-t border-slate-200">
-                <div className="flex justify-between items-center mb-1">
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-                    Kelas / Santri Binaan Tiap Role
-                  </label>
-                  <span className="text-[10px] text-emerald-800 font-extrabold bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                    {(editUserForm.role_labels[activeRoleForLabels] || []).length} label dipilih
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 mb-2">
-                  Pilih tab role di bawah untuk menentukan santri / kelas binaan khusus untuk role tersebut:
-                </p>
-
-                {/* Tab Switcher Role */}
-                <div className="flex flex-wrap gap-1.5 p-1 bg-slate-100 rounded-xl mb-2.5 border border-slate-200">
-                  {editUserForm.roles.map(r => {
-                    const isSelectedTab = activeRoleForLabels === r;
-                    const count = (editUserForm.role_labels[r] || []).length;
-                    return (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => setActiveRoleForLabels(r)}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                          isSelectedTab 
-                            ? 'bg-white text-emerald-950 shadow-xs border border-slate-200 ring-2 ring-emerald-500/20' 
-                            : 'text-slate-600 hover:bg-slate-200/60 border border-transparent'
-                        }`}
-                      >
-                        <span className={`w-2 h-2 rounded-full ${isSelectedTab ? 'bg-emerald-600' : 'bg-slate-400'}`} />
-                        <span>{r}</span>
-                        <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
-                          count > 0 
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
-                            : 'bg-slate-200 text-slate-500'
-                        }`}>
-                          {count > 0 ? `${count} binaan` : 'Semua'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Banner Status Role Aktif */}
-                <div className="flex items-center justify-between px-3 py-2 bg-emerald-50/80 border border-emerald-200/80 rounded-xl mb-2.5 text-xs text-emerald-950">
-                  <div>
-                    Mengatur santri binaan untuk: <strong className="font-bold underline text-emerald-800">{activeRoleForLabels}</strong>
-                  </div>
-                  {(editUserForm.role_labels[activeRoleForLabels] || []).length === 0 ? (
-                    <span className="text-[10px] italic text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded">
-                      Mengelola seluruh santri (tanpa batasan)
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-emerald-800">
-                      {(editUserForm.role_labels[activeRoleForLabels] || []).length} label spesifik
-                    </span>
-                  )}
-                </div>
-
-                {/* Kontrol Pencarian & Pilih Semua / Kosongkan */}
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="relative flex-1">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input 
-                      type="text"
-                      value={labelSearch}
-                      onChange={(e) => setLabelSearch(e.target.value)}
-                      placeholder={`Cari label untuk ${activeRoleForLabels}...`}
-                      className="w-full pl-8 pr-7 py-1.5 border border-slate-200 bg-slate-50 focus:bg-white rounded-xl text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 transition"
-                    />
-                    {labelSearch && (
-                      <button 
-                        type="button" 
-                        onClick={() => setLabelSearch('')} 
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                        title="Hapus filter pencarian"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-
-                  {/* SATU TOMBOL JELAS: Toggle Pilih Semua / Kosongkan */}
-                  <IconButton
-                    type="button"
-                    onClick={() => handleToggleAllLabelsForRole(activeRoleForLabels)}
-                    icon={isAllRoleLabelsSelected ? <Square className="w-3.5 h-3.5 text-white" /> : <CheckSquare className="w-3.5 h-3.5 text-white" />}
-                    label={isAllRoleLabelsSelected ? "Kosongkan" : "Pilih Semua"}
-                    title={isAllRoleLabelsSelected 
-                      ? `Kosongkan semua label untuk ${activeRoleForLabels}` 
-                      : `Pilih semua label untuk ${activeRoleForLabels}`}
-                    solid={true}
-                    variant={isAllRoleLabelsSelected ? "rose" : "emerald"}
-                    size="sm"
-                    className="font-bold shrink-0 shadow-xs"
-                  />
-                </div>
-
-                {/* Daftar Pilihan Label / Kelas Checkbox */}
-                <div className="flex flex-wrap gap-1.5 p-3 bg-slate-50 rounded-xl border border-slate-200 max-h-44 overflow-y-auto">
-                  {filteredModalLabels.length === 0 ? (
-                    <p className="text-xs italic text-slate-400 py-3 text-center w-full">
-                      {labelSearch ? `Tidak ada label yang cocok dengan "${labelSearch}"` : 'Belum ada label di sistem'}
-                    </p>
-                  ) : (
-                    filteredModalLabels.map(l => {
-                      const currentRoleLabels = editUserForm.role_labels[activeRoleForLabels] || [];
-                      const isChecked = currentRoleLabels.includes(l);
-                      return (
-                        <label 
-                          key={l} 
-                          className={`flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg border cursor-pointer transition ${
-                            isChecked
-                              ? 'bg-emerald-100 border-emerald-300 text-emerald-900 shadow-xs'
-                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
-                          }`}
-                        >
-                          <input 
-                            type="checkbox" 
-                            checked={isChecked} 
-                            onChange={(e) => {
-                              const next = e.target.checked
-                                ? [...currentRoleLabels, l]
-                                : currentRoleLabels.filter(x => x !== l);
-                              setEditUserForm(prev => {
-                                const nextRoleLabels = {
-                                  ...prev.role_labels,
-                                  [activeRoleForLabels]: next
-                                };
-                                return {
-                                  ...prev,
-                                  role_labels: nextRoleLabels,
-                                  labels: Array.from(new Set(Object.values(nextRoleLabels).flat()))
-                                };
-                              });
-                            }} 
-                            className="accent-emerald-700 w-3.5 h-3.5 rounded" 
-                          />
-                          {l}
-                        </label>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              </div>
-
-              <div className="ui-modal-footer justify-between">
-                {!isAddMode && editUserForm.email && (
-                  <IconButton
-                    type="button"
-                    label="Hapus Akun Pengguna"
-                    variant="rose"
-                    size="md"
-                    icon={<Trash2 className="w-4 h-4" />}
-                    onClick={() => {
-                      setIsEditUserModalOpen(false);
-                      handleDeleteUserPermanently(editUserForm);
-                    }}
-                  />
-                )}
-                <div className="flex justify-end gap-2 ml-auto">
-                  <IconButton
-                    type="button"
-                    label="Batal"
-                    icon={<X className="w-4 h-4" />}
-                    variant="gray"
-                    size="md"
-                    onClick={() => setIsEditUserModalOpen(false)}
-                  />
-                  <IconButton
-                    disabled={isSavingUser}
-                    type="submit"
-                    icon={isSavingUser ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                    label={isSavingUser ? "Menyimpan..." : (isAddMode ? "Tambah User" : "Simpan Perubahan")}
-                    variant="emerald"
-                    size="md"
-                  />
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <PengaturanEditUserModal
+            isOpen={isEditUserModalOpen}
+            isAddMode={isAddMode}
+            editUserForm={editUserForm}
+            setEditUserForm={setEditUserForm}
+            roles={roles}
+            teachersList={teachersList}
+            teacherUserLinks={teacherUserLinks}
+            activeRoleForLabels={activeRoleForLabels}
+            setActiveRoleForLabels={setActiveRoleForLabels}
+            labelSearch={labelSearch}
+            setLabelSearch={setLabelSearch}
+            filteredModalLabels={filteredModalLabels}
+            isAllRoleLabelsSelected={isAllRoleLabelsSelected}
+            isSavingUser={isSavingUser}
+            onClose={() => setIsEditUserModalOpen(false)}
+            onSubmit={handleSaveUserFull}
+            onPickContact={handlePickContactForEdit}
+            onToggleAllLabelsForRole={handleToggleAllLabelsForRole}
+            onDeleteUser={handleDeleteUserPermanently}
+          />
+        </Suspense>
       )}
 
-      {/* Modal Sinkronisasi Dewan Guru ke Akun User */}
-      <TeacherUserSyncModal
-        isOpen={isTeacherSyncModalOpen}
-        onClose={() => setIsTeacherSyncModalOpen(false)}
-        teachers={teachersList}
-        onSyncCompleted={() => {
-          fetchUsers();
-        }}
-      />
+      {/* Modal Lazy-Loaded untuk Performa Pengaturan Sistem */}
+      <Suspense fallback={null}>
+        {isTeacherSyncModalOpen && (
+          <TeacherUserSyncModal
+            isOpen={isTeacherSyncModalOpen}
+            onClose={() => setIsTeacherSyncModalOpen(false)}
+            teachers={teachersList}
+            onSyncCompleted={() => {
+              fetchUsers();
+              syncTeacherUserLinksFromSupabase().then(setTeacherUserLinks).catch(() => {});
+            }}
+          />
+        )}
 
-      {/* Modal 40 Aktivitas Terakhir Tiap Pengguna */}
-      <UserActivityModal
-        isOpen={isActivityModalOpen}
-        user={selectedUserForActivity}
-        onClose={() => setIsActivityModalOpen(false)}
-      />
+        {isActivityModalOpen && (
+          <UserActivityModal
+            isOpen={isActivityModalOpen}
+            user={selectedUserForActivity}
+            onClose={() => setIsActivityModalOpen(false)}
+          />
+        )}
 
-      {/* Modal WhatsApp Pengguna */}
-      <UserWhatsAppModal
-        isOpen={isWaModalOpen}
-        user={selectedUserForWa}
-        onClose={() => setIsWaModalOpen(false)}
-        onSavePhone={handleSaveUserPhoneOnly}
-      />
+        {isWaModalOpen && (
+          <UserWhatsAppModal
+            isOpen={isWaModalOpen}
+            user={selectedUserForWa}
+            onClose={() => setIsWaModalOpen(false)}
+            onSavePhone={handleSaveUserPhoneOnly}
+          />
+        )}
 
-      {/* Modal Kelola Label & Kelas Santri */}
-      <LabelManagementModal
-        isOpen={isLabelModalOpen}
-        onClose={() => setIsLabelModalOpen(false)}
-        onLabelsUpdated={() => {
-          fetchUsers();
-          fetchLabels();
-        }}
-      />
+        {isLabelModalOpen && (
+          <LabelManagementModal
+            isOpen={isLabelModalOpen}
+            onClose={() => setIsLabelModalOpen(false)}
+            onLabelsUpdated={() => {
+              fetchUsers();
+              fetchLabels();
+            }}
+          />
+        )}
 
-      {/* Modal Preset Username & Password Default */}
-      <PresetCredentialsModal
-        isOpen={isPresetCredsModalOpen}
-        onClose={() => setIsPresetCredsModalOpen(false)}
-        users={users}
-        onUpdated={() => fetchUsers()}
-      />
+        {isPresetCredsModalOpen && (
+          <PresetCredentialsModal
+            isOpen={isPresetCredsModalOpen}
+            onClose={() => setIsPresetCredsModalOpen(false)}
+            users={users}
+            onUpdated={() => fetchUsers()}
+          />
+        )}
+      </Suspense>
+    </div>
     </div>
   );
 }

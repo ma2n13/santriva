@@ -27,11 +27,20 @@ import {
   updateMasterJenisWithTags
 } from '../utils/santriTagGroups';
 
-const getTodayDate = () => new Date().toISOString().split('T')[0];
+const formatLocalIsoDate = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const getTodayDate = () => formatLocalIsoDate(new Date());
 const getThirtyDaysAgoDate = () => {
   const d = new Date();
   d.setDate(d.getDate() - 30);
-  return d.toISOString().split('T')[0];
+  return formatLocalIsoDate(d);
+};
+
+const formatKelasBadge = (kelas?: string | null) => {
+  const k = String(kelas || '').trim();
+  if (!k) return '';
+  return k.toLowerCase().startsWith('kelas') ? k : `Kelas ${k}`;
 };
 
 const SantriInputCard = memo(({ 
@@ -57,7 +66,7 @@ const SantriInputCard = memo(({
       </span>
       {(santri.kelas || santri.asrama) && (
         <span className={`text-[10px] sm:text-[10px] truncate max-w-full mt-0.5 ${isSelected ? 'text-emerald-200' : 'text-gray-400'}`}>
-          {santri.kelas ? `Kls ${santri.kelas}` : ''}{santri.kelas && santri.asrama ? ' • ' : ''}{santri.asrama || ''}
+          {formatKelasBadge(santri.kelas)}{santri.kelas && santri.asrama ? ' • ' : ''}{santri.asrama || ''}
         </span>
       )}
     </div>
@@ -157,7 +166,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
 
       const [jenisRes, santriRes, logsData, catatanRes, prestasiRes] = await Promise.all([
         supabase.from('master_jenis').select('*').order('nama'),
-        supabase.from('santri').select('id, kode_unik, nama_lengkap, kelas, asrama, no_hp_wali, status').eq('status', 'Aktif').order('nama_lengkap').limit(2000),
+        supabase.from('santri').select('id, kode_unik, nama_lengkap, kelas, asrama, jenis_kelamin, no_hp_wali, status').eq('status', 'Aktif').order('nama_lengkap').limit(2000),
         fetchPagedLogs(),
         supabase.from('santri_catatan').select('*').order('created_at', { ascending: false }).limit(2000),
         supabase.from('santri_prestasi').select('*').order('created_at', { ascending: false }).limit(2000)
@@ -317,7 +326,8 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   const allUniqueTags = useMemo(() => {
     const tags = new Set<string>();
     sectionSantriList.forEach(s => {
-      if (s.kelas) tags.add(`Kls ${s.kelas}`);
+      const kLabel = formatKelasBadge(s.kelas);
+      if (kLabel) tags.add(kLabel);
       if (s.asrama) {
         s.asrama.split(',').forEach((t: string) => {
           const trimmed = t.trim();
@@ -355,7 +365,8 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
     if (selectedTags.length > 0) {
       list = list.filter(s => {
         const asramaTags = (s.asrama || '').split(',').map((t: string) => t.trim()).filter(Boolean);
-        const studentTags = [`Kls ${s.kelas}`, ...asramaTags].filter(Boolean);
+        const kLabel = formatKelasBadge(s.kelas);
+        const studentTags = [kLabel, ...asramaTags].filter(Boolean);
         return selectedTags.some(tag => studentTags.includes(tag));
       });
     }
@@ -966,9 +977,9 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
             {/* TAB 1: INPUT MASSAL (ATTENDANCE CHECK-OFF)                     */}
             {/* ============================================================== */}
             {activeTab === 'input' && canInput && (
-              <div className="max-w-4xl mx-auto w-full bg-white p-3.5 sm:p-5 rounded-2xl border border-gray-200 shadow-sm flex flex-col gap-3">
+              <div className="max-w-4xl mx-auto w-full ui-card p-3.5 sm:p-5 flex flex-col gap-3">
                 {/* PANDUAN PENTING BANNER */}
-                <div className="bg-amber-100/90 border-l-4 border-amber-500 text-amber-950 p-2.5 sm:p-3 rounded-lg shadow-xs text-xs font-medium flex items-start gap-2">
+                <div className="bg-amber-50 border-l-4 border-amber-500 text-amber-950 p-2.5 sm:p-3 rounded-xl shadow-xs text-xs font-medium flex items-start gap-2">
                   <span className="text-amber-600 text-base shrink-0 leading-none">⚠️</span>
                   <span className="leading-relaxed">
                     <b className="uppercase">Panduan Penting:</b> Silakan <b>KLIK</b> pada nama santri yang <b>TIDAK HADIR</b> atau <b>MELANGGAR</b>. Santri yang hadir/tertib tidak perlu Anda klik.
@@ -976,13 +987,14 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                 </div>
 
                 {/* FORM BARIS ATAS: JENIS KEGIATAN, TANGGAL, KELAS */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-none">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-none">
                   {/* Jenis Kegiatan */}
-                  <div className="relative">
+                  <div>
+                    <label className="ui-label">Jenis Kegiatan / Pelanggaran</label>
                     <select
                       value={formData.jenis_id}
                       onChange={e => setFormData(p => ({ ...p, jenis_id: e.target.value }))}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 transition-all cursor-pointer"
+                      className="ui-input font-bold cursor-pointer"
                     >
                       <option value="">-- Pilih Jenis Kegiatan --</option>
                       {sectionJenisList.map(j => (
@@ -994,25 +1006,28 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                   </div>
 
                   {/* Tanggal */}
-                  <div className="relative">
+                  <div>
+                    <label className="ui-label">Tanggal (DD/MM/YYYY)</label>
                     <IndoDateInput
+                      showCalendarIcon
                       value={formData.tgl_melanggar}
                       onChange={e => setFormData(p => ({ ...p, tgl_melanggar: e.target.value }))}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 transition-all cursor-pointer"
+                      className="ui-input font-bold cursor-pointer"
                     />
                   </div>
 
                   {/* Filter Kelas */}
-                  <div className="relative">
+                  <div>
+                    <label className="ui-label">Filter Kelas</label>
                     <select
                       value={inputFilterKelas}
                       onChange={e => setInputFilterKelas(e.target.value)}
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs font-bold text-gray-800 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 transition-all cursor-pointer"
+                      className="ui-input font-bold cursor-pointer"
                     >
                       <option value="">Semua Kelas</option>
                       {listKelasInput.map((k: any) => (
                         <option key={k} value={k}>
-                          Kelas {k}
+                          {/^kelas\s+/i.test(String(k)) ? k : `Kelas ${k}`}
                         </option>
                       ))}
                     </select>
@@ -1022,13 +1037,14 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                 {/* CARI SANTRI + QUICK ACTIONS (PILIH SEMUA & RESET) */}
                 <div className="flex gap-2 items-center flex-none">
                   <div className="relative flex-1">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                     <input
                       type="text"
                       value={inputSearchQuery}
                       onChange={e => setInputSearchQuery(e.target.value)}
-                      placeholder="Cari Santri..."
-                      className="w-full bg-gray-50 border border-gray-200 rounded-lg pl-9 pr-8 py-2 text-xs text-gray-800 placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600 transition-colors"
+                      placeholder="Cari nama santri..."
+                      aria-label="Cari nama santri"
+                      className="ui-input pl-9 pr-8"
                     />
                     {inputSearchQuery && (
                       <button
@@ -1036,9 +1052,9 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                         onClick={() => setInputSearchQuery('')}
                         title="Hapus pencarian santri"
                         aria-label="Hapus pencarian santri"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-red-600 font-bold text-xs"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-slate-100"
                       >
-                        ✕
+                        <X className="w-3.5 h-3.5" />
                       </button>
                     )}
                   </div>
@@ -1082,20 +1098,20 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                 </div>
 
                 {/* FORM BARIS BAWAH: CATATAN + TOMBOL SIMPAN */}
-                <div className="pt-2 border-t border-gray-200 flex flex-col sm:flex-row gap-2 flex-none">
+                <div className="pt-2.5 border-t border-slate-100 flex flex-col sm:flex-row gap-2 flex-none">
                   <input
                     type="text"
-                    placeholder="Catatan (Opsional)..."
+                    placeholder="Catatan tambahan (Opsional)..."
+                    aria-label="Catatan tambahan"
                     value={formData.keterangan}
                     onChange={e => setFormData(p => ({ ...p, keterangan: e.target.value }))}
-                    className="flex-1 min-w-0 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-xs text-gray-800 placeholder:text-gray-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-emerald-600 font-medium"
+                    className="ui-input flex-1 min-w-0"
                   />
                   <IconButton
                     type="button"
                     onClick={handleSubmitMassal}
                     disabled={isSubmitting || selectedCount === 0}
                     label={isSubmitting ? 'Menyimpan...' : 'Simpan Absen'}
-                    solid={true}
                     icon={<Save className="w-4 h-4" />}
                     variant="emerald"
                     badge={selectedCount > 0 ? selectedCount : null}
@@ -1116,16 +1132,17 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                 )}
 
                 {/* SEARCH BAR & SORT TOGGLE & TAG FILTER BAR */}
-                <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-xs space-y-3">
+                <div className="ui-card p-3.5 space-y-2.5">
                   <div className="flex flex-col sm:flex-row gap-2">
                     <div className="relative flex-1">
-                      <Search className="absolute left-3.5 top-3 w-4 h-4 text-gray-400" />
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
                       <input
                         type="text"
                         value={searchQuery}
                         onChange={e => setSearchQuery(e.target.value)}
                         placeholder="Cari nama santri, kelas, asrama, atau keterangan..."
-                        className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-gray-200 bg-gray-50 outline-none font-semibold text-xs focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                        aria-label="Cari riwayat takziran"
+                        className="ui-input pl-9 pr-9"
                       />
                       {searchQuery && (
                         <button
@@ -1133,9 +1150,9 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                           onClick={() => setSearchQuery('')}
                           title="Hapus pencarian riwayat"
                           aria-label="Hapus pencarian riwayat"
-                          className="absolute right-2.5 top-2 p-1 text-slate-500 hover:text-red-600 font-bold text-xs"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center p-1 rounded-md text-slate-500 hover:text-rose-600 hover:bg-slate-100"
                         >
-                          ✕
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
@@ -1334,7 +1351,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
                                 icon={<Edit3 className="w-4 h-4" />}
                                 label="Edit"
                                 iconOnly={true}
-                                variant="sky"
+                                variant="amber"
                                 size="sm"
                               />
                               <IconButton
