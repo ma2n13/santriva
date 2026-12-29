@@ -75,8 +75,23 @@ function saveBackupHistory(item: BackupHistoryItem) {
 }
 
 async function fetchAllClientRows(client: typeof supabase, table: string): Promise<any[]> {
-  const { data } = await client.from(table).select('*').limit(10000);
-  return Array.isArray(data) ? data : [];
+  const all: any[] = [];
+  const pageSize = 1000;
+  let from = 0;
+
+  while (from < 100_000) {
+    const { data, error } = await client.from(table).select('*').range(from, from + pageSize - 1);
+    if (error) {
+      console.warn(`[MegaBackupManager] Gagal mengambil tabel ${table} pada offset ${from}:`, error.message);
+      break;
+    }
+    if (!Array.isArray(data) || data.length === 0) break;
+    all.push(...data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return all;
 }
 
 export default function MegaBackupManager() {

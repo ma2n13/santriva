@@ -230,7 +230,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
             const rataUh = calculateRataUH(g.uh1, g.uh2, g.uh3);
             const hasScores = g.uh1 !== null || g.uh2 !== null || g.uh3 !== null || g.uas !== null;
             const raport = hasScores ? calculateNilaiRaport(rataUh, g.uas, att.persen, activeBobot) : g.nilai_raport;
-            const pred = getPredikatRaport(raport);
+            const pred = getPredikatRaport(raport, activeKkm);
             return {
               ...g,
               kehadiran: att.persen,
@@ -308,7 +308,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
     }
 
     // Hitung Predikat & Terbilang Arab
-    const pred = getPredikatRaport(target.nilai_raport);
+    const pred = getPredikatRaport(target.nilai_raport, activeKkm);
     target.predikat_ar = pred.ar;
     target.predikat_id = pred.id;
     target.nilai_huruf_ar = scoreToArabicWords(target.nilai_raport);
@@ -330,7 +330,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
     const updated = grades.map(g => {
       const rataUh = calculateRataUH(g.uh1, g.uh2, g.uh3);
       const raport = calculateNilaiRaport(rataUh, g.uas, g.kehadiran, bobot);
-      const pred = getPredikatRaport(raport);
+      const pred = getPredikatRaport(raport, activeKkm);
       return {
         ...g,
         rata_uh: rataUh,
@@ -359,7 +359,7 @@ export default function NilaiDashboard({ userProfile }: Props) {
       const kehadiran = g.kehadiran !== null && g.kehadiran !== undefined ? g.kehadiran : 100;
       const rataUh = calculateRataUH(uh1, g.uh2, g.uh3);
       const raport = calculateNilaiRaport(rataUh, uas, kehadiran, bobot);
-      const pred = getPredikatRaport(raport);
+      const pred = getPredikatRaport(raport, activeKkm);
       return {
         ...g,
         uh1,

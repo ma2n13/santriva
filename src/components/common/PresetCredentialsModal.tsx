@@ -68,13 +68,85 @@ function generateFiveDigitUsername(roleLabel: string, used: Set<string>): string
   return fallback;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PROVISION_FALLBACK_URL = 'https://santriva.vercel.app/api/admin-provision-user';
+
+function isValidUuid(v?: string | null): boolean {
+  return Boolean(v && UUID_RE.test(v.trim()));
+}
+
+async function callProvisionApi(
+  method: 'GET' | 'POST',
+  accessToken?: string,
+  payload?: unknown
+): Promise<{ res: Response; data: any } | null> {
+  const headers: Record<string, string> = {
+    ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+  };
+  const init: RequestInit = {
+    method,
+    headers,
+    ...(method === 'POST' ? { body: JSON.stringify(payload) } : {})
+  };
+
+  const urls = ['/api/admin-provision-user'];
+  if (typeof window !== 'undefined' && !window.location.origin.includes('santriva.vercel.app')) {
+    urls.push(PROVISION_FALLBACK_URL);
+  }
+
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, init);
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const data = await res.json();
+        return { res, data };
+      }
+    } catch {
+      // lanjut ke fallback berikutnya
+    }
+  }
+  return null;
+}
+
 export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdated }: Props) {
   const [globalDefaultPassword, setGlobalDefaultPassword] = useState('12345');
   const [items, setItems] = useState<PresetItem[]>([]);
   const [search, setSearch] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [progressText, setProgressText] = useState<string | null>(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const [serverErrorNote, setServerErrorNote] = useState<string | null>(null);
+  const [authActiveEmails, setAuthActiveEmails] = useState<Set<string> | null>(null);
+
+  // Ambil daftar email yang password-nya sudah aktif di Supabase Auth
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token;
+        const apiRes = await callProvisionApi('GET', token);
+        if (!cancelled && apiRes?.res.ok && Array.isArray(apiRes.data?.provisionedEmails)) {
+          const set = new Set<string>(apiRes.data.provisionedEmails.map((e: string) => e.toLowerCase()));
+          setAuthActiveEmails(set);
+          setItems(prev =>
+            prev.map(i => ({
+              ...i,
+              selected: i.status === 'ok' ? false : !set.has((i.email || '').toLowerCase())
+            }))
+          );
+        }
+      } catch {
+        // abaikan jika endpoint GET belum terdeploy
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -85,30 +157,35 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
       if (/^\d{5}$/.test(ex)) used.add(ex);
     });
 
-    const initial: PresetItem[] = users.map(u => {
-      const roleLabel =
-        Array.isArray(u.roles) && u.roles.length > 0
-          ? u.roles.join(', ')
-          : u.master_role?.nama_role || 'Staff';
-      const existingU = (u.username || '').trim();
-      const uname = /^\d{5}$/.test(existingU)
-        ? existingU
-        : generateFiveDigitUsername(roleLabel, used);
-      return {
-        id: u.id,
-        nama_lengkap: u.nama_lengkap || u.email,
-        email: u.email,
-        phone: u.phone || null,
-        roleLabel,
-        username: uname,
-        password: globalDefaultPassword,
-        selected: !/^\d{5}$/.test(existingU),
-        status: 'idle'
-      };
+    setItems(prev => {
+      const prevById = new Map(prev.map(p => [p.id, p]));
+      return users.map(u => {
+        const old = prevById.get(u.id);
+        const roleLabel =
+          Array.isArray(u.roles) && u.roles.length > 0
+            ? u.roles.join(', ')
+            : u.master_role?.nama_role || 'Staff';
+        const existingU = (u.username || '').trim();
+        const uname = /^\d{5}$/.test(existingU)
+          ? existingU
+          : (old?.username || generateFiveDigitUsername(roleLabel, used));
+        const hasAuthPwd = authActiveEmails ? authActiveEmails.has((u.email || '').toLowerCase()) : false;
+        return {
+          id: u.id,
+          nama_lengkap: u.nama_lengkap || u.email,
+          email: u.email,
+          phone: u.phone || null,
+          roleLabel,
+          username: uname,
+          password: old?.password || globalDefaultPassword,
+          selected: old ? old.selected : (authActiveEmails ? !hasAuthPwd : true),
+          status: old?.status || 'idle',
+          message: old?.message
+        };
+      });
     });
-    setItems(initial);
     setServerErrorNote(null);
-  }, [isOpen, users]);
+  }, [isOpen, users, authActiveEmails]);
 
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -149,80 +226,92 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
       return;
     }
     setProcessing(true);
+    setProgressText(`Memproses 0/${selectedItems.length} pengguna...`);
     setServerErrorNote(null);
 
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData?.session?.access_token;
 
-      // 1. Panggil Vercel Serverless Admin Provisioning API (buat/update auth.users + pengguna)
-      const res = await fetch('/api/admin-provision-user', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
-        },
-        body: JSON.stringify({
-          users: selectedItems.map(u => ({
-            id: u.id,
+      // Proses per 10 pengguna agar cepat dan tidak terkena timeout server
+      const BATCH_SIZE = 10;
+      let totalSuccess = 0;
+      let totalFailed = 0;
+      const newlyActiveEmails = new Set<string>(authActiveEmails || []);
+
+      for (let i = 0; i < selectedItems.length; i += BATCH_SIZE) {
+        const batch = selectedItems.slice(i, i + BATCH_SIZE);
+        setProgressText(`Memproses ${Math.min(i + batch.length, selectedItems.length)}/${selectedItems.length} pengguna...`);
+
+        const apiRes = await callProvisionApi('POST', accessToken, {
+          users: batch.map(u => ({
+            id: isValidUuid(u.id) ? u.id : undefined,
             email: u.email,
             nama_lengkap: u.nama_lengkap,
             username: u.username,
             password: u.password,
-            phone: u.phone
+            phone: u.phone,
+            roleLabel: u.roleLabel
           }))
-        })
-      });
+        });
 
-      const contentType = res.headers.get('content-type') || '';
-      if (!contentType.includes('application/json')) {
-        // Mode dev lokal (vite dev tanpa vercel dev) -> simpan username ke tabel pengguna saja & tampilkan info
-        let savedLocal = 0;
-        for (const u of selectedItems) {
-          const { error } = await supabase
-            .from('pengguna')
-            .update({ username: u.username })
-            .eq('id', u.id);
-          if (!error) savedLocal++;
+        if (!apiRes) {
+          setServerErrorNote(
+            'Server provisioning password (/api/admin-provision-user) tidak dapat dijangkau. Password BELUM tersimpan ke Supabase Auth sehingga login username & password tidak akan bisa dipakai. Pastikan Anda terhubung ke internet atau jalankan dari deployment Vercel.'
+          );
+          showToast('Gagal menghubungi server aktivasi password.', 'error');
+          return;
         }
-        setServerErrorNote(
-          `Username berhasil disimpan ke tabel pengguna (${savedLocal}/${selectedItems.length}). Untuk membuat/menyetel password otomatis di Supabase Auth, jalankan fitur ini pada deployment Vercel (yang sudah memiliki SUPABASE_SERVICE_ROLE_KEY).`
+
+        const { res, data } = apiRes;
+        if (!res.ok) {
+          setServerErrorNote(data?.error || 'Gagal menerapkan preset ke server.');
+          showToast(data?.error || 'Gagal memproses preset login.', 'error');
+          return;
+        }
+
+        const resultByEmail = new Map<string, any>();
+        (data.results || []).forEach((r: any) => {
+          const emailKey = String(r.email || '').toLowerCase();
+          resultByEmail.set(emailKey, r);
+          if (r.ok) {
+            totalSuccess++;
+            if (emailKey) newlyActiveEmails.add(emailKey);
+          } else {
+            totalFailed++;
+          }
+        });
+
+        setItems(prev =>
+          prev.map(item => {
+            const r = resultByEmail.get(String(item.email || '').toLowerCase());
+            if (!r) return item;
+            return {
+              ...item,
+              selected: !r.ok,
+              status: r.ok ? 'ok' : 'error',
+              message: r.ok ? (r.action === 'created' ? 'Akun baru dibuat' : 'Password diperbarui') : r.error
+            };
+          })
         );
-        onUpdated?.();
-        return;
       }
 
-      const data = await res.json();
-      if (!res.ok) {
-        setServerErrorNote(data.error || 'Gagal menerapkan preset ke server.');
-        showToast(data.error || 'Gagal memproses preset login.', 'error');
-        return;
-      }
-
-      const resultByEmail = new Map<string, any>();
-      (data.results || []).forEach((r: any) => resultByEmail.set(String(r.email).toLowerCase(), r));
-
-      setItems(prev =>
-        prev.map(i => {
-          const r = resultByEmail.get(i.email.toLowerCase());
-          if (!r) return i;
-          return {
-            ...i,
-            status: r.ok ? 'ok' : 'error',
-            message: r.ok ? (r.action === 'created' ? 'Akun baru dibuat' : 'Password diperbarui') : r.error
-          };
-        })
-      );
-
+      setAuthActiveEmails(newlyActiveEmails);
       showToast(
-        `Berhasil menerapkan preset login untuk ${data.successCount}/${data.total} pengguna!`,
-        data.failedCount > 0 ? 'info' : 'success'
+        `Berhasil mengaktifkan username & password untuk ${totalSuccess}/${selectedItems.length} pengguna!`,
+        totalFailed > 0 ? 'info' : 'success'
       );
+      if (totalFailed > 0) {
+        setServerErrorNote(
+          `${totalSuccess} akun berhasil diaktifkan, ${totalFailed} akun gagal. Arahkan kursor pada label "Gagal" untuk melihat detail error.`
+        );
+      }
       onUpdated?.();
     } catch (err: any) {
       setServerErrorNote(err?.message || 'Gagal menghubungi server provisioning.');
     } finally {
       setProcessing(false);
+      setProgressText(null);
     }
   };
 
@@ -446,9 +535,13 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
                         >
                           Gagal
                         </span>
+                      ) : authActiveEmails?.has((item.email || '').toLowerCase()) ? (
+                        <span className="ui-badge ui-badge-emerald !text-[10px]">
+                          <CheckCircle2 className="w-3 h-3" /> Password Aktif
+                        </span>
                       ) : (
-                        <span className="text-[10px] text-slate-400 font-semibold">
-                          {item.selected ? 'Siap Diterapkan' : 'Lewati'}
+                        <span className="ui-badge ui-badge-amber !text-[10px]">
+                          {item.selected ? 'Belum Aktif' : 'Lewati'}
                         </span>
                       )}
                     </td>
@@ -463,7 +556,13 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
         <div className="ui-modal-footer !justify-between text-[11px] text-slate-600">
           <span className="inline-flex items-center gap-1.5 font-semibold tabular-nums">
             <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-            Terpilih: <strong>{selectedItems.length}</strong> dari {items.length} user. Setelah login, user bisa mengubah password serta menautkan Akun Google di Edit Profil.
+            {progressText ? (
+              <strong className="text-emerald-800">{progressText}</strong>
+            ) : (
+              <>
+                Terpilih: <strong>{selectedItems.length}</strong> dari {items.length} user. Setelah login, user bisa mengubah password serta menautkan Akun Google di Edit Profil.
+              </>
+            )}
           </span>
         </div>
       </div>

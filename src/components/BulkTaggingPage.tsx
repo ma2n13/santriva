@@ -657,7 +657,13 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
             } else if (bulkActionMode === 'remove') {
               nextTags = currentTags.filter(t => !removeNormSet.has(t.toLowerCase()));
             } else {
-              nextTags = [...selectedBulkTags];
+              // Mode Ganti Total: jaga aturan baku maksimal 1 tag kelas berangka aktif (ambil tag kelas terakhir jika lebih dari 1)
+              const numberedSelected = selectedBulkTags.filter(t => /\d+/.test(t));
+              const nonNumberedSelected = selectedBulkTags.filter(t => !/\d+/.test(t));
+              nextTags =
+                numberedSelected.length > 0
+                  ? [...nonNumberedSelected, numberedSelected[numberedSelected.length - 1]]
+                  : [...nonNumberedSelected];
             }
 
             return await persistTagsForSantri(santri, nextTags);
@@ -787,13 +793,16 @@ export default function BulkTaggingPage({ isSuperAdmin }: BulkTaggingPageProps) 
     setIsUndoing(true);
     try {
       for (const entry of lastUndoBatch.entries) {
-        await supabase
+        const { error: undoErr } = await supabase
           .from('santri')
           .update({
             asrama: entry.prevAsrama,
             kelas: entry.prevKelas
           })
           .eq('id', entry.santriId);
+        if (undoErr) {
+          throw new Error(`${entry.nama}: ${undoErr.message}`);
+        }
 
         if (entry.prevBayarId !== null) {
           try {

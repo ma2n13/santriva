@@ -867,16 +867,14 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
     setIsSplitModalOpen(true);
   };
 
-  // Sinkronisasi Jadwal Pelajaran Aktif untuk Hari & Kelas ini
+  // Sinkronisasi Jadwal Pelajaran Aktif untuk Hari & Kelas ini (mendukung format romawi VII..XII <-> Kelas 7..12 PUTRA/PUTRI)
   const todayClassSchedule = useMemo(() => {
     if (selectedKelas === 'all') return [];
     try {
       const allSlots = getLocalJadwalSlots();
       const validDay = indonesianDay as any;
-      return allSlots.filter(s => 
-        s.hari === validDay && 
-        (s.kelas.toLowerCase() === selectedKelas.toLowerCase() || 
-         (selectedKelas.startsWith('IX') && s.kelas.startsWith('IX')))
+      return allSlots.filter(s =>
+        s.hari === validDay && matchClass(s.kelas, selectedKelas)
       ).sort((a, b) => a.jam_ke - b.jam_ke);
     } catch {
       return [];
@@ -1371,7 +1369,7 @@ export default function KbmAbsensiDashboard({ currentUser }: Props) {
                             const targetClassForHour = getStudentClassForHour(santri, split, jam);
 
                             // Jika guru sedang memfilter kelas X, tapi siswa ini pada jam ini sedang berada di kelas Y (karena split)
-                            const isDifferentClassThisHour = selectedKelas !== 'all' && targetClassForHour !== selectedKelas;
+                            const isDifferentClassThisHour = selectedKelas !== 'all' && Boolean(split) && !matchClass(targetClassForHour, selectedKelas);
 
                             if (isHoliday || !isHourActive) {
                               return (

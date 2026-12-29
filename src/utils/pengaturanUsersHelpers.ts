@@ -1,7 +1,11 @@
 export const PERMISSIONS_LIST = [
   { id: 'akses_induk', label: 'Melihat Buku Induk Santri' },
   { id: 'edit_induk', label: 'Menambah & Mengubah Data Santri' },
+  { id: 'hapus_induk', label: 'Menghapus Data Santri' },
   { id: 'validasi_pengajuan', label: 'Menyetujui/Menolak Usulan Wali' },
+  { id: 'akses_kbm', label: 'Mengelola Absensi KBM Santri' },
+  { id: 'akses_jadwal', label: 'Mengelola Jadwal & Presensi Guru' },
+  { id: 'akses_raport', label: 'Mengelola Nilai & Cetak Raport' },
   { id: 'akses_takziran', label: 'Melihat Riwayat Takziran & Absen' },
   { id: 'input_takziran', label: 'Menginput Pelanggaran/Absen' },
   { id: 'akses_keuangan', label: 'Melihat & Mengelola Modul Keuangan / Tagihan' },

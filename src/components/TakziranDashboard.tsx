@@ -146,16 +146,20 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   // Fetch Semua Data Utama (dengan paginasi .range() agar data >1.000 baris tidak terpotong diam-diam)
   const fetchAllData = useCallback(async () => {
     try {
-      const fetchPagedLogs = async () => {
+      const fetchPagedTable = async (
+        table: string,
+        selectCols: string,
+        orderCol: string,
+        ascending: boolean,
+        extraFilter?: (q: any) => any,
+        maxRows = 20000
+      ) => {
         const collected: any[] = [];
         const pageSize = 1000;
-        const maxRows = 5000;
         for (let from = 0; from < maxRows; from += pageSize) {
-          const { data, error } = await supabase
-            .from('log_pelanggaran')
-            .select('*, santri(id, nama_lengkap, kelas, asrama), master_jenis(id, nama)')
-            .order('tgl_melanggar', { ascending: false })
-            .range(from, from + pageSize - 1);
+          let q: any = supabase.from(table).select(selectCols).order(orderCol, { ascending });
+          if (extraFilter) q = extraFilter(q);
+          const { data, error } = await q.range(from, from + pageSize - 1);
           if (error) throw error;
           if (!data || data.length === 0) break;
           collected.push(...data);
@@ -164,25 +168,27 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
         return collected;
       };
 
-      const [jenisRes, santriRes, logsData, catatanRes, prestasiRes] = await Promise.all([
+      const [jenisRes, santriData, logsData, catatanData, prestasiData] = await Promise.all([
         supabase.from('master_jenis').select('*').order('nama'),
-        supabase.from('santri').select('id, kode_unik, nama_lengkap, kelas, asrama, jenis_kelamin, no_hp_wali, status').eq('status', 'Aktif').order('nama_lengkap').limit(2000),
-        fetchPagedLogs(),
-        supabase.from('santri_catatan').select('*').order('created_at', { ascending: false }).limit(2000),
-        supabase.from('santri_prestasi').select('*').order('created_at', { ascending: false }).limit(2000)
+        fetchPagedTable('santri', 'id, kode_unik, nama_lengkap, kelas, asrama, jenis_kelamin, no_hp_wali, status', 'nama_lengkap', true, q => q.ilike('status', 'Aktif%')),
+        fetchPagedTable('log_pelanggaran', '*, santri(id, nama_lengkap, kelas, asrama), master_jenis(id, nama)', 'tgl_melanggar', false),
+        fetchPagedTable('santri_catatan', '*', 'created_at', false),
+        fetchPagedTable('santri_prestasi', '*', 'created_at', false)
       ]);
 
+      if (jenisRes.error) throw jenisRes.error;
       setJenisList(jenisRes.data || []);
-      setSantriList(santriRes.data || []);
+      setSantriList(santriData);
       setAllLogs(logsData);
-      setCatatanList(catatanRes.data || []);
-      setPrestasiList(prestasiRes.data || []);
+      setCatatanList(catatanData);
+      setPrestasiList(prestasiData);
     } catch (err: any) {
       console.error('Error fetching data:', err);
+      showToast('Gagal memuat data takziran dari server: ' + (err?.message || 'Periksa koneksi internet'), 'error');
     } finally {
       setLoadingInitial(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     fetchAllData();
@@ -213,7 +219,7 @@ export default function TakziranDashboard({ canInput = true, currentUser }: Takz
   const currentUserName = currentUser?.nama_lengkap || 'Pengurus';
   const isAdmin = hasAnyRole(currentUser, ['Super Admin', 'Admin']) || currentUser?.master_role?.permissions?.includes('kelola_pengguna') || false;
   const canDelete = isAdmin || canInput;
-  const canTazir = true;
+  const canTazir = isAdmin || canInput;
 
   // Bagi seluruh santri, log, dan master kegiatan ke 3 Bagian Utama:
   // Putra (tag mengandung putra), Putri Lor (Banat Pusat), dan Putri Kidul

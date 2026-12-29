@@ -7,6 +7,7 @@ import {
 import { IconButton } from '../common/IconButton';
 import { formatSantriName } from '../../utils/nameFormat';
 import { formatRataRata } from '../../data/initialRaportData';
+import { getActiveKkm } from '../../services/academicSettingsService';
 import { saveCatatanWaliKelas } from '../../services/waliKelasService';
 import type { WaliKelasStudentSummary } from '../../types/walikelas';
 
@@ -262,7 +263,7 @@ export default function WaliKelasStudentDetailModal({
                   <span className="text-xl font-black text-emerald-900">{akademik.mapel_diisi} / {akademik.total_mapel}</span>
                 </div>
                 <div className="p-3 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Di Bawah KKM (&lt;70)</span>
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Di Bawah KKM (&lt;{getActiveKkm(null, tahunAjaran, semester)})</span>
                   <span className={`text-xl font-black ${akademik.mapel_dibawah_kkm > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
                     {akademik.mapel_dibawah_kkm} Mapel
                   </span>

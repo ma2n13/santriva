@@ -113,9 +113,9 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
     return d.getDay() === 5;
   }, [selectedDate]);
 
-  // 3. Kelompokkan jadwal hari ini BERDASARKAN NAMA GURU
-  // Contoh: Guru X: Jam 1 Geografi di Kelas VII, Jam 2 IPS di Kelas IX A
+  // 3. Kelompokkan jadwal hari ini BERDASARKAN NAMA GURU (Hari Jumat libur rutin: kosongkan jadwal)
   const groupedTeachers = useMemo<TeacherDayGroup[]>(() => {
+    if (isFriday) return [];
     const slotsToday = allSlots.filter(s => s.hari === dayName).sort((a, b) => a.jam_ke - b.jam_ke);
     const teacherMap = new Map<string, MasterGuru>();
     teachers.forEach(t => teacherMap.set(t.kode.toUpperCase(), t));
@@ -172,7 +172,7 @@ export default function PresensiGuruDashboard({ currentUser }: Props) {
     });
 
     return groups.sort((a, b) => a.teacher.nama_guru.localeCompare(b.teacher.nama_guru));
-  }, [allSlots, dayName, teachers, attendanceList]);
+  }, [allSlots, dayName, isFriday, teachers, attendanceList]);
 
   // Filter Search & Status
   const filteredTeacherGroups = useMemo(() => {

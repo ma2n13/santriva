@@ -11,6 +11,7 @@ import {
   syncSemesterConfigFromRemote,
   formatMasehiDateForRaport,
   formatHijriDateForRaport,
+  toEasternArabicDigits,
   DEFAULT_SUBJECT_ARABIC_DICT,
   getMapelArabicOverrides,
   saveMapelArabicOverride,
@@ -235,8 +236,8 @@ export function AcademicSettingsPanel({
                 type="text"
                 dir="rtl"
                 value={config.tanggal_raport_hijri}
-                onChange={(e) => setConfig(prev => ({ ...prev, tanggal_raport_hijri: e.target.value }))}
-                placeholder="جفارا، 23 جمادى الآخرة 1448 هـ"
+                onChange={(e) => setConfig(prev => ({ ...prev, tanggal_raport_hijri: toEasternArabicDigits(e.target.value) }))}
+                placeholder="جفارا، ١٠ رجب ١٤٤٨ هـ"
                 className="ui-input text-right font-serif !text-sm font-bold"
               />
             </div>
@@ -245,7 +246,7 @@ export function AcademicSettingsPanel({
           <div className="pt-2.5 border-t border-emerald-200/70">
             <div className="text-xs text-emerald-950 space-y-0.5 bg-white/80 border border-emerald-200/70 rounded-xl px-3 py-2 inline-block">
               <span className="text-[10px] font-bold uppercase text-emerald-700 block">Pratinjau di Raport:</span>
-              <div className="font-serif font-bold text-sm" dir="rtl">{config.tanggal_raport_hijri}</div>
+              <div className="font-serif font-bold text-sm" dir="rtl">{toEasternArabicDigits(config.tanggal_raport_hijri)}</div>
               <div className="font-semibold text-xs">{config.tanggal_raport_masehi}</div>
             </div>
           </div>

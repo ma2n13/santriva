@@ -265,6 +265,20 @@ function toWesternDigits(str: string): string {
   return str.replace(/[٠-٩]/g, d => String(eastern.indexOf(d)));
 }
 
+export function toEasternArabicDigits(str: string): string {
+  const eastern = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+  return String(str || '').replace(/[0-9]/g, d => eastern[Number(d)]);
+}
+
+function normalizeSemesterPeriodConfig(cfg: SemesterPeriodConfig): SemesterPeriodConfig {
+  return {
+    ...cfg,
+    tanggal_raport_hijri: cfg.tanggal_raport_hijri
+      ? toEasternArabicDigits(cfg.tanggal_raport_hijri)
+      : cfg.tanggal_raport_hijri
+  };
+}
+
 export function formatMasehiDateForRaport(isoDate: string, kotaId = 'Jepara'): string {
   if (!isoDate) return `${kotaId}, 20 Desember 2026 M`;
   const parts = isoDate.split('-').map(Number);
@@ -294,9 +308,9 @@ export function formatHijriDateForRaport(isoDate: string, kotaAr = 'جفارا')
     const hYear = toWesternDigits(formattedParts.find(p => p.type === 'year')?.value || '1448').replace(/\D/g, '');
     const hMonthAr = HIJRI_MONTHS_AR[(hMonthNum - 1 + 12) % 12] || 'جمادى الآخرة';
 
-    return `${kotaAr}، ${hDay} ${hMonthAr} ${hYear} هـ`;
+    return toEasternArabicDigits(`${kotaAr}، ${hDay} ${hMonthAr} ${hYear} هـ`);
   } catch {
-    return `${kotaAr}، 23 جمادى الآخرة 1448 هـ`;
+    return `${kotaAr}، ٢٣ جمادى الآخرة ١٤٤٨ هـ`;
   }
 }
 
@@ -385,17 +399,17 @@ export function getSemesterPeriodConfig(tahunAjaran: string, semester: SemesterT
   const all = getAllSemesterConfigs();
   const key = getSemesterConfigKey(tahunAjaran, semester);
   if (all[key]) {
-    return all[key];
+    return normalizeSemesterPeriodConfig(all[key]);
   }
   return getDefaultSemesterConfig(tahunAjaran, semester);
 }
 
 export async function saveSemesterPeriodConfig(config: SemesterPeriodConfig): Promise<void> {
   const key = getSemesterConfigKey(config.tahun_ajaran, config.semester);
-  const updated: SemesterPeriodConfig = {
+  const updated: SemesterPeriodConfig = normalizeSemesterPeriodConfig({
     ...config,
     updated_at: new Date().toISOString()
-  };
+  });
 
   try {
     const all = getAllSemesterConfigs();
@@ -427,7 +441,7 @@ export async function syncSemesterConfigFromRemote(tahunAjaran: string, semester
       .maybeSingle();
 
     if (!error && data?.setting_value) {
-      const remoteCfg = data.setting_value as SemesterPeriodConfig;
+      const remoteCfg = normalizeSemesterPeriodConfig(data.setting_value as SemesterPeriodConfig);
       const all = getAllSemesterConfigs();
       all[key] = remoteCfg;
       localStorage.setItem(STORAGE_KEYS.SEMESTER_CONFIGS, JSON.stringify(all));

@@ -109,13 +109,54 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
     return (days[dayIdx] || 'Sabtu') as DayOfWeek;
   }, [tanggalMulai]);
 
-  // Deteksi jadwal KBM guru yang terdampak pada hari & tanggal tersebut
+  // Deteksi jadwal KBM guru yang terdampak pada hari & tanggal tersebut (Jumat libur rutin = kosong)
   const affectedSlots = useMemo(() => {
     if (!selectedTeacher) return [];
+    const d = new Date(tanggalMulai + 'T00:00:00');
+    if (d.getDay() === 5) return [];
     return allSlots
       .filter(s => s.kode_guru?.toUpperCase() === selectedTeacher.kode?.toUpperCase() && s.hari === dayNameMulai)
       .sort((a, b) => a.jam_ke - b.jam_ke);
-  }, [allSlots, selectedTeacher, dayNameMulai]);
+  }, [allSlots, selectedTeacher, dayNameMulai, tanggalMulai]);
+
+  // Helper catat presensi guru untuk seluruh rentang tanggal izin (skip Jumat)
+  const syncAttendanceForLeaveRange = async (
+    record: IzinGuruRecord,
+    statusTarget: 'Sakit' | 'Izin'
+  ) => {
+    const days: DayOfWeek[] = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Sabtu', 'Sabtu'];
+    const start = new Date(record.tanggal_mulai + 'T00:00:00');
+    const end = new Date((record.tanggal_selesai || record.tanggal_mulai) + 'T00:00:00');
+    const maxDays = 31;
+    let count = 0;
+
+    for (let cur = new Date(start); cur <= end && count < maxDays; cur.setDate(cur.getDate() + 1), count++) {
+      const dayIdx = cur.getDay();
+      if (dayIdx === 5) continue; // Jumat libur rutin
+      const curIso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+      const dName = (days[dayIdx] || 'Sabtu') as DayOfWeek;
+      const slots = allSlots.filter(
+        s => s.kode_guru?.toUpperCase() === record.kode_guru?.toUpperCase() && s.hari === dName
+      );
+      for (const slot of slots) {
+        const recId = `${curIso}_${slot.jam_ke}_${slot.kelas}_${slot.kode_guru}`;
+        await saveTeacherAttendanceItem({
+          id: recId,
+          tanggal: curIso,
+          hari: slot.hari,
+          jam_ke: slot.jam_ke,
+          kelas: slot.kelas,
+          kode_guru: slot.kode_guru,
+          nama_guru: slot.nama_guru,
+          nama_mapel: slot.nama_mapel,
+          status_kehadiran: statusTarget,
+          keterangan: record.keterangan,
+          waktu_presensi: new Date().toISOString(),
+          recorded_by: userProfile?.nama_lengkap || 'Kepala Madrasah'
+        });
+      }
+    }
+  };
 
   // Handle Kirim Pengajuan Izin kepada Kepala Madrasah
   const handleSubmitIzin = async (e: React.FormEvent) => {
@@ -147,26 +188,10 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
 
       await submitTeacherLeaveRequest(newRecord);
 
-      // Jika disetujui langsung (oleh admin), catat otomatis ke presensi guru
+      // Jika disetujui langsung (oleh admin), catat otomatis ke presensi guru untuk seluruh rentang tanggal izin
       if (isAdmin) {
         const attendanceTarget = kategoriIzin === 'Sakit' ? 'Sakit' : 'Izin';
-        for (const slot of affectedSlots) {
-          const recId = `${tanggalMulai}_${slot.jam_ke}_${slot.kelas}_${slot.kode_guru}`;
-          await saveTeacherAttendanceItem({
-            id: recId,
-            tanggal: tanggalMulai,
-            hari: slot.hari,
-            jam_ke: slot.jam_ke,
-            kelas: slot.kelas,
-            kode_guru: slot.kode_guru,
-            nama_guru: slot.nama_guru,
-            nama_mapel: slot.nama_mapel,
-            status_kehadiran: attendanceTarget,
-            keterangan: alasanIzin.trim(),
-            waktu_presensi: new Date().toISOString(),
-            recorded_by: userProfile?.nama_lengkap || 'Kepala Madrasah'
-          });
-        }
+        await syncAttendanceForLeaveRange(newRecord, attendanceTarget);
       }
 
       const freshLeaves = await fetchTeacherLeaveRequests();
@@ -195,35 +220,10 @@ export default function GuruMapelDashboard({ userProfile }: Props) {
     try {
       await updateTeacherLeaveStatus(record.id, newStatus);
 
-      // Jika disetujui, update juga status presensi guru pada hari tersebut
+      // Jika disetujui, update juga status presensi guru pada seluruh rentang tanggal izin
       if (newStatus === 'Disetujui') {
-        const days: DayOfWeek[] = ['Ahad', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Sabtu', 'Sabtu'];
-        const d = new Date(record.tanggal_mulai + 'T00:00:00');
-        const dayIdx = d.getDay();
-        const dName = (days[dayIdx] || 'Sabtu') as DayOfWeek;
-
-        const slots = allSlots.filter(
-          s => s.kode_guru?.toUpperCase() === record.kode_guru?.toUpperCase() && s.hari === dName
-        );
         const statusTarget = record.kategori_izin === 'Sakit' ? 'Sakit' : 'Izin';
-
-        for (const slot of slots) {
-          const recId = `${record.tanggal_mulai}_${slot.jam_ke}_${slot.kelas}_${slot.kode_guru}`;
-          await saveTeacherAttendanceItem({
-            id: recId,
-            tanggal: record.tanggal_mulai,
-            hari: slot.hari,
-            jam_ke: slot.jam_ke,
-            kelas: slot.kelas,
-            kode_guru: slot.kode_guru,
-            nama_guru: slot.nama_guru,
-            nama_mapel: slot.nama_mapel,
-            status_kehadiran: statusTarget,
-            keterangan: record.keterangan,
-            waktu_presensi: new Date().toISOString(),
-            recorded_by: userProfile?.nama_lengkap || 'Kepala Madrasah'
-          });
-        }
+        await syncAttendanceForLeaveRange(record, statusTarget);
       }
 
       const freshLeaves = await fetchTeacherLeaveRequests();

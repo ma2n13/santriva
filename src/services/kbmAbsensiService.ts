@@ -207,7 +207,8 @@ export async function fetchDayAgenda(tgl: string): Promise<KbmDayAgenda> {
 export async function saveDayAgenda(agenda: KbmDayAgenda): Promise<void> {
   saveLocalAgenda(agenda);
   try {
-    await supabase.from('kbm_agenda_hari').upsert([agenda]);
+    const { error } = await supabase.from('kbm_agenda_hari').upsert([agenda]);
+    if (error) console.warn('Simpan agenda ke Supabase gagal (tersimpan di lokal):', error.message);
   } catch (err) {
     console.warn('Simpan agenda ke supabase ditunda, tersimpan di local:', err);
   }
@@ -311,7 +312,8 @@ export async function fetchAllStudentSplits(): Promise<Record<string, KbmStudent
 export async function saveStudentSplit(split: KbmStudentSplit): Promise<void> {
   saveLocalStudentSplit(split);
   try {
-    await supabase.from('kbm_santri_split').upsert([split]);
+    const { error } = await supabase.from('kbm_santri_split').upsert([split]);
+    if (error) console.warn('Gagal simpan split ke Supabase (tersimpan di lokal):', error.message);
   } catch (err) {
     console.warn('Gagal simpan split ke supabase, tersimpan di local:', err);
   }
@@ -408,7 +410,8 @@ export async function saveAttendanceRecords(records: KbmRecord[]): Promise<void>
   saveLocalRecords(formatted);
 
   try {
-    await supabase.from('kbm_absensi').upsert(formatted);
+    const { error } = await supabase.from('kbm_absensi').upsert(formatted);
+    if (error) console.warn('Gagal sinkron presensi ke Supabase (tersimpan lokal):', error.message);
   } catch (err) {
     console.warn('Gagal sinkron presensi ke supabase, tersimpan lokal:', err);
   }
@@ -471,16 +474,24 @@ export async function calculateMonthlyRecap(
   });
 
   try {
-    const { data } = await supabase
-      .from('kbm_absensi')
-      .select('*')
-      .gte('tgl', startStr)
-      .lte('tgl', endStr);
+    const pageSize = 1000;
+    const fetchedRemote: KbmRecord[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from('kbm_absensi')
+        .select('*')
+        .gte('tgl', startStr)
+        .lte('tgl', endStr)
+        .range(from, from + pageSize - 1);
+      if (error || !data || data.length === 0) break;
+      fetchedRemote.push(...(data as KbmRecord[]));
+      if (data.length < pageSize) break;
+    }
 
-    if (data) {
+    if (fetchedRemote.length > 0) {
       const map: Record<string, KbmRecord> = {};
       monthRecords.forEach(r => { map[r.id] = r; });
-      data.forEach(r => { map[r.id] = r; });
+      fetchedRemote.forEach(r => { map[r.id] = r; });
       monthRecords.length = 0;
       monthRecords.push(...Object.values(map));
     }
@@ -488,12 +499,24 @@ export async function calculateMonthlyRecap(
     // Gunakan local
   }
 
-  // 3. Filter santri sesuai kelas yang diminta (Hanya santri yang memiliki tag kelas 7-12)
+  // 3. Filter santri sesuai kelas yang diminta (Hanya santri yang memiliki tag kelas 7-12, dukung tag & split)
+  const splitsMap = await fetchAllStudentSplits();
+  const normKelasTarget = selectedKelas.trim().toLowerCase();
   const filteredSantri = santriList.filter(s => {
     if (s.status && s.status.toLowerCase() !== 'aktif') return false;
     if (!hasValidKelasTag7To12(s)) return false;
     if (selectedKelas === 'all') return true;
-    return s.kelas === selectedKelas;
+    const split = splitsMap[s.id];
+    const directMatch = (s.kelas || '').trim().toLowerCase() === normKelasTarget;
+    const tagMatch = (s.asrama || '')
+      .split(',')
+      .some(t => t.trim().toLowerCase() === normKelasTarget);
+    const splitMatch = Boolean(
+      split &&
+      (split.kelas_jam_1_4?.trim().toLowerCase() === normKelasTarget ||
+        split.kelas_jam_5_7?.trim().toLowerCase() === normKelasTarget)
+    );
+    return directMatch || tagMatch || splitMatch;
   });
 
   const allowedSantriIds = new Set(filteredSantri.map(s => s.id));

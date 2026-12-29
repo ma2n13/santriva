@@ -1,6 +1,8 @@
 import { supabase } from '../lib/supabase';
 import { formatSantriName } from '../utils/nameFormat';
 import { getPredikatRaport, scoreToArabicWords, DEFAULT_MAPEL_RAPORT } from '../data/initialRaportData';
+import { fetchActiveStudentsByClass } from './classStudentsService';
+import { getActiveKkm } from './academicSettingsService';
 import {
   fetchMasterGuru,
   fetchMasterMapel
@@ -328,19 +330,12 @@ export async function fetchClassGrades({
     }
   }
 
-  // Jika belum ada di cache atau di-forceRefresh, ambil dari Supabase
+  // Jika belum ada di cache atau di-forceRefresh, ambil dari Supabase (termasuk anggota via tag/split)
   if (santriList.length === 0) {
     try {
-      const classVariants = getEquivalentClassFilters(kelas);
-      const { data, error } = await supabase
-        .from('santri')
-        .select('*')
-        .in('kelas', classVariants)
-        .order('nama_lengkap');
-
-      if (!error && data) {
-        const excludedStatuses = ['alumni / lulus', 'alumni', 'alumni/lulus', 'keluar', 'keluar / pindah', 'dihapus'];
-        santriList = data.filter(s => !s.status || !excludedStatuses.includes(s.status.toLowerCase().trim()));
+      const activeStudents = await fetchActiveStudentsByClass(kelas);
+      if (activeStudents.length > 0) {
+        santriList = activeStudents;
         classSantriCache.set(kelas, santriList);
         try {
           sessionStorage.setItem(cacheKey, JSON.stringify(santriList));
@@ -351,7 +346,7 @@ export async function fetchClassGrades({
     }
   }
 
-  // 2. Ambil rekap absensi KBM semester santri untuk kalkulasi persentase kehadiran
+  // 2. Ambil rekap absensi KBM semester santri (lokal + remote) untuk kalkulasi persentase kehadiran
   const kbmDataRaw = localStorage.getItem('santriva_kbm_absensi_data');
   const allKbmRecords: Record<string, { santri_id?: string; status?: string }> = kbmDataRaw ? JSON.parse(kbmDataRaw) : {};
   const kbmBySantri: Record<string, { hadir: number; total: number }> = {};
@@ -360,19 +355,53 @@ export async function fetchClassGrades({
     if (!r.santri_id) return;
     if (!kbmBySantri[r.santri_id]) kbmBySantri[r.santri_id] = { hadir: 0, total: 0 };
     kbmBySantri[r.santri_id].total++;
-    if (r.status === 'H') kbmBySantri[r.santri_id].hadir++;
+    if (r.status === 'H' || r.status === 'T') kbmBySantri[r.santri_id].hadir++;
   });
 
-  // 3. Ambil nilai yang sudah tersimpan di lokal / remote
+  // 3. Ambil nilai yang sudah tersimpan di Supabase nilai_pelajaran + lokal + raport
   const localNilai = getLocalNilaiRecords();
   const localRaports = getLocalRaportRecords();
   const bobotAktif = getLocalBobotNilai(mapelId);
+  const activeKkm = getActiveKkm(namaMapel, tahunAjaran, semester);
+
+  const remoteNilaiBySantri = new Map<string, NilaiSiswaItem>();
+  const santriIds = santriList.map(s => s.id);
+  if (santriIds.length > 0) {
+    try {
+      const { data: remoteRows, error: remoteErr } = await supabase
+        .from('nilai_pelajaran')
+        .select('*')
+        .eq('tahun_ajaran', tahunAjaran)
+        .eq('semester', semester)
+        .in('santri_id', santriIds);
+      if (!remoteErr && remoteRows) {
+        remoteRows.forEach((row: any) => {
+          const sameMapel =
+            row.mapel_id === mapelId ||
+            (row.nama_mapel && String(row.nama_mapel).toLowerCase().trim() === namaMapel.toLowerCase().trim());
+          if (sameMapel && row.santri_id) {
+            remoteNilaiBySantri.set(row.santri_id, row as NilaiSiswaItem);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('Gagal mengambil nilai_pelajaran dari Supabase:', err);
+    }
+  }
 
   const results: NilaiSiswaItem[] = [];
 
   for (const s of santriList) {
     const recordId = `${s.id}_${mapelId}_${tahunAjaran.replace('/', '_')}_${semester}`;
-    const existing = localNilai[recordId];
+    const legacyKey = `nilai_${recordId}`;
+    const localRec = localNilai[recordId] || localNilai[legacyKey];
+    const remoteRec = remoteNilaiBySantri.get(s.id);
+    let existing: NilaiSiswaItem | undefined = remoteRec || localRec;
+    if (remoteRec && localRec) {
+      const rTime = new Date(remoteRec.updated_at || 0).getTime();
+      const lTime = new Date(localRec.updated_at || 0).getTime();
+      existing = lTime > rTime ? { ...remoteRec, ...localRec } : { ...localRec, ...remoteRec };
+    }
 
     // Hitung persentase kehadiran dari absensi KBM semester
     let studentKehadiran = 100;
@@ -381,34 +410,44 @@ export async function fetchClassGrades({
     }
 
     if (existing) {
+      const score = Number(existing.nilai_raport ?? 0);
+      const pred = getPredikatRaport(score, activeKkm);
       results.push({
         ...existing,
+        id: recordId,
         nama_santri: formatSantriName(s.nama_lengkap),
         nis: s.nis || existing.nis,
         kelas: s.kelas || kelas,
-        kehadiran: existing.kehadiran !== undefined && existing.kehadiran !== null ? existing.kehadiran : studentKehadiran
+        kehadiran: existing.kehadiran !== undefined && existing.kehadiran !== null ? Number(existing.kehadiran) : studentKehadiran,
+        nilai_raport: score,
+        predikat_ar: pred.ar,
+        predikat_id: pred.id,
+        nilai_huruf_ar: existing.nilai_huruf_ar || scoreToArabicWords(score)
       });
       continue;
     }
 
-    // Jika belum ada di localNilai, cek apakah sudah pernah ada di raport_semester
+    // Jika belum ada di Supabase/localNilai, cek apakah sudah pernah ada di raport_semester
     const raportId = `raport_${s.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
     const raport = localRaports[raportId];
-    let initialScore = 75; // Baseline awal standar
+    let initialScore: number | null = null;
     const initialCatatan = '';
 
     if (raport?.nilai_items) {
       const foundInRaport = raport.nilai_items.find(
         item => item.mapel_id === mapelId || item.nama_id.toLowerCase().includes(namaMapel.toLowerCase()) || namaMapel.toLowerCase().includes(item.nama_id.toLowerCase())
       );
-      if (foundInRaport) {
+      if (foundInRaport && typeof foundInRaport.nilai_angka === 'number') {
         initialScore = foundInRaport.nilai_angka;
       }
     }
 
-    const calculatedRaport = calculateNilaiRaport(initialScore, initialScore, studentKehadiran, bobotAktif);
-    const finalScore = initialScore || calculatedRaport;
-    const pred = getPredikatRaport(finalScore);
+    const finalScore = initialScore !== null ? initialScore : 0;
+    const calculatedRaport = initialScore !== null
+      ? calculateNilaiRaport(initialScore, initialScore, studentKehadiran, bobotAktif)
+      : 0;
+    const resolvedScore = initialScore !== null ? (initialScore || calculatedRaport) : 0;
+    const pred = getPredikatRaport(resolvedScore, activeKkm);
 
     const item: NilaiSiswaItem = {
       id: recordId,
@@ -426,13 +465,13 @@ export async function fetchClassGrades({
       uh1: initialScore,
       uh2: null,
       uh3: null,
-      rata_uh: initialScore,
+      rata_uh: initialScore ?? 0,
       uas: initialScore,
       kehadiran: studentKehadiran,
-      nilai_raport: finalScore,
+      nilai_raport: resolvedScore || finalScore,
       predikat_ar: pred.ar,
       predikat_id: pred.id,
-      nilai_huruf_ar: scoreToArabicWords(finalScore),
+      nilai_huruf_ar: scoreToArabicWords(resolvedScore),
       catatan: initialCatatan,
       updated_at: new Date().toISOString()
     };
@@ -535,11 +574,14 @@ export async function saveClassGrades({
     }
   }
 
-  // 3. Opsi simpan ke supabase nilai_pelajaran jika tabel tersedia
+  // 3. Simpan ke supabase nilai_pelajaran (termasuk nama_santri, kehadiran, tugas)
   try {
     const payload = grades.map(g => ({
       id: g.id,
       santri_id: g.santri_id,
+      nama_santri: formatSantriName(g.nama_santri),
+      nis: g.nis ?? null,
+      nisn: g.nisn ?? null,
       mapel_id: g.mapel_id,
       nama_mapel: g.nama_mapel,
       kode_guru: g.kode_guru,
@@ -551,8 +593,10 @@ export async function saveClassGrades({
       uh2: g.uh2,
       uh3: g.uh3,
       rata_uh: g.rata_uh,
-      uts: g.uts,
+      uts: g.uts ?? null,
       uas: g.uas,
+      kehadiran: g.kehadiran ?? null,
+      tugas: g.tugas ?? null,
       nilai_raport: g.nilai_raport,
       predikat_ar: g.predikat_ar,
       predikat_id: g.predikat_id,
@@ -561,7 +605,10 @@ export async function saveClassGrades({
       updated_at: new Date().toISOString()
     }));
 
-    await supabase.from('nilai_pelajaran').upsert(payload);
+    const { error: upsertErr } = await supabase.from('nilai_pelajaran').upsert(payload);
+    if (upsertErr) {
+      console.warn('Upsert nilai_pelajaran ke Supabase gagal:', upsertErr.message);
+    }
   } catch (err) {
     console.warn('Upsert nilai_pelajaran ke supabase opsional/fallback lokal:', err);
   }

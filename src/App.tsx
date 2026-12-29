@@ -442,7 +442,7 @@ function AdminLayout({
       shortLabel: 'Guru Mapel',
       group: 'Akademik',
       icon: <BookOpen className="w-5 h-5 shrink-0" />, 
-      show: hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')
+      show: hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal') || hasAnyRole(userProfile, ['Guru', 'Guru Mapel', 'Wali Kelas'])
     },
     { 
       path: '/wali-kelas', 
@@ -1396,7 +1396,7 @@ export default function App() {
               {(hasPerm('akses_induk') || hasPerm('akses_takziran') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')) && (
                 <Route path="/presensi-guru" element={<PresensiGuruDashboard currentUser={activeProfile} />} />
               )}
-              {(hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal')) && (
+              {(hasPerm('akses_induk') || hasPerm('akses_kbm') || hasPerm('akses_jadwal') || hasAnyRole(activeProfile, ['Guru', 'Guru Mapel', 'Wali Kelas'])) && (
                 <>
                   <Route path="/guru-mapel" element={<GuruMapelDashboard userProfile={activeProfile} />} />
                   <Route path="/nilai" element={<Navigate to="/guru-mapel?tab=nilai" replace />} />

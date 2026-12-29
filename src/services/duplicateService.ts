@@ -60,6 +60,32 @@ export function saveIgnoredSantriIds(set: Set<string>) {
   }
 }
 
+function appendNotDuplicateMarker(existing: string | null | undefined): string {
+  const raw = existing || '';
+  if (raw.includes('[BUKAN_DUPLIKAT]')) return raw;
+  if (raw.trim().startsWith('{')) {
+    const dual = parseDualCatatanPayload(raw);
+    const nextInternal = dual.internal ? `${dual.internal}<br/>[BUKAN_DUPLIKAT]` : '[BUKAN_DUPLIKAT]';
+    return serializeDualCatatanPayload(nextInternal, dual.public);
+  }
+  return raw ? `${raw} [BUKAN_DUPLIKAT]` : '[BUKAN_DUPLIKAT]';
+}
+
+function removeNotDuplicateMarker(existing: string | null | undefined): string | null {
+  const raw = existing || '';
+  if (!raw.includes('[BUKAN_DUPLIKAT]')) return raw || null;
+  if (raw.trim().startsWith('{')) {
+    const dual = parseDualCatatanPayload(raw);
+    const cleanInternal = dual.internal
+      .replace(/<br\s*\/?>\s*\[BUKAN_DUPLIKAT\]/gi, '')
+      .replace(/\[BUKAN_DUPLIKAT\]/g, '')
+      .trim();
+    const cleanPublic = dual.public.replace(/\[BUKAN_DUPLIKAT\]/g, '').trim();
+    return serializeDualCatatanPayload(cleanInternal, cleanPublic) || null;
+  }
+  return raw.replace(/\[BUKAN_DUPLIKAT\]/g, '').trim() || null;
+}
+
 /**
  * Menandai kelompok nama atau santri tertentu sebagai diabaikan (Bukan Duplikat)
  */
@@ -73,13 +99,12 @@ export async function ignoreDuplicateGroup(
   set.add(groupNorm);
   saveIgnoredGroupNorms(set);
 
-  // 2. Tandai juga di database catatan agar persisten lintas perangkat
+  // 2. Tandai juga di database catatan agar persisten lintas perangkat (aman untuk JSON dual-catatan v2)
   for (const id of santriIds) {
     const { data: s } = await targetClient.from('santri').select('catatan').eq('id', id).single();
     if (s) {
-      const existing = s.catatan || '';
-      if (!existing.includes('[BUKAN_DUPLIKAT]')) {
-        const updated = existing ? `${existing} [BUKAN_DUPLIKAT]` : '[BUKAN_DUPLIKAT]';
+      const updated = appendNotDuplicateMarker(s.catatan);
+      if (updated !== (s.catatan || '')) {
         await targetClient.from('santri').update({ catatan: updated }).eq('id', id);
       }
     }
@@ -101,11 +126,11 @@ export async function unignoreDuplicateGroup(
   set.delete(groupNorm);
   saveIgnoredGroupNorms(set);
 
-  // 2. Bersihkan penanda dari database
+  // 2. Bersihkan penanda dari database (aman untuk JSON dual-catatan v2)
   for (const id of santriIds) {
     const { data: s } = await targetClient.from('santri').select('catatan').eq('id', id).single();
     if (s && s.catatan && s.catatan.includes('[BUKAN_DUPLIKAT]')) {
-      const updated = s.catatan.replace(/\[BUKAN_DUPLIKAT\]/g, '').trim() || null;
+      const updated = removeNotDuplicateMarker(s.catatan);
       await targetClient.from('santri').update({ catatan: updated }).eq('id', id);
     }
   }
@@ -126,9 +151,8 @@ export async function ignoreSingleSantri(
 
   const { data: s } = await targetClient.from('santri').select('catatan').eq('id', santriId).single();
   if (s) {
-    const existing = s.catatan || '';
-    if (!existing.includes('[BUKAN_DUPLIKAT]')) {
-      const updated = existing ? `${existing} [BUKAN_DUPLIKAT]` : '[BUKAN_DUPLIKAT]';
+    const updated = appendNotDuplicateMarker(s.catatan);
+    if (updated !== (s.catatan || '')) {
       await targetClient.from('santri').update({ catatan: updated }).eq('id', santriId);
     }
   }
@@ -706,34 +730,40 @@ export async function mergeSelectedSantri(
     }
   }
 
-  // 3. Pindahkan seluruh relasi dari tiap data sumber ke data utama
-  const relationalTables = [
+  // 3. Pindahkan seluruh relasi non-keuangan dari tiap data sumber ke data utama (hentikan jika ada gagal agar tidak hilang saat DELETE)
+  const criticalRelationalTables = [
     'log_pelanggaran',
     'santri_catatan',
     'santri_prestasi',
-    'santri_tagihan',
     'pengajuan_santri',
+    'pengaduan_wali',
     'kbm_absensi',
     'kbm_santri_split',
     'nilai_pelajaran',
     'raport_semester'
   ];
 
+  const migrationFailures: string[] = [];
   for (const srcId of sourceIds) {
-    await Promise.all(
-      relationalTables.map(async (tableName) => {
-        try {
-          const { error } = await targetClient
-            .from(tableName)
-            .update({ santri_id: primaryId })
-            .eq('santri_id', srcId);
-          if (error) {
-            console.warn(`Peringatan pindah relasi ${tableName} dari ${srcId}:`, error.message);
-          }
-        } catch (relErr) {
-          console.warn(`Gagal akses relasi ${tableName}:`, relErr);
+    for (const tableName of criticalRelationalTables) {
+      const { error } = await targetClient
+        .from(tableName)
+        .update({ santri_id: primaryId })
+        .eq('santri_id', srcId);
+      if (error && !String(error.message || '').toLowerCase().includes('does not exist')) {
+        // Konflik unique pada kbm_santri_split (1 baris per santri): hapus split sumber jika target sudah punya
+        if (tableName === 'kbm_santri_split' && error.code === '23505') {
+          await targetClient.from('kbm_santri_split').delete().eq('santri_id', srcId);
+        } else {
+          migrationFailures.push(`${tableName}: ${error.message}`);
         }
-      })
+      }
+    }
+  }
+
+  if (migrationFailures.length > 0) {
+    throw new Error(
+      `Penggabungan dibatalkan sebelum menghapus data sumber karena pemindahan relasi gagal (${migrationFailures.slice(0, 3).join('; ')}).`
     );
   }
 

@@ -493,40 +493,55 @@ export async function executeTeacherUserSync(items: TeacherUserSyncItem[]): Prom
       const email = item.matchedUserEmail || `guru.${item.kode.toLowerCase()}@daruttauhid.sch.id`;
       const phone = item.phone || KNOWN_TEACHER_PHONES[item.kode] || '';
 
-      // 1. Simpan ke manage_users
-      const muPayload: Record<string, any> = {
-        email,
-        nickname: item.namaGuru,
-        role: 'guru_mapel',
-        phone: phone || undefined,
-        last_action: 'Sinkronisasi Guru Mapel KBM',
-        assigned_tags: [`Guru ${item.kode}`, 'KBM Daruttauhid']
-      };
-
+      // 1. Simpan ke manage_users (JANGAN pernah menimpa role admin/bendahara/multi-role yang sudah ada!)
       try {
-        const { data: exMu } = await supabase.from('manage_users').select('id').ilike('email', email).maybeSingle();
+        const { data: exMu } = await supabase.from('manage_users').select('id, role, assigned_tags').ilike('email', email).maybeSingle();
+        const existingTags = Array.isArray(exMu?.assigned_tags) ? exMu.assigned_tags : [];
+        const mergedTags = Array.from(new Set([...existingTags, `Guru ${item.kode}`, 'KBM Daruttauhid']));
         if (exMu) {
-          await supabase.from('manage_users').update(muPayload).eq('id', exMu.id);
+          await supabase.from('manage_users').update({
+            nickname: item.namaGuru,
+            last_action: 'Sinkronisasi Guru Mapel KBM',
+            assigned_tags: mergedTags
+          }).eq('id', exMu.id);
         } else {
-          await supabase.from('manage_users').insert([muPayload]);
+          await supabase.from('manage_users').insert([{
+            email,
+            nickname: item.namaGuru,
+            role: 'guru_mapel',
+            last_action: 'Sinkronisasi Guru Mapel KBM',
+            assigned_tags: mergedTags
+          }]);
         }
       } catch (e) {
         console.warn('Gagal simpan ke manage_users:', e);
       }
 
-      // 2. Simpan ke pengguna (jika foreign key constraint sudah dilepas atau user auth ada)
-      const userPayload: Record<string, any> = {
-        email,
-        nama_lengkap: item.namaGuru,
-        role_id: guruMapelRoleId,
-        phone: phone || undefined,
-        status_akun: 'Aktif',
-        usulan_role: item.selectedRoleToApply || 'Guru Mapel',
-        labels: [`Kode ${item.kode}`]
-      };
-
+      // 2. Simpan ke pengguna (pertahankan role & multi-role yang sudah ada, tambahkan Guru Mapel di usulan_role tanpa downgrade)
       try {
-        await supabase.from('pengguna').upsert([userPayload], { onConflict: 'email' });
+        const { data: exPengguna } = await supabase
+          .from('pengguna')
+          .select('id, role_id, usulan_role')
+          .ilike('email', email)
+          .maybeSingle();
+
+        if (exPengguna?.id) {
+          const existingRoleList = String(exPengguna.usulan_role || '')
+            .split(/[•,]/)
+            .map(r => r.trim())
+            .filter(Boolean);
+          const roleToAdd = item.selectedRoleToApply || 'Guru Mapel';
+          if (!existingRoleList.some(r => r.toLowerCase() === roleToAdd.toLowerCase())) {
+            existingRoleList.push(roleToAdd);
+          }
+          const updatePatch: Record<string, any> = {
+            nama_lengkap: item.namaGuru,
+            usulan_role: existingRoleList.join(', '),
+            ...(phone ? { phone } : {}),
+            ...(!exPengguna.role_id && guruMapelRoleId ? { role_id: guruMapelRoleId } : {})
+          };
+          await supabase.from('pengguna').update(updatePatch).eq('id', exPengguna.id);
+        }
       } catch {
         // Abaikan jika auth constraint aktif
       }

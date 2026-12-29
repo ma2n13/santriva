@@ -2,7 +2,7 @@ import { supabase } from '../lib/supabase';
 import { bayarSupabase } from '../lib/bayarSupabase';
 import { formatSantriName } from '../utils/nameFormat';
 import { fetchActiveStudentsByClass } from './classStudentsService';
-import { isDateWithinSemesterPeriod } from './academicSettingsService';
+import { isDateWithinSemesterPeriod, getActiveKkm } from './academicSettingsService';
 import { getDistinctSubjectsByClass } from './jadwalPelajaranService';
 import { getLocalNilaiRecords } from './nilaiService';
 import { getLocalRaportRecords, updateRaportRecord, createRaportRecordForSantri } from './raportService';
@@ -33,12 +33,8 @@ export async function fetchWaliKelasDashboardData({
   mapelProgress: WaliKelasMapelProgress[];
 }> {
   // 1. Ambil seluruh Santri aktif anggota kelas dari Supabase + label + bayar tag + split
-  let studentsRaw: Santri[] = await fetchActiveStudentsByClass(kelas);
-
-  // Fallback hanya jika database Supabase benar-benar kosong / offline
-  if (studentsRaw.length === 0) {
-    studentsRaw = getFallbackClassStudents(kelas);
-  }
+  const studentsRaw: Santri[] = await fetchActiveStudentsByClass(kelas);
+  const activeKkm = getActiveKkm(null, tahunAjaran, semester);
 
   const totalSantri = studentsRaw.length;
   const totalPutra = studentsRaw.filter(s => s.jenis_kelamin === 'Laki-laki').length;
@@ -47,52 +43,115 @@ export async function fetchWaliKelasDashboardData({
   // 2. Bangun daftar mapel yang HANYA ada di jadwal kelas ini (beserta guru pengampu dari jadwal)
   const classMapelList = buildClassMapelList(kelas, tahunAjaran, semester);
 
-  // 3. Ambil data nilai lokal & raport
+  // 3. Ambil data nilai lokal + Supabase nilai_pelajaran & raport_semester
   const localNilaiMap = getLocalNilaiRecords();
   const localRaportMap = getLocalRaportRecords();
+  const santriIds = studentsRaw.map(s => s.id);
+  const remoteNilaiMap: Record<string, any> = {};
+  const remoteRaportMap: Record<string, any> = {};
 
-  // 4. Ambil Absensi KBM Semester (difilter sesuai periode semester yang diset admin)
+  // 4. Ambil Absensi KBM Semester (lokal + remote paginasi, difilter sesuai periode semester)
   const rawKbm = localStorage.getItem('santriva_kbm_absensi_data');
   const allKbmRecords: Record<string, { tgl?: string; santri_id?: string; status?: string }> = rawKbm
     ? JSON.parse(rawKbm)
     : {};
 
-  // 5. Ambil data Takziran dari Supabase log_pelanggaran (difilter sesuai periode semester)
-  const santriIds = studentsRaw.map(s => s.id);
+  // 5. Ambil data Takziran, Nilai, Raport, KBM, & Perizinan aktif dari Supabase secara paralel
   const takziranBySantri: Record<string, { total: number; selesai: number; belum: number; terakhir?: string; kategori?: string }> = {};
+  const activePerizinanByName = new Map<string, { endDate: string | null }>();
 
   if (santriIds.length > 0) {
-    try {
-      const { data: takziranLogs } = await supabase
-        .from('log_pelanggaran')
-        .select('*, master_jenis(nama)')
-        .in('santri_id', santriIds);
-
-      if (takziranLogs) {
-        takziranLogs
-          .filter(log => {
-            const tgl = log.tgl_melanggar || log.created_at;
-            return !tgl || isDateWithinSemesterPeriod(tgl, tahunAjaran, semester);
-          })
-          .forEach(log => {
-            const sId = log.santri_id;
-            if (!takziranBySantri[sId]) {
-              takziranBySantri[sId] = { total: 0, selesai: 0, belum: 0 };
-            }
-            takziranBySantri[sId].total++;
-            if (log.status_tazir === 'Sudah') {
-              takziranBySantri[sId].selesai++;
-            } else {
-              takziranBySantri[sId].belum++;
-            }
-            takziranBySantri[sId].terakhir = log.deskripsi || log.master_jenis?.nama || 'Pelanggaran';
-            takziranBySantri[sId].kategori = log.master_jenis?.nama || 'Ketertiban';
-          });
+    const fetchRemoteKbmPaged = async () => {
+      const pageSize = 1000;
+      const rows: any[] = [];
+      for (let from = 0; ; from += pageSize) {
+        const { data, error } = await supabase
+          .from('kbm_absensi')
+          .select('id, tgl, santri_id, status')
+          .in('santri_id', santriIds)
+          .range(from, from + pageSize - 1);
+        if (error || !data || data.length === 0) break;
+        rows.push(...data);
+        if (data.length < pageSize) break;
       }
-    } catch {
-      // ignore
+      return rows;
+    };
+
+    const [takziranRes, nilaiRes, raportRes, remoteKbmRows, izinRes] = await Promise.all([
+      supabase.from('log_pelanggaran').select('*, master_jenis(nama)').in('santri_id', santriIds),
+      supabase.from('nilai_pelajaran').select('*').eq('tahun_ajaran', tahunAjaran).eq('semester', semester).in('santri_id', santriIds),
+      supabase.from('raport_semester').select('*').eq('tahun_ajaran', tahunAjaran).eq('semester', semester).in('santri_id', santriIds),
+      fetchRemoteKbmPaged().catch(() => []),
+      supabase.from('perizinan_pulang').select('santri_nama, rencana_kembali, realisasi_kembali').is('realisasi_kembali', null)
+    ]);
+
+    if (!takziranRes.error && takziranRes.data) {
+      takziranRes.data
+        .filter(log => {
+          const tgl = log.tgl_melanggar || log.created_at;
+          return !tgl || isDateWithinSemesterPeriod(tgl, tahunAjaran, semester);
+        })
+        .forEach(log => {
+          const sId = log.santri_id;
+          if (!takziranBySantri[sId]) {
+            takziranBySantri[sId] = { total: 0, selesai: 0, belum: 0 };
+          }
+          takziranBySantri[sId].total++;
+          if (log.status_tazir === 'Sudah') {
+            takziranBySantri[sId].selesai++;
+          } else {
+            takziranBySantri[sId].belum++;
+          }
+          takziranBySantri[sId].terakhir = log.keterangan || log.master_jenis?.nama || 'Pelanggaran';
+          takziranBySantri[sId].kategori = log.master_jenis?.nama || 'Ketertiban';
+        });
+    }
+
+    if (!nilaiRes.error && nilaiRes.data) {
+      nilaiRes.data.forEach((n: any) => {
+        if (n.id) remoteNilaiMap[n.id] = n;
+        if (n.santri_id && n.mapel_id) {
+          remoteNilaiMap[`${n.santri_id}__${n.mapel_id}`] = n;
+        }
+        if (n.santri_id && n.nama_mapel) {
+          remoteNilaiMap[`${n.santri_id}__name__${String(n.nama_mapel).toLowerCase().trim()}`] = n;
+        }
+      });
+    }
+
+    if (!raportRes.error && raportRes.data) {
+      raportRes.data.forEach((r: any) => {
+        if (r.id) remoteRaportMap[r.id] = r;
+      });
+    }
+
+    (remoteKbmRows || []).forEach((r: any) => {
+      if (r.id) allKbmRecords[r.id] = r;
+    });
+
+    if (!izinRes.error && izinRes.data) {
+      izinRes.data.forEach((iz: any) => {
+        const key = formatSantriName(iz.santri_nama || '').toLowerCase();
+        if (key) activePerizinanByName.set(key, { endDate: iz.rencana_kembali || null });
+      });
     }
   }
+
+  const lookupStudentGrade = (studentId: string, mapel: { id: string; nama_mapel: string }) => {
+    const baseKey = `${studentId}_${mapel.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
+    return (
+      remoteNilaiMap[baseKey] ||
+      remoteNilaiMap[`${studentId}__${mapel.id}`] ||
+      remoteNilaiMap[`${studentId}__name__${mapel.nama_mapel.toLowerCase().trim()}`] ||
+      localNilaiMap[baseKey] ||
+      localNilaiMap[`nilai_${baseKey}`]
+    );
+  };
+
+  const lookupStudentRaport = (studentId: string) => {
+    const raportKey = `raport_${studentId}_${tahunAjaran.replace('/', '_')}_${semester}`;
+    return remoteRaportMap[raportKey] || localRaportMap[raportKey];
+  };
 
   // 6. Ambil data Pembayaran dari bayarSupabase
   const paymentBySantri: Record<string, { tagihan: number; bayar: number; sisa: number }> = {};
@@ -124,21 +183,16 @@ export async function fetchWaliKelasDashboardData({
     let scoreSum = 0;
 
     studentsRaw.forEach(student => {
-      // Cari di local nilai
-      const gradeKey = `nilai_${student.id}_${mapel.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
-      const rec = localNilaiMap[gradeKey];
-
-      // Atau cari di raport semester
-      const raportKey = `raport_${student.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
-      const raport = localRaportMap[raportKey];
+      const rec = lookupStudentGrade(student.id, mapel);
+      const raport = lookupStudentRaport(student.id);
       const matchInRaport = raport?.nilai_items?.find(
-        i => i.mapel_id === mapel.id || i.nama_id.toLowerCase().includes(mapel.nama_mapel.toLowerCase())
+        (i: any) => i.mapel_id === mapel.id || i.nama_id?.toLowerCase().includes(mapel.nama_mapel.toLowerCase())
       );
 
       const score = rec?.nilai_raport ?? matchInRaport?.nilai_angka ?? null;
-      if (score !== null && score !== undefined && !isNaN(score)) {
+      if (score !== null && score !== undefined && !isNaN(Number(score)) && Number(score) > 0) {
         filledCount++;
-        scoreSum += score;
+        scoreSum += Number(score);
       }
     });
 
@@ -164,10 +218,12 @@ export async function fetchWaliKelasDashboardData({
   });
 
   // 8. Hitung Ringkasan untuk Masing-masing Santri Anggota Kelas
+  const nowLocal = new Date();
+  const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+
   const studentSummaries: WaliKelasStudentSummary[] = studentsRaw.map(student => {
     // a. Akademik
-    const raportKey = `raport_${student.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
-    const raport = localRaportMap[raportKey];
+    const raport = lookupStudentRaport(student.id);
 
     const detailNilai: DetailNilaiSantri[] = [];
     let studentTotalNilai = 0;
@@ -175,17 +231,17 @@ export async function fetchWaliKelasDashboardData({
     let mapelDibawahKkm = 0;
 
     classMapelList.forEach(mapel => {
-      const gradeKey = `nilai_${student.id}_${mapel.id}_${tahunAjaran.replace('/', '_')}_${semester}`;
-      const rec = localNilaiMap[gradeKey];
+      const rec = lookupStudentGrade(student.id, mapel);
 
       const matchInRaport = raport?.nilai_items?.find(
-        i => i.mapel_id === mapel.id || i.nama_id.toLowerCase().includes(mapel.nama_mapel.toLowerCase())
+        (i: any) => i.mapel_id === mapel.id || i.nama_id?.toLowerCase().includes(mapel.nama_mapel.toLowerCase())
       );
 
-      const score = rec?.nilai_raport ?? matchInRaport?.nilai_angka ?? null;
-      const kkm = mapel.kkm || 70;
+      const rawScore = rec?.nilai_raport ?? matchInRaport?.nilai_angka ?? null;
+      const score = rawScore !== null && rawScore !== undefined && !isNaN(Number(rawScore)) ? Number(rawScore) : null;
+      const kkm = activeKkm;
 
-      if (score !== null && score !== undefined && !isNaN(score)) {
+      if (score !== null && score > 0) {
         mapelDiisi++;
         studentTotalNilai += score;
         if (score < kkm) mapelDibawahKkm++;
@@ -195,7 +251,7 @@ export async function fetchWaliKelasDashboardData({
           nama_mapel: mapel.nama_mapel,
           nilai: score,
           kkm,
-          predikat: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= 70 ? 'C' : 'D',
+          predikat: score >= 90 ? 'A' : score >= 80 ? 'B' : score >= kkm ? 'C' : 'D',
           catatan: rec?.catatan || matchInRaport?.catatan_ar || ''
         });
       }
@@ -203,7 +259,7 @@ export async function fetchWaliKelasDashboardData({
 
     const rataRata = mapelDiisi > 0 ? roundRataRata(studentTotalNilai / mapelDiisi) : 0;
 
-    // b. Kehadiran KBM
+    // b. Kehadiran KBM (hitung H dan T sebagai hadir)
     let hadir = 0;
     let sakit = 0;
     let izin = 0;
@@ -213,7 +269,7 @@ export async function fetchWaliKelasDashboardData({
       if (r.santri_id === student.id) {
         const recDate = r.tgl || k.split('_')[0];
         if (!recDate || isDateWithinSemesterPeriod(recDate, tahunAjaran, semester)) {
-          if (r.status === 'H') hadir++;
+          if (r.status === 'H' || r.status === 'T') hadir++;
           else if (r.status === 'S') sakit++;
           else if (r.status === 'I') izin++;
           else if (r.status === 'A') alpha++;
@@ -227,9 +283,12 @@ export async function fetchWaliKelasDashboardData({
     // c. Ketertiban & Takziran
     const takziran = takziranBySantri[student.id] || { total: 0, selesai: 0, belum: 0 };
 
-    // d. Perizinan
-    // Mock deteksi status izin (jika ada izin aktif di perizinan_logs)
-    const statusIzin: 'Di Pondok' | 'Izin Pulang' | 'Terlambat Kembali' = 'Di Pondok';
+    // d. Perizinan (data riil dari tabel perizinan_pulang)
+    let statusIzin: 'Di Pondok' | 'Izin Pulang' | 'Terlambat Kembali' = 'Di Pondok';
+    const activeIzin = activePerizinanByName.get(formatSantriName(student.nama_lengkap).toLowerCase());
+    if (activeIzin) {
+      statusIzin = activeIzin.endDate && todayIso > activeIzin.endDate ? 'Terlambat Kembali' : 'Izin Pulang';
+    }
 
     // e. Keuangan
     const pInfo = paymentBySantri[student.id] || { tagihan: 0, bayar: 0, sisa: 0 };
@@ -554,46 +613,4 @@ function buildClassMapelList(
     nama_guru: 'Guru Pengampu Diniyyah',
     kkm: d.kkm || 70
   }));
-}
-
-// Fallback santri sample jika data Supabase kosong
-function getFallbackClassStudents(kelas: string): Santri[] {
-  const isPutri = kelas.toLowerCase().includes('b') || kelas.toLowerCase().includes('putri');
-  const gender = isPutri ? 'Perempuan' : 'Laki-laki';
-
-  return [
-    {
-      id: `fallback_${kelas}_1`,
-      nama_lengkap: isPutri ? 'Aisyah Rahmawati' : 'Ahmad Fauzi',
-      nis: '2026001',
-      kelas,
-      jenis_kelamin: gender,
-      asrama: isPutri ? 'Khadijah' : 'Ali bin Abi Thalib',
-      status: 'Aktif',
-      nama_wali: 'Bapak H. Rahmanto',
-      no_hp_wali: '081234567890'
-    },
-    {
-      id: `fallback_${kelas}_2`,
-      nama_lengkap: isPutri ? 'Fathimah Azzahra' : 'Muhammad Rizqi Ma\'arif',
-      nis: '2026002',
-      kelas,
-      jenis_kelamin: gender,
-      asrama: isPutri ? 'Aisyah' : 'Umar bin Khattab',
-      status: 'Aktif',
-      nama_wali: 'Ibu Hj. Siti Nurjanah',
-      no_hp_wali: '081398765432'
-    },
-    {
-      id: `fallback_${kelas}_3`,
-      nama_lengkap: isPutri ? 'Syifa\'ul Qulub' : 'Zaidan Al-Farisi',
-      nis: '2026003',
-      kelas,
-      jenis_kelamin: gender,
-      asrama: isPutri ? 'Fathimah' : 'Utsman bin Affan',
-      status: 'Aktif',
-      nama_wali: 'Bapak Ahmad Sholihin',
-      no_hp_wali: '082155667788'
-    }
-  ] as Santri[];
 }

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { parseNilaiExcelFile } from '../../services/nilaiService';
+import { getPredikatRaport, scoreToArabicWords } from '../../data/initialRaportData';
 import type { NilaiSiswaItem, NilaiUploadResult, BobotNilaiConfig } from '../../types/nilai';
 import { formatSantriName } from '../../utils/nameFormat';
 
@@ -68,6 +69,7 @@ export function NilaiExcelUploadModal({
     const updated = existingGrades.map(current => {
       const parsedRow = resultMap.get(current.santri_id);
       if (!parsedRow) return current;
+      const pred = getPredikatRaport(parsedRow.nilai_raport);
 
       return {
         ...current,
@@ -78,6 +80,9 @@ export function NilaiExcelUploadModal({
         uas: parsedRow.uas,
         kehadiran: parsedRow.kehadiran !== undefined && parsedRow.kehadiran !== null ? parsedRow.kehadiran : current.kehadiran,
         nilai_raport: parsedRow.nilai_raport,
+        predikat_ar: pred.ar,
+        predikat_id: pred.id,
+        nilai_huruf_ar: scoreToArabicWords(parsedRow.nilai_raport),
         catatan: parsedRow.catatan || current.catatan,
         updated_at: new Date().toISOString()
       };

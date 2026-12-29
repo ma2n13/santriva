@@ -62,9 +62,13 @@ function createServerSupabase(url: string, key: string): SupabaseClient | null {
 async function fetchTablePaginated(
   client: SupabaseClient | null,
   table: string,
-  filter?: { col: string; gte: string; lte: string }
+  filter?: { col: string; gte: string; lte: string },
+  warnings?: string[]
 ): Promise<any[]> {
-  if (!client) return [];
+  if (!client) {
+    warnings?.push(`Client Supabase tidak tersedia untuk tabel "${table}".`);
+    return [];
+  }
   const all: any[] = [];
   const pageSize = 1000;
   let from = 0;
@@ -75,7 +79,11 @@ async function fetchTablePaginated(
       q = q.gte(filter.col, filter.gte).lte(filter.col, filter.lte);
     }
     const { data, error } = await q;
-    if (error || !Array.isArray(data) || data.length === 0) break;
+    if (error) {
+      warnings?.push(`Gagal menarik tabel "${table}" (offset ${from}): ${error.message}`);
+      break;
+    }
+    if (!Array.isArray(data) || data.length === 0) break;
     all.push(...data);
     if (data.length < pageSize) break;
     from += pageSize;
@@ -382,15 +390,15 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     appSettingsAll,
     userActivityLogsAll
   ] = await Promise.all([
-    fetchTablePaginated(santrivaClient, 'santri'),
-    fetchTablePaginated(santrivaClient, 'pengguna'),
-    fetchTablePaginated(santrivaClient, 'master_role'),
-    fetchTablePaginated(santrivaClient, 'manage_users'),
-    fetchTablePaginated(santrivaClient, 'pengajuan_santri'),
-    fetchTablePaginated(santrivaClient, 'pengaduan_wali'),
-    fetchTablePaginated(santrivaClient, 'academic_settings'),
-    fetchTablePaginated(santrivaClient, 'app_settings'),
-    fetchTablePaginated(santrivaClient, 'user_activity_logs')
+    fetchTablePaginated(santrivaClient, 'santri', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'pengguna', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'master_role', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'manage_users', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'pengajuan_santri', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'pengaduan_wali', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'academic_settings', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'app_settings', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'user_activity_logs', undefined, preWarnings)
   ]);
 
   // Tarik seluruh tabel Akademik & KBM (Santriva Utama)
@@ -406,16 +414,16 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     nilaiPelajaranAll,
     raportSemesterAll
   ] = await Promise.all([
-    fetchTablePaginated(santrivaClient, 'master_guru'),
-    fetchTablePaginated(santrivaClient, 'master_guru_mapel'),
-    fetchTablePaginated(santrivaClient, 'jadwal_pelajaran'),
-    fetchTablePaginated(santrivaClient, 'absensi_guru'),
-    fetchTablePaginated(santrivaClient, 'izin_guru'),
-    fetchTablePaginated(santrivaClient, 'kbm_absensi'),
-    fetchTablePaginated(santrivaClient, 'kbm_agenda_hari'),
-    fetchTablePaginated(santrivaClient, 'kbm_santri_split'),
-    fetchTablePaginated(santrivaClient, 'nilai_pelajaran'),
-    fetchTablePaginated(santrivaClient, 'raport_semester')
+    fetchTablePaginated(santrivaClient, 'master_guru', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'master_guru_mapel', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'jadwal_pelajaran', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'absensi_guru', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'izin_guru', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'kbm_absensi', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'kbm_agenda_hari', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'kbm_santri_split', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'nilai_pelajaran', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'raport_semester', undefined, preWarnings)
   ]);
 
   // Tarik seluruh tabel Kesantrian, Takziran, Perizinan, & Keuangan (Santriva + Santri-Bayar)
@@ -433,18 +441,18 @@ export async function runMonthlyMegaBackup(targetMonth?: string): Promise<Backup
     bayarBendaharaAll,
     bayarUserRolesAll
   ] = await Promise.all([
-    fetchTablePaginated(santrivaClient, 'master_jenis'),
-    fetchTablePaginated(santrivaClient, 'log_pelanggaran'),
-    fetchTablePaginated(santrivaClient, 'santri_catatan'),
-    fetchTablePaginated(santrivaClient, 'santri_prestasi'),
-    fetchTablePaginated(santrivaClient, 'perizinan_pulang'),
-    fetchTablePaginated(santrivaClient, 'santri_tagihan'),
-    fetchTablePaginated(bayarClient, 'santri'),
-    fetchTablePaginated(bayarClient, 'bills'),
-    fetchTablePaginated(bayarClient, 'payments'),
-    fetchTablePaginated(bayarClient, 'tagihan_rutin'),
-    fetchTablePaginated(bayarClient, 'bendahara'),
-    fetchTablePaginated(bayarClient, 'user_roles')
+    fetchTablePaginated(santrivaClient, 'master_jenis', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'log_pelanggaran', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'santri_catatan', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'santri_prestasi', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'perizinan_pulang', undefined, preWarnings),
+    fetchTablePaginated(santrivaClient, 'santri_tagihan', undefined, preWarnings),
+    fetchTablePaginated(bayarClient, 'santri', undefined, preWarnings),
+    fetchTablePaginated(bayarClient, 'bills', undefined, preWarnings),
+    fetchTablePaginated(bayarClient, 'payments', undefined, preWarnings),
+    fetchTablePaginated(bayarClient, 'tagihan_rutin', undefined, preWarnings),
+    fetchTablePaginated(bayarClient, 'bendahara', undefined, preWarnings),
+    fetchTablePaginated(bayarClient, 'user_roles', undefined, preWarnings)
   ]);
 
   const uploadItems: UploadItem[] = [];

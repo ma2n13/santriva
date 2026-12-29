@@ -14,7 +14,9 @@ import {
   getJenjangFromKelas,
   getSantriArabicName,
   getSemesterPeriodConfig,
-  getActiveKkm
+  syncSemesterConfigFromRemote,
+  getActiveKkm,
+  type SemesterPeriodConfig
 } from '../../services/academicSettingsService';
 
 export type PaperSizeOption = 'A4' | 'F4';
@@ -100,7 +102,8 @@ function renderSingleRaportSheet(
   index: number,
   isLast: boolean,
   previewTimestamp: string,
-  santriMetaMap: Record<string, SantriLatinMeta>
+  santriMetaMap: Record<string, SantriLatinMeta>,
+  periodConfigMap: Record<string, SemesterPeriodConfig>
 ) {
   const formattedName = formatSantriName(raport.nama_lengkap);
   const arabicName =
@@ -110,14 +113,21 @@ function renderSingleRaportSheet(
   const isPutri = (raport.kelas || '').toLowerCase().includes('putri') || (raport.kelas || '').toLowerCase().includes('b');
   const isGenap = raport.semester === 'Genap';
 
-  const periodCfg = getSemesterPeriodConfig(raport.tahun_ajaran, raport.semester);
+  const periodKey = `${raport.tahun_ajaran}_${raport.semester}`;
+  const periodCfg = periodConfigMap[periodKey] || getSemesterPeriodConfig(raport.tahun_ajaran, raport.semester);
   const defaultKkm = getActiveKkm(undefined, raport.tahun_ajaran, raport.semester);
   const latinMeta = buildLatinIdentity(raport, santriMetaMap[raport.santri_id]);
   const hasBelowKkm = raport.nilai_items.some(
     item => item.nilai_angka < getActiveKkm(item.nama_id, raport.tahun_ajaran, raport.semester)
   );
-  const tanggalMasehi = raport.tanggal_raport_masehi || periodCfg.tanggal_raport_masehi;
-  const tanggalHijri = raport.tanggal_raport_hijri || periodCfg.tanggal_raport_hijri;
+  const isHistoricalOcr = Boolean(raport.is_historical || raport.input_source === 'ocr');
+  const tanggalMasehi = isHistoricalOcr
+    ? (raport.tanggal_raport_masehi || periodCfg.tanggal_raport_masehi)
+    : (periodCfg.tanggal_raport_masehi || raport.tanggal_raport_masehi);
+  const tanggalHijriRaw = isHistoricalOcr
+    ? (raport.tanggal_raport_hijri || periodCfg.tanggal_raport_hijri)
+    : (periodCfg.tanggal_raport_hijri || raport.tanggal_raport_hijri);
+  const tanggalHijri = toArabicDigits(tanggalHijriRaw || '');
 
   const rankingArabic = formatArabicRanking(raport.peringkat, raport.total_santri_kelas || 1, isPutri);
   const paper = PAPER_DIMENSIONS[paperSize];
@@ -682,6 +692,7 @@ function renderSingleRaportSheet(
 export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: Props) {
   const [paperSize, setPaperSize] = useState<PaperSizeOption>('A4');
   const [santriMetaMap, setSantriMetaMap] = useState<Record<string, SantriLatinMeta>>({});
+  const [periodConfigMap, setPeriodConfigMap] = useState<Record<string, SemesterPeriodConfig>>({});
   const printableContainerRef = useRef<HTMLDivElement>(null);
 
   const list: RaportSemesterRecord[] = raports && raports.length > 0
@@ -689,6 +700,36 @@ export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: P
     : raport
     ? [raport]
     : [];
+
+  // Sinkronkan penanggalan raport resmi terbaru dari pengaturan admin (Supabase academic_settings)
+  const uniquePeriodsKey = Array.from(
+    new Set(list.map(r => `${r.tahun_ajaran}_${r.semester}`))
+  ).join('|');
+
+  useEffect(() => {
+    if (!uniquePeriodsKey) return;
+    let active = true;
+    const entries = uniquePeriodsKey.split('|').map(k => {
+      const [ta, sem] = k.split('_');
+      return { key: k, ta, sem: (sem === 'Genap' ? 'Genap' : 'Ganjil') as RaportSemesterRecord['semester'] };
+    });
+
+    Promise.all(
+      entries.map(async e => ({
+        key: e.key,
+        cfg: await syncSemesterConfigFromRemote(e.ta, e.sem)
+      }))
+    ).then(results => {
+      if (!active) return;
+      const next: Record<string, SemesterPeriodConfig> = {};
+      results.forEach(r => {
+        next[r.key] = r.cfg;
+      });
+      setPeriodConfigMap(next);
+    });
+
+    return () => { active = false; };
+  }, [uniquePeriodsKey]);
 
   // Ambil data identitas Latin santri langsung dari Buku Induk agar selalu lengkap di Raport PDF
   useEffect(() => {
@@ -1003,7 +1044,7 @@ export function RaportPdfPrintView({ raport, raports, onBack, onEditAnalisa }: P
         {(() => {
           const previewTs = formatPrintTimestamp(new Date());
           return list.map((rec, idx) =>
-            renderSingleRaportSheet(rec, paperSize, idx, idx === list.length - 1, previewTs, santriMetaMap)
+            renderSingleRaportSheet(rec, paperSize, idx, idx === list.length - 1, previewTs, santriMetaMap, periodConfigMap)
           );
         })()}
       </div>

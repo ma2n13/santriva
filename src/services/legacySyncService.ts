@@ -339,11 +339,31 @@ export async function runLegacySync(
     });
 
     if (validRows.length > 0) {
-      const { error: errInsertBatch } = await targetClient.from('log_pelanggaran').insert(validRows);
-      if (errInsertBatch) {
-        console.error('Error batch insert log_pelanggaran:', errInsertBatch);
-      } else {
-        stats.syncedLogs += validRows.length;
+      // Deduplikasi terhadap log yang sudah ada agar menjalankan sinkronisasi ulang tidak menggandakan ribuan baris
+      const datesInBatch = Array.from(new Set(validRows.map(r => r.tgl_melanggar)));
+      const existingLogKeys = new Set<string>();
+      const { data: exLogs } = await targetClient
+        .from('log_pelanggaran')
+        .select('santri_id, jenis_id, tgl_melanggar, keterangan')
+        .in('tgl_melanggar', datesInBatch);
+      (exLogs || []).forEach((ex: any) => {
+        existingLogKeys.add(`${ex.santri_id}|${ex.jenis_id}|${ex.tgl_melanggar}|${(ex.keterangan || '').trim()}`);
+      });
+
+      const toInsert = validRows.filter(r => {
+        const key = `${r.santri_id}|${r.jenis_id}|${r.tgl_melanggar}|${(r.keterangan || '').trim()}`;
+        if (existingLogKeys.has(key)) return false;
+        existingLogKeys.add(key);
+        return true;
+      });
+
+      if (toInsert.length > 0) {
+        const { error: errInsertBatch } = await targetClient.from('log_pelanggaran').insert(toInsert);
+        if (errInsertBatch) {
+          console.error('Error batch insert log_pelanggaran:', errInsertBatch);
+        } else {
+          stats.syncedLogs += toInsert.length;
+        }
       }
     }
 
@@ -373,12 +393,22 @@ export async function runLegacySync(
       }
     });
     if (validCatatan.length > 0) {
-      const { error: errCat } = await targetClient.from('santri_catatan').insert(validCatatan);
-      if (!errCat) stats.syncedCatatan = validCatatan.length;
+      const { data: exCatatan } = await targetClient.from('santri_catatan').select('santri_id, isi');
+      const existingCatKeys = new Set((exCatatan || []).map((c: any) => `${c.santri_id}|${String(c.isi || '').trim()}`));
+      const newCatatan = validCatatan.filter(c => {
+        const k = `${c.santri_id}|${String(c.isi || '').trim()}`;
+        if (existingCatKeys.has(k)) return false;
+        existingCatKeys.add(k);
+        return true;
+      });
+      if (newCatatan.length > 0) {
+        const { error: errCat } = await targetClient.from('santri_catatan').insert(newCatatan);
+        if (!errCat) stats.syncedCatatan = newCatatan.length;
+      }
     }
   }
 
-  // 7. Sinkronkan santri_prestasi (52 record)
+  // 7. Sinkronkan santri_prestasi (deduplikasi sebelum insert)
   report({ step: 'catatan', message: 'Menyalin data prestasi santri...', current: 50, total: 100 });
   const { data: srcPrestasi } = await srcSupabase.from('santri_prestasi').select('*');
   if (srcPrestasi && srcPrestasi.length > 0) {
@@ -394,8 +424,18 @@ export async function runLegacySync(
       }
     });
     if (validPrestasi.length > 0) {
-      const { error: errPres } = await targetClient.from('santri_prestasi').insert(validPrestasi);
-      if (!errPres) stats.syncedPrestasi = validPrestasi.length;
+      const { data: exPrestasi } = await targetClient.from('santri_prestasi').select('santri_id, prestasi');
+      const existingPresKeys = new Set((exPrestasi || []).map((p: any) => `${p.santri_id}|${String(p.prestasi || '').trim()}`));
+      const newPrestasi = validPrestasi.filter(p => {
+        const k = `${p.santri_id}|${String(p.prestasi || '').trim()}`;
+        if (existingPresKeys.has(k)) return false;
+        existingPresKeys.add(k);
+        return true;
+      });
+      if (newPrestasi.length > 0) {
+        const { error: errPres } = await targetClient.from('santri_prestasi').insert(newPrestasi);
+        if (!errPres) stats.syncedPrestasi = newPrestasi.length;
+      }
     }
   }
 

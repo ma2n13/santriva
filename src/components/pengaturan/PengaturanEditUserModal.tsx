@@ -178,33 +178,30 @@ export function PengaturanEditUserModal({
                       key={r.id || r.nama_role}
                       type="button"
                       onClick={() => {
-                        setEditUserForm(prev => {
-                          const exists = prev.roles.includes(r.nama_role);
-                          const nextRoles = exists
-                            ? prev.roles.filter(x => x !== r.nama_role)
-                            : [...prev.roles, r.nama_role];
-                          const finalRoles = nextRoles.length > 0 ? nextRoles : [r.nama_role];
-                          const firstRoleObj = roles.find(ro => ro.nama_role === finalRoles[0]);
+                        const exists = editUserForm.roles.includes(r.nama_role);
+                        const nextRoles = exists
+                          ? editUserForm.roles.filter(x => x !== r.nama_role)
+                          : [...editUserForm.roles, r.nama_role];
+                        const finalRoles = nextRoles.length > 0 ? nextRoles : [r.nama_role];
+                        const firstRoleObj = roles.find(ro => ro.nama_role === finalRoles[0]);
 
-                          const nextRoleLabels = { ...prev.role_labels };
-                          if (!exists && !nextRoleLabels[r.nama_role]) {
-                            nextRoleLabels[r.nama_role] = [];
-                          }
+                        const nextRoleLabels = { ...editUserForm.role_labels };
+                        if (!exists && !nextRoleLabels[r.nama_role]) {
+                          nextRoleLabels[r.nama_role] = [];
+                        }
 
-                          if (activeRoleForLabels === r.nama_role && exists) {
-                            const remaining = finalRoles[0] || 'Guru';
-                            setActiveRoleForLabels(remaining);
-                          } else if (!exists) {
-                            setActiveRoleForLabels(r.nama_role);
-                          }
+                        setEditUserForm(prev => ({
+                          ...prev,
+                          roles: finalRoles,
+                          role_labels: nextRoleLabels,
+                          role_id: firstRoleObj?.id || prev.role_id
+                        }));
 
-                          return {
-                            ...prev,
-                            roles: finalRoles,
-                            role_labels: nextRoleLabels,
-                            role_id: firstRoleObj?.id || prev.role_id
-                          };
-                        });
+                        if (activeRoleForLabels === r.nama_role && exists) {
+                          setActiveRoleForLabels(finalRoles[0] || 'Guru');
+                        } else if (!exists) {
+                          setActiveRoleForLabels(r.nama_role);
+                        }
                       }}
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
                         isChecked

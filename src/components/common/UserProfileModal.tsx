@@ -106,19 +106,30 @@ export default function UserProfileModal({ isOpen, onClose, userProfile, onProfi
         google_email: googleEmail.trim() || null
       };
 
-      // Coba simpan kolom lengkap ke tabel pengguna
-      const { error } = await supabase
-        .from('pengguna')
-        .update(extPatch)
-        .eq('id', userProfile.id);
+      // Prioritaskan RPC SECURITY DEFINER update_own_profile agar non-admin tidak diblokir RLS tabel pengguna
+      const { error: rpcErr } = await supabase.rpc('update_own_profile', {
+        p_nama_lengkap: cleanName,
+        p_username: cleanUsername || null,
+        p_alamat: alamat.trim() || null,
+        p_tanggal_lahir: tanggalLahir || null,
+        p_phone: cleanPhone || null,
+        p_google_email: googleEmail.trim() || null
+      });
 
-      if (error) {
-        // Jika kolom extended belum dimigrasi, simpan minimal nama_lengkap ke DB + sisanya ke user_metadata & localStorage
-        const { error: basicErr } = await supabase
+      if (rpcErr) {
+        // Fallback jika RPC belum tersedia: coba update langsung ke tabel pengguna
+        const { error } = await supabase
           .from('pengguna')
-          .update({ nama_lengkap: cleanName })
+          .update(extPatch)
           .eq('id', userProfile.id);
-        if (basicErr) throw basicErr;
+
+        if (error) {
+          const { error: basicErr } = await supabase
+            .from('pengguna')
+            .update({ nama_lengkap: cleanName })
+            .eq('id', userProfile.id);
+          if (basicErr) throw basicErr;
+        }
       }
 
       // Sinkronkan juga ke Supabase Auth user_metadata agar tetap terbaca lintas perangkat

@@ -3,7 +3,8 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { IconButton } from '../common/IconButton';
 import { supabase } from '../../lib/supabase';
-import { getLocalRaportRecords } from '../../services/raportService';
+import { getLocalRaportRecords, hydrateRaportRecord } from '../../services/raportService';
+import { syncSemesterConfigFromRemote } from '../../services/academicSettingsService';
 import { RaportPdfPrintView } from './RaportPdfPrintView';
 import type { RaportSemesterRecord } from '../../types/raport';
 
@@ -43,7 +44,37 @@ export default function PublicRaportPdfPage() {
       };
 
       try {
-        // 1. Coba ambil dari Supabase raport_semester terlebih dahulu
+        // 1. Prioritaskan RPC publik get_public_raport_pdf (aman untuk wali santri / tamu anon via QR)
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('get_public_raport_pdf', {
+          p_raport_id: decodedId
+        });
+
+        if (!rpcErr && rpcData && (rpcData as any).raport && active) {
+          const payload = rpcData as {
+            raport: Partial<RaportSemesterRecord>;
+            santri?: { kode_unik?: string; nama_lengkap?: string; nis?: string; nisn?: string } | null;
+          };
+          const hydrated = hydrateRaportRecord({
+            ...payload.raport,
+            kode_unik: payload.raport.kode_unik || payload.santri?.kode_unik || null,
+            nis: payload.raport.nis || payload.santri?.nis || null,
+            nisn: payload.raport.nisn || payload.santri?.nisn || null
+          });
+          if (hydrated.tahun_ajaran && hydrated.semester) {
+            await syncSemesterConfigFromRemote(hydrated.tahun_ajaran, hydrated.semester).catch(() => {});
+          }
+          if (active) {
+            setRaport(hydrated);
+            setLoading(false);
+          }
+          return;
+        }
+      } catch {
+        // lanjut ke fallback query langsung
+      }
+
+      try {
+        // 2. Fallback: ambil dari Supabase raport_semester (untuk staf yang login)
         const { data, error } = await supabase
           .from('raport_semester')
           .select('*')
@@ -51,7 +82,10 @@ export default function PublicRaportPdfPage() {
           .maybeSingle();
 
         if (!error && data && active) {
-          const enriched = await attachKodeUnikIfMissing(data as RaportSemesterRecord);
+          const enriched = await attachKodeUnikIfMissing(hydrateRaportRecord(data as RaportSemesterRecord));
+          if (enriched?.tahun_ajaran && enriched?.semester) {
+            await syncSemesterConfigFromRemote(enriched.tahun_ajaran, enriched.semester).catch(() => {});
+          }
           if (active) {
             setRaport(enriched);
             setLoading(false);
@@ -62,9 +96,10 @@ export default function PublicRaportPdfPage() {
         // fallback ke lokal
       }
 
-      // 2. Fallback ke localStorage
+      // 3. Fallback ke localStorage
       const localMap = getLocalRaportRecords();
-      const enrichedLocal = await attachKodeUnikIfMissing(localMap[decodedId] || null);
+      const rawLocal = localMap[decodedId] || null;
+      const enrichedLocal = await attachKodeUnikIfMissing(rawLocal ? hydrateRaportRecord(rawLocal) : null);
       if (active) {
         setRaport(enrichedLocal);
         setLoading(false);

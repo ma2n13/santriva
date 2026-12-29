@@ -530,27 +530,43 @@ export function usePerizinanData(santrivaUserProfile?: any) {
     }
 
     setLoading(true);
+    let fbOk = false;
+    let sbOk = false;
     try {
       await Promise.all(
         selectedLogIds.map(id => updateDoc(doc(db, "logs", id), { actualReturnDate: bulkDashboardReturnDate }))
       );
+      fbOk = true;
     } catch (err: any) {
-      console.warn("Bulk update error:", err);
+      console.warn("Bulk update Firebase error:", err);
     }
 
     try {
-      await supabase
+      const { error: sbBulkErr } = await supabase
         .from('perizinan_pulang')
         .update({ realisasi_kembali: bulkDashboardReturnDate })
         .in('id', selectedLogIds);
-    } catch {
-      // Abaikan jika tabel Supabase belum ada
+      if (!sbBulkErr) sbOk = true;
+      else console.warn("Bulk update Supabase perizinan_pulang error:", sbBulkErr.message);
+    } catch (sbErr) {
+      console.warn("Bulk update Supabase exception:", sbErr);
+    }
+
+    if (!fbOk && !sbOk) {
+      addToast("Gagal menyimpan konfirmasi kembali ke server. Periksa koneksi internet Anda.", "error");
+      setLoading(false);
+      return;
     }
 
     setLogs(prev =>
       prev.map(l => (selectedLogIds.includes(l.id) ? { ...l, actualReturnDate: bulkDashboardReturnDate } : l))
     );
-    addToast(`${selectedLogIds.length} data santri berhasil dikonfirmasi kembali!`, "success");
+    addToast(
+      fbOk && sbOk
+        ? `${selectedLogIds.length} data santri berhasil dikonfirmasi kembali!`
+        : `${selectedLogIds.length} data dikonfirmasi kembali (sebagian sinkronisasi tertunda).`,
+      "success"
+    );
     clearSelection();
     setLoading(false);
   };
@@ -586,12 +602,20 @@ export function usePerizinanData(santrivaUserProfile?: any) {
       return false;
     }
 
+    if (bulkIsSameTglPulang && !bulkGlobalTglPulang) {
+      addToast("Tanggal pulang global wajib diisi", "error");
+      return false;
+    }
+    if (bulkIsSameTglKembali && bulkStatus !== 'Tanpa Izin' && !bulkGlobalTglKembali) {
+      addToast("Rencana balik global wajib diisi", "error");
+      return false;
+    }
     for (const row of validRows) {
       if (!bulkIsSameTglPulang && !row.tglPulang) {
         addToast(`Tgl Pulang untuk ${row.studentName} wajib diisi`, "error");
         return false;
       }
-      if (!bulkIsSameTglKembali && !row.tglKembali) {
+      if (!bulkIsSameTglKembali && bulkStatus !== 'Tanpa Izin' && !row.tglKembali) {
         addToast(`Rencana Balik untuk ${row.studentName} wajib diisi`, "error");
         return false;
       }

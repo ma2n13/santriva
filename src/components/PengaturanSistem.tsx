@@ -1006,18 +1006,24 @@ export default function PengaturanSistem({ isRealSuperAdmin = false, onSimulateU
     if (!namaRole.trim()) return;
     setIsSaving(true);
     try {
-      if (editId) await supabase.from('master_role').update({ nama_role: namaRole, permissions: selectedPerms }).eq('id', editId);
-      else await supabase.from('master_role').insert([{ nama_role: namaRole, permissions: selectedPerms }]);
+      const { error } = editId
+        ? await supabase.from('master_role').update({ nama_role: namaRole.trim(), permissions: selectedPerms }).eq('id', editId)
+        : await supabase.from('master_role').insert([{ nama_role: namaRole.trim(), permissions: selectedPerms }]);
+      if (error) throw error;
       setIsFormOpen(false);
       fetchRoles();
-    } catch (err: any) { alert(err.message); } 
+    } catch (err: any) { alert(err.message || 'Gagal menyimpan role.'); }
     finally { setIsSaving(false); }
   };
 
   const handleDeleteRole = async (id: string, nama: string) => {
     if (nama === 'Super Admin') return alert('Super Admin tidak boleh dihapus!');
     if (confirm(`Hapus role ${nama}?`)) {
-      await supabase.from('master_role').delete().eq('id', id);
+      const { error } = await supabase.from('master_role').delete().eq('id', id);
+      if (error) {
+        alert(`Gagal menghapus role: ${error.message}`);
+        return;
+      }
       fetchRoles(); fetchUsers();
     }
   };

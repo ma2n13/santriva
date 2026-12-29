@@ -327,7 +327,15 @@ export const PerizinanDashboard: React.FC<{ userProfile?: any }> = ({ userProfil
                 aria-selected={activeTab === tab.id}
                 aria-label={tab.label}
                 title={tab.label}
-                onClick={() => setActiveTab(tab.id as any)}
+                onClick={() => {
+                  const nextTab = tab.id as any;
+                  if (activeTab === 'input' && nextTab !== 'input' && editModeId) {
+                    setEditModeId(null);
+                    setEditingLog(null);
+                    setTabBeforeEdit(null);
+                  }
+                  setActiveTab(nextTab);
+                }}
                 className={`flex items-center justify-center gap-2 px-3.5 sm:px-4 min-h-[38px] rounded-xl text-xs font-bold transition-all cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-500/20 ${
                   activeTab === tab.id
                     ? 'bg-emerald-800 text-white shadow-soft'

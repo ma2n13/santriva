@@ -180,8 +180,14 @@ export function hydrateRaportRecord(raw: Partial<RaportSemesterRecord>): RaportS
     ),
     wali_kelas_nip: '',
     kepala_madrasah_nama: raw.kepala_madrasah_nama || MADRASAH_INFO.kepala_madrasah,
-    tanggal_raport_hijri: raw.tanggal_raport_hijri || getSemesterPeriodConfig(tahunAjaran, semester).tanggal_raport_hijri,
-    tanggal_raport_masehi: raw.tanggal_raport_masehi || getSemesterPeriodConfig(tahunAjaran, semester).tanggal_raport_masehi,
+    tanggal_raport_hijri:
+      (isHistorical || inputSource === 'ocr') && raw.tanggal_raport_hijri
+        ? raw.tanggal_raport_hijri
+        : (getSemesterPeriodConfig(tahunAjaran, semester).tanggal_raport_hijri || raw.tanggal_raport_hijri || ''),
+    tanggal_raport_masehi:
+      (isHistorical || inputSource === 'ocr') && raw.tanggal_raport_masehi
+        ? raw.tanggal_raport_masehi
+        : (getSemesterPeriodConfig(tahunAjaran, semester).tanggal_raport_masehi || raw.tanggal_raport_masehi || ''),
     keputusan_kenaikan: raw.keputusan_kenaikan ?? (semester === 'Genap' ? { status: '', kelas_tujuan: '' } : null),
     status: raw.status || 'Draft',
     catatan_wali_kelas: raw.catatan_wali_kelas || aiRev.catatan_wali_kelas,
@@ -394,7 +400,7 @@ export async function fetchSantriKbmSummary(
     let alpha = 0;
 
     mergedById.forEach((rec) => {
-      if (rec.status === 'H') hadir++;
+      if (rec.status === 'H' || rec.status === 'T') hadir++;
       else if (rec.status === 'S') sakit++;
       else if (rec.status === 'I') izin++;
       else if (rec.status === 'A') alpha++;
@@ -1067,10 +1073,18 @@ export async function getRaportListByClass(
     const [remoteKbmRes, remoteLogsRes] = await Promise.all([
       (async () => {
         try {
-          let q = supabase.from('kbm_absensi').select('id, santri_id, tgl, status').in('santri_id', batchSantriIds);
-          if (periodCfg.periode_mulai) q = q.gte('tgl', periodCfg.periode_mulai);
-          if (periodCfg.periode_selesai) q = q.lte('tgl', periodCfg.periode_selesai);
-          return await q;
+          const allRows: any[] = [];
+          const pageSize = 1000;
+          for (let from = 0; ; from += pageSize) {
+            let q = supabase.from('kbm_absensi').select('id, santri_id, tgl, status').in('santri_id', batchSantriIds);
+            if (periodCfg.periode_mulai) q = q.gte('tgl', periodCfg.periode_mulai);
+            if (periodCfg.periode_selesai) q = q.lte('tgl', periodCfg.periode_selesai);
+            const { data, error } = await q.range(from, from + pageSize - 1);
+            if (error || !data || data.length === 0) break;
+            allRows.push(...data);
+            if (data.length < pageSize) break;
+          }
+          return { data: allRows, error: null };
         } catch {
           return { data: null, error: null };
         }
@@ -1112,7 +1126,7 @@ export async function getRaportListByClass(
     const mergedById = kbmBySantri.get(sid);
     let hadir = 0, sakit = 0, izin = 0, alpha = 0;
     mergedById?.forEach((rec) => {
-      if (rec.status === 'H') hadir++;
+      if (rec.status === 'H' || rec.status === 'T') hadir++;
       else if (rec.status === 'S') sakit++;
       else if (rec.status === 'I') izin++;
       else if (rec.status === 'A') alpha++;
@@ -1212,8 +1226,10 @@ export async function getRaportListByClass(
           rec.input_source === 'manual'
       );
 
+      const isHistoricalOcr = Boolean(rec.is_historical || rec.input_source === 'ocr');
+
       // Pastikan kelas, nama, penanggalan raport admin, Wali Kelas yang ditetapkan, dan nama Arab selalu mutakhir
-      // (pertahankan tanggal raport & wali kelas khusus bila diinput lewat OCR/manual)
+      // (pertahankan tanggal raport khusus hanya untuk arsip lampau / hasil scan OCR buku lama)
       rec = {
         ...rec,
         kelas,
@@ -1229,8 +1245,8 @@ export async function getRaportListByClass(
           LEGACY_DEFAULT_WALI_KELAS
         ),
         wali_kelas_nip: '',
-        tanggal_raport_masehi: isManualOrOcr && rec.tanggal_raport_masehi ? rec.tanggal_raport_masehi : periodCfg.tanggal_raport_masehi,
-        tanggal_raport_hijri: isManualOrOcr && rec.tanggal_raport_hijri ? rec.tanggal_raport_hijri : periodCfg.tanggal_raport_hijri
+        tanggal_raport_masehi: isHistoricalOcr && rec.tanggal_raport_masehi ? rec.tanggal_raport_masehi : periodCfg.tanggal_raport_masehi,
+        tanggal_raport_hijri: isHistoricalOcr && rec.tanggal_raport_hijri ? rec.tanggal_raport_hijri : periodCfg.tanggal_raport_hijri
       };
 
       const arabicEntry = getSantriArabicName(s.id, rec.nama_lengkap);
@@ -1265,8 +1281,8 @@ export async function getRaportListByClass(
 
         jadwalSubjects.forEach(j => {
           const mapelId = `mapel_${j.kode_guru.toLowerCase()}_${j.nama_mapel.toLowerCase().replace(/[^a-z0-9]/g, '_')}`;
-          const gradeKey = `nilai_${s.id}_${mapelId}_${tahunAjaran.replace('/', '_')}_${semester}`;
-          const guruNilai = localNilaiMap[gradeKey]?.nilai_raport;
+          const rawKey = `${s.id}_${mapelId}_${tahunAjaran.replace('/', '_')}_${semester}`;
+          const guruNilai = localNilaiMap[rawKey]?.nilai_raport ?? localNilaiMap[`nilai_${rawKey}`]?.nilai_raport;
 
           const existingIdx = filteredItems.findIndex(i => (i.nama_id || '').toLowerCase() === j.nama_mapel.toLowerCase());
           if (existingIdx === -1) {
