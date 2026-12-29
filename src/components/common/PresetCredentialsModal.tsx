@@ -7,6 +7,7 @@ import { supabase } from '../../lib/supabase';
 import { IconButton } from './IconButton';
 import { showToast } from './toastBus';
 import { sanitizeSpreadsheetCell } from '../../utils/security';
+import { normalizeAuthPassword } from '../../utils/authPassword';
 
 interface UserRow {
   id: string;
@@ -159,6 +160,7 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
 
     setItems(prev => {
       const prevById = new Map(prev.map(p => [p.id, p]));
+      const assigned = new Set<string>(used);
       return users.map(u => {
         const old = prevById.get(u.id);
         const roleLabel =
@@ -166,9 +168,16 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
             ? u.roles.join(', ')
             : u.master_role?.nama_role || 'Staff';
         const existingU = (u.username || '').trim();
-        const uname = /^\d{5}$/.test(existingU)
-          ? existingU
-          : (old?.username || generateFiveDigitUsername(roleLabel, used));
+        let uname: string;
+        if (/^\d{5}$/.test(existingU)) {
+          uname = existingU;
+          assigned.add(uname);
+        } else if (old?.username && !assigned.has(old.username)) {
+          uname = old.username;
+          assigned.add(uname);
+        } else {
+          uname = generateFiveDigitUsername(roleLabel, assigned);
+        }
         const hasAuthPwd = authActiveEmails ? authActiveEmails.has((u.email || '').toLowerCase()) : false;
         return {
           id: u.id,
@@ -225,6 +234,24 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
       showToast('Pilih minimal 1 pengguna terlebih dahulu.', 'info');
       return;
     }
+
+    // Validasi tidak ada username ganda di antara item yang dipilih
+    const seenUsernames = new Map<string, string>();
+    for (const u of selectedItems) {
+      const cleanU = (u.username || '').trim().toLowerCase();
+      if (!cleanU) {
+        setServerErrorNote(`Username untuk "${u.nama_lengkap}" masih kosong.`);
+        return;
+      }
+      if (seenUsernames.has(cleanU)) {
+        setServerErrorNote(
+          `Username "${cleanU}" dipakai ganda oleh "${seenUsernames.get(cleanU)}" dan "${u.nama_lengkap}". Pastikan tiap pengguna memiliki username unik.`
+        );
+        return;
+      }
+      seenUsernames.set(cleanU, u.nama_lengkap);
+    }
+
     setProcessing(true);
     setProgressText(`Memproses 0/${selectedItems.length} pengguna...`);
     setServerErrorNote(null);
@@ -232,16 +259,23 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData?.session?.access_token;
+      const currentUser = sessionData?.session?.user;
+      const currentEmail = (currentUser?.email || '').toLowerCase();
 
-      // Proses per 10 pengguna agar cepat dan tidak terkena timeout server
+      // Pisahkan akun yang sedang login (self) agar tidak mencabut sesi sendiri di tengah batch
+      const selfItem = selectedItems.find(u => (u.email || '').toLowerCase() === currentEmail) || null;
+      const otherItems = selectedItems.filter(u => (u.email || '').toLowerCase() !== currentEmail);
+
+      // Proses pengguna lain per 10 orang melalui server provisioning API
       const BATCH_SIZE = 10;
       let totalSuccess = 0;
       let totalFailed = 0;
+      let processedCount = 0;
       const newlyActiveEmails = new Set<string>(authActiveEmails || []);
 
-      for (let i = 0; i < selectedItems.length; i += BATCH_SIZE) {
-        const batch = selectedItems.slice(i, i + BATCH_SIZE);
-        setProgressText(`Memproses ${Math.min(i + batch.length, selectedItems.length)}/${selectedItems.length} pengguna...`);
+      for (let i = 0; i < otherItems.length; i += BATCH_SIZE) {
+        const batch = otherItems.slice(i, i + BATCH_SIZE);
+        setProgressText(`Memproses ${Math.min(processedCount + batch.length, selectedItems.length)}/${selectedItems.length} pengguna...`);
 
         const apiRes = await callProvisionApi('POST', accessToken, {
           users: batch.map(u => ({
@@ -282,6 +316,8 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
           }
         });
 
+        processedCount += batch.length;
+
         setItems(prev =>
           prev.map(item => {
             const r = resultByEmail.get(String(item.email || '').toLowerCase());
@@ -293,6 +329,66 @@ export default function PresetCredentialsModal({ isOpen, onClose, users, onUpdat
               message: r.ok ? (r.action === 'created' ? 'Akun baru dibuat' : 'Password diperbarui') : r.error
             };
           })
+        );
+      }
+
+      // Perbarui akun Admin yang sedang login lewat client-side updateUser agar sesi login TIDAK dicabut!
+      if (selfItem && currentUser) {
+        setProgressText(`Menyimpan akun Anda sendiri (${selfItem.username})...`);
+        const cleanU = selfItem.username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+        const rawPwd = String(selfItem.password || '').trim();
+        let selfOk = false;
+        let selfMsg = '';
+
+        if (!cleanU || rawPwd.length < 4) {
+          selfMsg = 'Username wajib diisi dan password minimal 4 karakter.';
+        } else {
+          try {
+            const { error: pwdErr } = await supabase.auth.updateUser({
+              password: normalizeAuthPassword(rawPwd),
+              data: {
+                nama_lengkap: selfItem.nama_lengkap,
+                username: cleanU,
+                password_provisioned_at: new Date().toISOString()
+              }
+            });
+            if (pwdErr) throw pwdErr;
+
+            // Sinkronkan username ke tabel public.pengguna
+            const { error: rpcErr } = await supabase.rpc('update_own_profile', {
+              p_nama_lengkap: selfItem.nama_lengkap,
+              p_username: cleanU
+            });
+            if (rpcErr) {
+              const { error: tblErr } = await supabase
+                .from('pengguna')
+                .update({ username: cleanU })
+                .eq('id', currentUser.id);
+              if (tblErr) throw tblErr;
+            }
+
+            selfOk = true;
+            selfMsg = 'Password diperbarui';
+            newlyActiveEmails.add(currentEmail);
+          } catch (err: any) {
+            selfMsg = err?.message || 'Gagal memperbarui akun sendiri.';
+          }
+        }
+
+        if (selfOk) totalSuccess++;
+        else totalFailed++;
+
+        setItems(prev =>
+          prev.map(item =>
+            (item.email || '').toLowerCase() === currentEmail
+              ? {
+                  ...item,
+                  selected: !selfOk,
+                  status: selfOk ? 'ok' : 'error',
+                  message: selfMsg
+                }
+              : item
+          )
         );
       }
 

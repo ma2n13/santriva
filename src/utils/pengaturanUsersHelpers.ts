@@ -156,11 +156,23 @@ export function deduplicateAndMergeUsers(userList: any[]): any[] {
     const normEmail = (u.email || '').toLowerCase().trim();
     const normName = normalizeGuruName(u.nama_lengkap || u.nickname || '');
     const key = normEmail || `name_${normName}`;
+    const isSyntheticEmail = (em: string) =>
+      !em || em.endsWith('@daruttauhid.sch.id') || em.endsWith('@santriva.local') || em.endsWith('@santriva.app');
 
-    const existing = byKey.get(key) || (normName ? Array.from(byKey.values()).find(ex => {
-      const exName = normalizeGuruName(ex.nama_lengkap || ex.nickname || '');
-      return exName && normName && (exName === normName);
-    }) : null);
+    // Jangan pernah menggabungkan 2 akun dengan email asli berbeda (mis. 2 akun Admin atau 2 akun Fajar)
+    // hanya karena nama_lengkap-nya kebetulan sama! Gabung by nama hanya jika salah satunya email sintetis/kosong.
+    const existing =
+      byKey.get(key) ||
+      (normName
+        ? Array.from(byKey.values()).find(ex => {
+            const exEmail = (ex.email || '').toLowerCase().trim();
+            if (normEmail && exEmail && normEmail !== exEmail && !isSyntheticEmail(normEmail) && !isSyntheticEmail(exEmail)) {
+              return false;
+            }
+            const exName = normalizeGuruName(ex.nama_lengkap || ex.nickname || '');
+            return Boolean(exName && normName && exName === normName);
+          })
+        : null);
 
     if (existing) {
       const combinedRolesMap = new Map<string, string>();
